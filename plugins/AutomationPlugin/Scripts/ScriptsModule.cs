@@ -74,34 +74,7 @@ internal sealed class ScriptsModule : ModuleBase
             FileCallback = async (paths) => await OnScriptsDropped(paths, host),
         });
 
-        // ── 右键菜单：折叠在「📜 脚本」分组下 ──
-        host.RegisterAction(new PluginAction
-        {
-            Name = T("ScriptListName"),
-            Emoji = "📜",
-            Group = T("GroupScripts"),
-            Description = T("ScriptListDesc"),
-            Display = LocalizedDisplay.Of(
-                name: () => T("ScriptListName"),
-                group: () => T("GroupScripts"),
-                description: () => T("ScriptListDesc")),
-            Target = ActionTarget.ContextMenu,
-            Callback = async () => await ShowScriptList(host),
-        });
-
-        host.RegisterAction(new PluginAction
-        {
-            Name = T("QuickRunName"),
-            Emoji = "⚡",
-            Group = T("GroupScripts"),
-            Description = T("QuickRunDesc"),
-            Display = LocalizedDisplay.Of(
-                name: () => T("QuickRunName"),
-                group: () => T("GroupScripts"),
-                description: () => T("QuickRunDesc")),
-            Target = ActionTarget.ContextMenu,
-            Callback = async () => await QuickRun(host),
-        });
+        // 右键菜单入口由 AutomationPlugin 统一提供（自动化中心），此处只保留径向菜单拖入
 
         // ── 插件配置 ──
         host.RegisterConfig(new PluginConfigSection
@@ -1343,4 +1316,12 @@ internal sealed class ScriptsModule : ModuleBase
         return text[..maxLen] +
             string.Format(T("TruncateSuffix"), text.Length, maxLen);
     }
+
+    // ──────────────────────────────────────────────
+    //  供「自动化中心」调用的入口
+    // ──────────────────────────────────────────────
+
+    internal Task ShowListAsync(IPluginHost host) => ShowScriptList(host);
+
+    internal Task QuickRunAsync(IPluginHost host) => QuickRun(host);
 }

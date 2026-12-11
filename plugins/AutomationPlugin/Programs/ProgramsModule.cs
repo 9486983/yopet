@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 using System.Text.Json.Serialization;
+using Automation.Views;
 using yopet.Core.Models;
 using yopet.Sdk;
 
@@ -34,7 +35,6 @@ internal sealed class ProgramsModule : ModuleBase
     }
 
     private const string RulesKey = "psp_rules";
-    private const string EditPrefix = "psp_edit_";
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -47,7 +47,6 @@ internal sealed class ProgramsModule : ModuleBase
 
     private IPluginHost? _host;
     private ListDialogConfig? _listConfig;
-    private DateTime _lastApply = DateTime.MinValue;
 
     private void Log(string message) =>
         Logger.Info(message);
@@ -75,24 +74,8 @@ internal sealed class ProgramsModule : ModuleBase
 
         LoadRules(host);
         ApplySchedules(host);
-        RegisterEditForm(host);
 
-        host.RegisterAction(new PluginAction
-        {
-            Name = T("ProgramsName"),
-            Emoji = "🚀",
-            Group = T("Group"),
-            Description = T("ProgramsDescription"),
-            Display = LocalizedDisplay.Of(
-                name: () => T("ProgramsName"),
-                group: () => T("Group"),
-                description: () => T("ProgramsDescription")),
-            Target = ActionTarget.ContextMenu,
-            Callback = () => ShowRulesAsync(host),
-        });
-
-        host.ConfigValueChanged += OnConfigChanged;
-        Log("程序定时启停插件已加载");
+        Log("程序定时启停模块已加载");
         return Task.CompletedTask;
     }
 
@@ -101,7 +84,6 @@ internal sealed class ProgramsModule : ModuleBase
         if (_host is { } host)
         {
             UnregisterSchedules(host);
-            host.ConfigValueChanged -= OnConfigChanged;
         }
         return Task.CompletedTask;
     }
@@ -204,181 +186,22 @@ internal sealed class ProgramsModule : ModuleBase
     }
 
     // ──────────────────────────────────────────────
-    //  编辑表单（新增 / 编辑共用）
+    //  编辑器（自定义视图，面向非开发者）
     // ──────────────────────────────────────────────
 
-    private void RegisterEditForm(IPluginHost host)
+    /// <summary>打开编辑器；rule 为 null 表示新增。保存后立即重排定时任务。</summary>
+    private async Task OpenEditorAsync(IPluginHost host, ScheduleRule? rule)
     {
-        host.RegisterConfig(new PluginConfigSection
-        {
-            Key = "psp_edit",
-            Title = T("FormTitle"),
-            Emoji = "🚀",
-            HideFromSettings = true,
-            Fields = new()
-            {
-                new()
-                {
-                    Key = EditPrefix + "name",
-                    Label = T("FldName"),
-                    Type = PluginConfigFieldType.String,
-                    Placeholder = T("FldNamePh"),
-                    Description = T("FldNameDesc"),
-                },
-                new()
-                {
-                    Key = EditPrefix + "path",
-                    Label = T("FldPath"),
-                    Type = PluginConfigFieldType.FilePath,
-                    Placeholder = T("FldPathPh"),
-                    Description = T("FldPathDesc"),
-                },
-                new()
-                {
-                    Key = EditPrefix + "args",
-                    Label = T("FldArgs"),
-                    Type = PluginConfigFieldType.String,
-                    Placeholder = T("FldArgsPh"),
-                    Description = T("FldArgsDesc"),
-                },
-                new()
-                {
-                    Key = EditPrefix + "workdir",
-                    Label = T("FldWorkDir"),
-                    Type = PluginConfigFieldType.FolderPath,
-                    Placeholder = T("FldWorkDirPh"),
-                    Description = T("FldWorkDirDesc"),
-                },
-                new()
-                {
-                    Key = EditPrefix + "mode",
-                    Label = T("FldMode"),
-                    Type = PluginConfigFieldType.Dropdown,
-                    DefaultValue = "window",
-                    Options = new()
-                    {
-                        new() { Label = T("ModeWindow"), Value = "window" },
-                        new() { Label = T("ModeOnce"), Value = "once" },
-                    },
-                    Description = T("FldModeDesc"),
-                },
-                new()
-                {
-                    Key = EditPrefix + "start",
-                    Label = T("FldStart"),
-                    Type = PluginConfigFieldType.String,
-                    Placeholder = "17:00",
-                    Description = T("FldStartDesc"),
-                },
-                new()
-                {
-                    Key = EditPrefix + "stop",
-                    Label = T("FldStop"),
-                    Type = PluginConfigFieldType.String,
-                    Placeholder = "04:00",
-                    Description = T("FldStopDesc"),
-                },
-                new()
-                {
-                    Key = EditPrefix + "enabled",
-                    Label = T("FldEnabled"),
-                    Type = PluginConfigFieldType.Boolean,
-                    DefaultValue = "true",
-                    Description = T("FldEnabledDesc"),
-                },
-            },
-        }, T("ProgramsName"));
-    }
+        var edited = await host.ShowDialogAsync(new ProgramEditorView(rule, T));
+        if (edited == null) return;
 
-    /// <summary>打开编辑表单；rule 为 null 表示新增。</summary>
-    private Task OpenEditorAsync(IPluginHost host, ScheduleRule? rule)
-    {
-        host.SetConfig(EditPrefix + "id", rule?.Id ?? "");
-        host.SetConfig(EditPrefix + "name", rule?.Name ?? "");
-        host.SetConfig(EditPrefix + "path", rule?.Path ?? "");
-        host.SetConfig(EditPrefix + "args", rule?.Arguments ?? "");
-        host.SetConfig(EditPrefix + "workdir", rule?.WorkingDir ?? "");
-        host.SetConfig(EditPrefix + "mode",
-            rule == null ? "window" : rule.Mode == ScheduleMode.Window ? "window" : "once");
-        host.SetConfig(EditPrefix + "start",
-            string.IsNullOrWhiteSpace(rule?.StartTime) ? "09:00" : rule!.StartTime);
-        host.SetConfig(EditPrefix + "stop",
-            string.IsNullOrWhiteSpace(rule?.StopTime) ? "18:00" : rule!.StopTime);
-        host.SetConfig(EditPrefix + "enabled", (rule?.Enabled ?? true) ? "true" : "false");
-
-        host.ShowConfigDialog("psp_edit");
-        return Task.CompletedTask;
-    }
-
-    private void OnConfigChanged(object? sender, string key)
-    {
-        if (_host == null || !key.StartsWith(EditPrefix, StringComparison.Ordinal)) return;
-
-        // 一次保存会连续触发多个 key，合并为一次处理
-        if ((DateTime.Now - _lastApply).TotalMilliseconds < 200) return;
-        _lastApply = DateTime.Now;
-
-        ApplyEditorSave(_host);
-    }
-
-    private void ApplyEditorSave(IPluginHost host)
-    {
-        var path = (host.GetConfig(EditPrefix + "path") ?? "").Trim();
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            host.ShowThought(T("EmptyPathTitle"), T("EmptyPathMsg"));
-            return;
-        }
-
-        var start = ScheduleRule.NormalizeTime(host.GetConfig(EditPrefix + "start"));
-        if (start == null)
-        {
-            host.ShowThought(T("InvalidTimeTitle"),
-                string.Format(T("InvalidTimeMsg"), host.GetConfig(EditPrefix + "start") ?? ""));
-            return;
-        }
-
-        var mode = (host.GetConfig(EditPrefix + "mode") ?? "window") == "once"
-            ? ScheduleMode.Once
-            : ScheduleMode.Window;
-
-        var stop = "";
-        if (mode == ScheduleMode.Window)
-        {
-            stop = ScheduleRule.NormalizeTime(host.GetConfig(EditPrefix + "stop")) ?? "";
-            if (string.IsNullOrEmpty(stop))
-            {
-                host.ShowThought(T("InvalidTimeTitle"),
-                    string.Format(T("InvalidTimeMsg"), host.GetConfig(EditPrefix + "stop") ?? ""));
-                return;
-            }
-        }
-
-        var id = host.GetConfig(EditPrefix + "id") ?? "";
-        var name = (host.GetConfig(EditPrefix + "name") ?? "").Trim();
-        if (string.IsNullOrWhiteSpace(name)) name = T("UnnamedRule");
-
-        var rule = new ScheduleRule
-        {
-            Id = string.IsNullOrEmpty(id) ? Guid.NewGuid().ToString("N") : id,
-            Name = name,
-            Path = path,
-            Arguments = (host.GetConfig(EditPrefix + "args") ?? "").Trim(),
-            WorkingDir = (host.GetConfig(EditPrefix + "workdir") ?? "").Trim(),
-            Mode = mode,
-            StartTime = start,
-            StopTime = stop,
-            Enabled = (host.GetConfig(EditPrefix + "enabled") ?? "true") == "true",
-        };
-
-        // 回写 id，避免同一次保存的后续事件重复新增
-        host.SetConfig(EditPrefix + "id", rule.Id);
-
-        var index = _rules.FindIndex(r => r.Id == rule.Id);
-        if (index >= 0) _rules[index] = rule; else _rules.Add(rule);
+        var index = _rules.FindIndex(r => r.Id == edited.Id);
+        if (index >= 0) _rules[index] = edited;
+        else _rules.Add(edited);
 
         Persist(host);
-        host.ShowThought(T("SavedTitle"), string.Format(T("SavedMsg"), rule.Name));
+        ApplySchedules(host);
+        host.ShowThought(T("SavedTitle"), string.Format(T("SavedMsg"), edited.Name));
     }
 
     // ──────────────────────────────────────────────
@@ -624,4 +447,32 @@ internal sealed class ProgramsModule : ModuleBase
         if (keepFront + keepTail + 3 >= body.Length) return name;
         return body[..keepFront] + "..." + body[^keepTail..] + ext;
     }
+
+    // ──────────────────────────────────────────────
+    //  供「自动化中心」调用的入口
+    // ──────────────────────────────────────────────
+
+    internal IReadOnlyList<ScheduleRule> Rules => _rules;
+
+    internal bool IsRunning(string id) => _launcher.IsRunning(id);
+
+    internal string DescribeTime(ScheduleRule rule) => rule.Mode == ScheduleMode.Window
+        ? string.Format(T("TimeRangeFormat"), rule.StartTime, rule.StopTime)
+        : string.Format(T("TimeOnceFormat"), rule.StartTime);
+
+    internal string DescribeStatus(ScheduleRule rule) => !rule.Enabled
+        ? T("StatusDisabled")
+        : IsRunning(rule.Id) ? T("StatusRunning") : T("StatusEnabled");
+
+    internal Task ShowListAsync(IPluginHost host) => ShowRulesAsync(host);
+
+    internal Task AddAsync(IPluginHost host) => OpenEditorAsync(host, null);
+
+    internal Task EditAsync(IPluginHost host, string id) => EditRuleAsync(host, id);
+
+    internal Task RunRuleAsync(IPluginHost host, string id) => StartNowAsync(host, id);
+
+    internal Task StopRuleAsync(IPluginHost host, string id) => StopNowAsync(host, id);
+
+    internal Task DeleteAsync(IPluginHost host, string id) => DeleteRuleAsync(host, id);
 }

@@ -1,5 +1,7 @@
 using Automation.Programs;
 using Automation.Scripts;
+using Automation.Views;
+using yopet.Core.Models;
 using yopet.Sdk;
 
 namespace Automation;
@@ -41,7 +43,47 @@ public sealed class AutomationPlugin : PluginBase
         await _programs.InitAsync(host);
         await _scripts.InitAsync(host);
 
+        // 右键菜单只保留一个入口：自动化中心
+        host.RegisterAction(new PluginAction
+        {
+            Name = T("Name"),
+            Emoji = "🤖",
+            Description = T("Description"),
+            Display = LocalizedDisplay.Of(
+                name: () => T("Name"),
+                description: () => T("Description")),
+            Target = ActionTarget.ContextMenu,
+            Callback = () => ShowCenterAsync(host),
+        });
+
         Logger.Info("自动化插件已加载：程序定时启停 + 脚本管理");
+    }
+
+    /// <summary>自动化中心：定时程序列表 + 脚本入口。</summary>
+    private Task ShowCenterAsync(IPluginHost host)
+    {
+        if (_programs is null || _scripts is null)
+            return Task.CompletedTask;
+
+        var view = new AutomationCenterView(
+            load: () => _programs.Rules
+                .Select(rule => new CenterRow(
+                    rule.Id,
+                    string.IsNullOrWhiteSpace(rule.Name) ? T("UnnamedRule") : rule.Name,
+                    _programs.DescribeTime(rule),
+                    _programs.DescribeStatus(rule),
+                    _programs.IsRunning(rule.Id)))
+                .ToList(),
+            run: row => _programs.RunRuleAsync(host, row.Id),
+            stop: row => _programs.StopRuleAsync(host, row.Id),
+            edit: row => _programs.EditAsync(host, row.Id),
+            add: () => _programs.AddAsync(host),
+            manage: () => _programs.ShowListAsync(host),
+            openScripts: () => _scripts.ShowListAsync(host),
+            quickRun: () => _scripts.QuickRunAsync(host),
+            localize: T);
+
+        return host.ShowCustomViewAsync(view, T("CenterTitle"));
     }
 
     public override async Task CleanupAsync()
