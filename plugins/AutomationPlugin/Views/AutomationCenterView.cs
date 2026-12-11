@@ -38,6 +38,7 @@ public sealed class AutomationCenterView : UserControl
 
     private readonly StackPanel _programRows;
     private readonly StackPanel _scriptRows;
+    private Avalonia.Controls.Primitives.Popup? _openPopup;
 
     public AutomationCenterView(
         Func<IReadOnlyList<CenterRow>> loadPrograms,
@@ -136,6 +137,8 @@ public sealed class AutomationCenterView : UserControl
 
     private void ReloadScripts()
     {
+        _openPopup?.IsOpen = false;
+        _openPopup = null;
         _scriptRows.Children.Clear();
 
         var items = _loadScripts();
@@ -196,13 +199,14 @@ public sealed class AutomationCenterView : UserControl
         schedule.Click += async (_, _) => { await _scheduleScript(row); ReloadScripts(); };
         buttons.Children.Add(schedule);
 
-        // 行内展开的静态 MenuSurface（不走浮层弹窗）：小窗口里不会有阴影裁切问题
+        // 浮动菜单：用真实 Popup 窗口承载 Arc MenuSurface，避免 overlay 浮层阴影被裁切
         var bind = IconButton(LucideIconKind.MousePointerClick, _t("CenterBind"));
-        var bindPanel = new TKCode.Arc.MenuSurface
+
+        Avalonia.Controls.Primitives.Popup? bindPopup = null;
+
+        var bindSurface = new TKCode.Arc.MenuSurface
         {
             Variant = MenuSurfaceVariant.Dropdown,
-            IsVisible = false,
-            Margin = new Thickness(0, 4, 0, 0),
         };
 
         void AddBindEntry(string header, LucideIconKind icon, bool? single)
@@ -214,18 +218,39 @@ public sealed class AutomationCenterView : UserControl
             };
             entry.Click += async (_, _) =>
             {
-                bindPanel.IsVisible = false;
+                if (bindPopup is not null) bindPopup.IsOpen = false;
                 await _bindScript(row, single);
                 ReloadScripts();
             };
-            bindPanel.Items.Add(entry);
+            bindSurface.Items.Add(entry);
         }
 
         AddBindEntry(_t("ScBindSingleOption"), LucideIconKind.MousePointerClick, true);
         AddBindEntry(_t("ScBindDoubleOption"), LucideIconKind.MousePointerClick, false);
         AddBindEntry(_t("ScBindNone"), LucideIconKind.X, null);
 
-        bind.Click += (_, _) => bindPanel.IsVisible = !bindPanel.IsVisible;
+        bindPopup = new Avalonia.Controls.Primitives.Popup
+        {
+            PlacementTarget = bind,
+            Placement = PlacementMode.BottomEdgeAlignedLeft,
+            HorizontalOffset = -6,
+            VerticalOffset = 4,
+            IsLightDismissEnabled = true,
+            Child = new Border
+            {
+                Background = Brushes.Transparent,
+                Padding = new Thickness(0),
+                Child = bindSurface,
+            },
+        };
+
+        bind.Click += (_, _) =>
+        {
+            if (bindPopup is null) return;
+            if (_openPopup is { } open && !ReferenceEquals(open, bindPopup)) open.IsOpen = false;
+            bindPopup.IsOpen = !bindPopup.IsOpen;
+            _openPopup = bindPopup.IsOpen ? bindPopup : null;
+        };
         buttons.Children.Add(bind);
 
         var delete = IconButton(LucideIconKind.Trash2, _t("CenterDelete"));
@@ -239,10 +264,11 @@ public sealed class AutomationCenterView : UserControl
             row.Running ? _t("ScRunning") : "",
         }.Where(part => !string.IsNullOrEmpty(part)));
 
-        var stack = new StackPanel { Spacing = 0 };
-        stack.Children.Add(Row(row.File, subtitle, buttons));
-        stack.Children.Add(bindPanel);
-        return stack;
+        // Popup 必须挂在可视树中才会打开，所以和行一起放进一个容器
+        var holder = new StackPanel { Spacing = 0 };
+        holder.Children.Add(Row(row.File, subtitle, buttons));
+        holder.Children.Add(bindPopup);
+        return holder;
     }
 
     private static Control Row(string title, string subtitle, Control actions)
