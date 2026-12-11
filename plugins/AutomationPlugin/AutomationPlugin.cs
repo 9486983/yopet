@@ -79,11 +79,18 @@ public sealed class AutomationPlugin : PluginBase
             edit: row => _programs.EditAsync(host, row.Id),
             add: () => _programs.AddAsync(host),
             loadScripts: () => _scripts.ListScripts(host)
-                .Select(item => new ScriptRowView(item.File, item.Schedule, item.Binding))
+                .Select(item => new ScriptRowView(item.File, item.Schedule, item.Binding, item.Running))
                 .ToList(),
             runScript: row => _scripts.RunNamedAsync(host, row.File),
             scheduleScript: row => _scripts.ScheduleAsync(host, row.File),
             deleteScript: row => _scripts.DeleteAsync(host, row.File),
+            bindScript: row => _scripts.ConfigureBindingAsync(host, row.File),
+            subscribe: handler =>
+            {
+                Action wrapper = () => handler();
+                _scripts.Changed += wrapper;
+                return new ActionDisposable(() => _scripts.Changed -= wrapper);
+            },
             localize: T);
 
         return host.ShowCustomViewAsync(view, T("CenterTitle"));

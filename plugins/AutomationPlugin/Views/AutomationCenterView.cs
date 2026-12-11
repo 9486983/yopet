@@ -1,4 +1,4 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
@@ -14,7 +14,7 @@ namespace Automation.Views;
 public sealed record CenterRow(string Id, string Name, string Time, string Status, bool Running);
 
 /// <summary>自动化中心里的一行脚本。</summary>
-public sealed record ScriptRowView(string File, string Schedule, string Binding);
+public sealed record ScriptRowView(string File, string Schedule, string Binding, bool Running);
 
 /// <summary>
 /// 自动化中心 —— 右键菜单唯一入口。
@@ -32,6 +32,7 @@ public sealed class AutomationCenterView : UserControl
     private readonly Func<ScriptRowView, Task> _runScript;
     private readonly Func<ScriptRowView, Task> _scheduleScript;
     private readonly Func<ScriptRowView, Task> _deleteScript;
+    private readonly Func<ScriptRowView, Task> _bindScript;
 
     private readonly Func<string, string> _t;
 
@@ -48,6 +49,8 @@ public sealed class AutomationCenterView : UserControl
         Func<ScriptRowView, Task> runScript,
         Func<ScriptRowView, Task> scheduleScript,
         Func<ScriptRowView, Task> deleteScript,
+        Func<ScriptRowView, Task> bindScript,
+        Func<Action, IDisposable> subscribe,
         Func<string, string> localize)
     {
         _loadPrograms = loadPrograms;
@@ -59,7 +62,12 @@ public sealed class AutomationCenterView : UserControl
         _runScript = runScript;
         _scheduleScript = scheduleScript;
         _deleteScript = deleteScript;
+        _bindScript = bindScript;
         _t = localize;
+
+        // 脚本库在别处变化（拖入挂载、运行结束）时自动刷新列表
+        var subscription = subscribe(() => Avalonia.Threading.Dispatcher.UIThread.Post(ReloadScripts));
+        DetachedFromVisualTree += (_, _) => subscription.Dispose();
 
         Width = 360;
 
@@ -184,6 +192,7 @@ public sealed class AutomationCenterView : UserControl
         };
 
         var run = IconButton(LucideIconKind.Play, _t("CenterRun"));
+        run.IsEnabled = !row.Running;
         run.Click += async (_, _) => { await _runScript(row); ReloadScripts(); };
         buttons.Children.Add(run);
 
@@ -191,13 +200,20 @@ public sealed class AutomationCenterView : UserControl
         schedule.Click += async (_, _) => { await _scheduleScript(row); ReloadScripts(); };
         buttons.Children.Add(schedule);
 
+        var bind = IconButton(LucideIconKind.MousePointerClick, _t("CenterBind"));
+        bind.Click += async (_, _) => { await _bindScript(row); ReloadScripts(); };
+        buttons.Children.Add(bind);
+
         var delete = IconButton(LucideIconKind.Trash2, _t("CenterDelete"));
         delete.Click += async (_, _) => { await _deleteScript(row); ReloadScripts(); };
         buttons.Children.Add(delete);
 
-        var subtitle = row.Binding.Length > 0
-            ? $"{row.Schedule} · {row.Binding}"
-            : row.Schedule;
+        var subtitle = string.Join(" · ", new[]
+        {
+            row.Schedule,
+            row.Binding,
+            row.Running ? _t("ScRunning") : "",
+        }.Where(part => !string.IsNullOrEmpty(part)));
 
         return Row(row.File, subtitle, buttons);
     }

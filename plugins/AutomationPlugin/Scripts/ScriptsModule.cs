@@ -37,6 +37,14 @@ internal sealed class ScriptsModule : ModuleBase
     private IPluginHost? _host;
     private int _eventScriptRunning;
 
+    /// <summary>正在运行的脚本（文件名 → 占位），用于列表状态显示。</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _runningScripts = new();
+
+    /// <summary>脚本库发生变化（挂载 / 删除 / 定时 / 绑定 / 运行状态），供 UI 刷新。</summary>
+    internal event Action? Changed;
+
+    internal bool IsRunning(string file) => _runningScripts.ContainsKey(file);
+
     // ──────────────────────────────────────────────
     //  初始化
     // ──────────────────────────────────────────────
@@ -207,8 +215,8 @@ internal sealed class ScriptsModule : ModuleBase
 
         host.ShowThought(T("MountCompleteTitle"), string.Format(T("MountCompleteContent"), mounted.Count));
 
-        // 弹出脚本列表
-        await ShowScriptList(host);
+        // 列表遵循「自动化中心」统一入口，这里只提示并刷新已打开的中心页
+        Changed?.Invoke();
 
         // 如果配置了自动运行且只挂载了一个脚本，自动执行
         var autoRun = host.GetConfig("auto_run");
@@ -513,6 +521,13 @@ internal sealed class ScriptsModule : ModuleBase
 
     private void BindEventScript(string fileName, bool single, IPluginHost host)
     {
+        // 同一个脚本不能同时绑单击和双击
+        if (string.Equals(host.GetConfig(single ? DoubleClickScriptKey : SingleClickScriptKey), fileName,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            host.SetConfig(single ? DoubleClickScriptKey : SingleClickScriptKey, "");
+        }
+
         host.SetConfig(single ? SingleClickScriptKey : DoubleClickScriptKey, fileName);
         LogToFile($"绑定{(single ? "单击" : "双击")}事件: {fileName}");
         host.ShowThought(T("EventBoundTitle"),
@@ -554,7 +569,23 @@ internal sealed class ScriptsModule : ModuleBase
     //  执行脚本
     // ──────────────────────────────────────────────
 
+    /// <summary>运行脚本，并在运行期间把名字登记到「运行中」集合，供自动化中心显示状态。</summary>
     private async Task RunScript(string scriptName, IPluginHost host, string? presetArgs = null)
+    {
+        _runningScripts[scriptName] = 1;
+        Changed?.Invoke();
+        try
+        {
+            await RunScriptCore(scriptName, host, presetArgs);
+        }
+        finally
+        {
+            _runningScripts.TryRemove(scriptName, out _);
+            Changed?.Invoke();
+        }
+    }
+
+    private async Task RunScriptCore(string scriptName, IPluginHost host, string? presetArgs = null)
     {
         var scriptPath = Path.Combine(_scriptsDir, scriptName);
         if (!File.Exists(scriptPath))
@@ -1186,6 +1217,7 @@ internal sealed class ScriptsModule : ModuleBase
             host.SetConfig(argsKey, "");
             host.ShowThought(T("CronCanceledTitle"), string.Format(T("CronCanceledContent"), scriptName));
             LogToFile($"取消定时: {scriptName}");
+            Changed?.Invoke();
             return;
         }
 
@@ -1222,6 +1254,8 @@ internal sealed class ScriptsModule : ModuleBase
                 string.Format(T("CronFormatErrorContent"), trimmed, ex.Message));
             LogError($"定时设置失败: {trimmed}", ex);
         }
+
+        Changed?.Invoke();
     }
 
     /// <summary>启动时恢复所有已保存的定时任务</summary>
@@ -1299,7 +1333,7 @@ internal sealed class ScriptsModule : ModuleBase
     // ──────────────────────────────────────────────
 
     /// <summary>自动化中心里的一行脚本。</summary>
-    internal sealed record ScriptItem(string File, string Schedule, string Binding);
+    internal sealed record ScriptItem(string File, string Schedule, string Binding, bool Running);
 
     internal IReadOnlyList<ScriptItem> ListScripts(IPluginHost host)
     {
@@ -1307,9 +1341,39 @@ internal sealed class ScriptsModule : ModuleBase
         foreach (var path in EnumerateScriptFiles())
         {
             var file = Path.GetFileName(path);
-            items.Add(new ScriptItem(file, DescribeSchedule(host, file), DescribeBinding(host, file)));
+            items.Add(new ScriptItem(
+                file,
+                DescribeSchedule(host, file),
+                DescribeBinding(host, file),
+                IsRunning(file)));
         }
         return items;
+    }
+
+    /// <summary>绑定到宠物单击 / 双击，或解除绑定。</summary>
+    internal async Task ConfigureBindingAsync(IPluginHost host, string file)
+    {
+        var choice = await host.ShowPromptDialog(new PromptDialogConfig
+        {
+            Title = string.Format(T("ScBindTitle"), file),
+            Description = T("ScBindDesc"),
+            Options = new[]
+            {
+                new PromptOption { Label = T("ScBindSingleOption") },
+                new PromptOption { Label = T("ScBindDoubleOption") },
+                new PromptOption { Label = T("ScBindNone"), Kind = PromptOptionKind.Secondary },
+            },
+            AllowMultiple = false,
+        });
+
+        var picked = choice?.FirstOrDefault();
+        if (string.IsNullOrEmpty(picked)) return;
+
+        if (picked == T("ScBindSingleOption")) BindEventScript(file, single: true, host);
+        else if (picked == T("ScBindDoubleOption")) BindEventScript(file, single: false, host);
+        else UnbindEventScript(file, host);
+
+        Changed?.Invoke();
     }
 
     private string DescribeSchedule(IPluginHost host, string file)
@@ -1370,6 +1434,7 @@ internal sealed class ScriptsModule : ModuleBase
         ClearEventBindingFor(file, host);
         host.ShowReaction("🗑");
         LogToFile($"删除脚本: {file}");
+        Changed?.Invoke();
         return Task.CompletedTask;
     }
 }

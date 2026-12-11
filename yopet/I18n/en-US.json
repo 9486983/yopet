@@ -344,7 +344,14 @@
       "ScSeconds": "seconds",
       "ScBindSingle": "single click",
       "ScBindDouble": "double click",
-      "CenterDelete": "Delete"
+      "CenterDelete": "Delete",
+      "CenterBind": "Bind to click",
+      "ScBindTitle": "Bind \"{0}\"",
+      "ScBindDesc": "Run this script on a pet action",
+      "ScBindSingleOption": "Run on single click",
+      "ScBindDoubleOption": "Run on double click",
+      "ScBindNone": "Unbind",
+      "ScRunning": "running"
     },
     "HealthReminder": {
       "Name": "Health Reminder",
