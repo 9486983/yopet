@@ -196,28 +196,26 @@ public sealed class AutomationCenterView : UserControl
         schedule.Click += async (_, _) => { await _scheduleScript(row); ReloadScripts(); };
         buttons.Children.Add(schedule);
 
-        var bind = IconButton(LucideIconKind.MousePointerClick, _t("CenterBind"));
-        var bindMenu = new Avalonia.Controls.ContextMenu();
-
-        Avalonia.Controls.MenuItem BindItem(string header, bool? single)
+        // Arc 官方推荐：ContextMenu 包住目标控件，普通点击会在其下方展开同主题菜单
+        var bind = new TKCode.Arc.ContextMenu
         {
-            var item = new Avalonia.Controls.MenuItem { Header = header };
-            item.Click += async (_, _) => { await _bindScript(row, single); ReloadScripts(); };
-            return item;
+            Content = IconButton(LucideIconKind.MousePointerClick, _t("CenterBind")),
+        };
+
+        void AddBindEntry(string header, LucideIconKind icon, bool? single)
+        {
+            var entry = new TKCode.Arc.MenuEntry
+            {
+                Header = header,
+                Icon = YopetIcons.Create(icon, 16),
+            };
+            entry.Click += async (_, _) => { await _bindScript(row, single); ReloadScripts(); };
+            bind.Items.Add(entry);
         }
 
-        bindMenu.ItemsSource = new object[]
-        {
-            BindItem(_t("ScBindSingleOption"), true),
-            BindItem(_t("ScBindDoubleOption"), false),
-            BindItem(_t("ScBindNone"), null),
-        };
-        bind.ContextMenu = bindMenu;
-        bind.Click += (_, _) =>
-        {
-            bindMenu.PlacementTarget = bind;
-            bindMenu.Open(bind);
-        };
+        AddBindEntry(_t("ScBindSingleOption"), LucideIconKind.MousePointerClick, true);
+        AddBindEntry(_t("ScBindDoubleOption"), LucideIconKind.MousePointerClick, false);
+        AddBindEntry(_t("ScBindNone"), LucideIconKind.X, null);
         buttons.Children.Add(bind);
 
         var delete = IconButton(LucideIconKind.Trash2, _t("CenterDelete"));
