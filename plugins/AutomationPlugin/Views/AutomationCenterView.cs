@@ -32,7 +32,7 @@ public sealed class AutomationCenterView : UserControl
     private readonly Func<ScriptRowView, Task> _runScript;
     private readonly Func<ScriptRowView, Task> _scheduleScript;
     private readonly Func<ScriptRowView, Task> _deleteScript;
-    private readonly Func<ScriptRowView, Task> _bindScript;
+    private readonly Func<ScriptRowView, bool?, Task> _bindScript;
 
     private readonly Func<string, string> _t;
 
@@ -49,7 +49,7 @@ public sealed class AutomationCenterView : UserControl
         Func<ScriptRowView, Task> runScript,
         Func<ScriptRowView, Task> scheduleScript,
         Func<ScriptRowView, Task> deleteScript,
-        Func<ScriptRowView, Task> bindScript,
+        Func<ScriptRowView, bool?, Task> bindScript,
         Func<Action, IDisposable> subscribe,
         Func<string, string> localize)
     {
@@ -83,9 +83,6 @@ public sealed class AutomationCenterView : UserControl
         programHeader.Children.Add(programTitle);
         programHeader.Children.Add(addButton);
 
-        var divider = new Border { Height = 1, Margin = new Thickness(0, 6, 0, 0) };
-        ArcTokens.Bind(divider, Border.BackgroundProperty, ArcDesignTokenKind.BorderSubtle);
-
         var scriptHeader = SectionTitle(_t("CenterScripts"));
         var scriptHint = Muted(_t("CenterScriptsHint"), 10);
 
@@ -96,7 +93,6 @@ public sealed class AutomationCenterView : UserControl
             {
                 programHeader,
                 _programRows,
-                divider,
                 scriptHeader,
                 _scriptRows,
                 scriptHint,
@@ -200,8 +196,28 @@ public sealed class AutomationCenterView : UserControl
         schedule.Click += async (_, _) => { await _scheduleScript(row); ReloadScripts(); };
         buttons.Children.Add(schedule);
 
-        var bind = IconButton(LucideIconKind.MousePointerClick, _t("CenterBind"));
-        bind.Click += async (_, _) => { await _bindScript(row); ReloadScripts(); };
+        var bind = new TKCode.Arc.DropdownMenu
+        {
+            Width = 28,
+            Height = 24,
+            Icon = Lucide.Geometry(LucideIconKind.MousePointerClick),
+        };
+        ToolTip.SetTip(bind, _t("CenterBind"));
+
+        void AddBindEntry(string header, LucideIconKind icon, bool? single)
+        {
+            var entry = new TKCode.Arc.MenuEntry
+            {
+                Header = header,
+                Icon = YopetIcons.Create(icon, 16),
+            };
+            entry.Click += async (_, _) => { await _bindScript(row, single); ReloadScripts(); };
+            bind.Items.Add(entry);
+        }
+
+        AddBindEntry(_t("ScBindSingleOption"), LucideIconKind.MousePointerClick, true);
+        AddBindEntry(_t("ScBindDoubleOption"), LucideIconKind.MousePointerClick, false);
+        AddBindEntry(_t("ScBindNone"), LucideIconKind.X, null);
         buttons.Children.Add(bind);
 
         var delete = IconButton(LucideIconKind.Trash2, _t("CenterDelete"));

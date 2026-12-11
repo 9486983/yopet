@@ -84,7 +84,7 @@ public sealed class AutomationPlugin : PluginBase
             runScript: row => _scripts.RunNamedAsync(host, row.File),
             scheduleScript: row => _scripts.ScheduleAsync(host, row.File),
             deleteScript: row => _scripts.DeleteAsync(host, row.File),
-            bindScript: row => _scripts.ConfigureBindingAsync(host, row.File),
+            bindScript: (row, single) => _scripts.BindAsync(host, row.File, single),
             subscribe: handler =>
             {
                 Action wrapper = () => handler();

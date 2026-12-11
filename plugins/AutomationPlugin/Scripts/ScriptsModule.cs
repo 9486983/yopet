@@ -1350,30 +1350,14 @@ internal sealed class ScriptsModule : ModuleBase
         return items;
     }
 
-    /// <summary>绑定到宠物单击 / 双击，或解除绑定。</summary>
-    internal async Task ConfigureBindingAsync(IPluginHost host, string file)
+    /// <summary>绑定到宠物单击 / 双击；single 为 null 表示解除绑定。</summary>
+    internal Task BindAsync(IPluginHost host, string file, bool? single)
     {
-        var choice = await host.ShowPromptDialog(new PromptDialogConfig
-        {
-            Title = string.Format(T("ScBindTitle"), file),
-            Description = T("ScBindDesc"),
-            Options = new[]
-            {
-                new PromptOption { Label = T("ScBindSingleOption") },
-                new PromptOption { Label = T("ScBindDoubleOption") },
-                new PromptOption { Label = T("ScBindNone"), Kind = PromptOptionKind.Secondary },
-            },
-            AllowMultiple = false,
-        });
-
-        var picked = choice?.FirstOrDefault();
-        if (string.IsNullOrEmpty(picked)) return;
-
-        if (picked == T("ScBindSingleOption")) BindEventScript(file, single: true, host);
-        else if (picked == T("ScBindDoubleOption")) BindEventScript(file, single: false, host);
-        else UnbindEventScript(file, host);
+        if (single is null) UnbindEventScript(file, host);
+        else BindEventScript(file, single.Value, host);
 
         Changed?.Invoke();
+        return Task.CompletedTask;
     }
 
     private string DescribeSchedule(IPluginHost host, string file)

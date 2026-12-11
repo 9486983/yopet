@@ -346,8 +346,6 @@
       "ScBindDouble": "双击触发",
       "CenterDelete": "删除",
       "CenterBind": "绑定触发",
-      "ScBindTitle": "绑定「{0}」",
-      "ScBindDesc": "选择宠物操作时运行这个脚本",
       "ScBindSingleOption": "单击宠物时运行",
       "ScBindDoubleOption": "双击宠物时运行",
       "ScBindNone": "解除绑定",
@@ -633,11 +631,6 @@
     "SystemUsagePlugin": {
       "Name": "💻 占用率监控",
       "Format": "CPU: {0}%\n内存: {1}%（{2} / {3}）"
-    },
-    "XamlDemoPlugin": {
-      "Name": "XAML 示例",
-      "OpenAction": "打开 XAML 面板",
-      "OpenActionDesc": "在宿主弹窗中显示插件内嵌的编译型 XAML 页面"
     },
     "Theme": {
       "Label": "主题",
