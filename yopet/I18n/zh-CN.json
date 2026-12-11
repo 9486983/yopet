@@ -176,8 +176,6 @@
       "TimeoutDesc": "单个服务查询超过该时长即判定失败",
       "DashboardAction": "额度看板",
       "DashboardDesc": "卡片式查看各服务余额、用量与重置时间",
-      "QuickQueryAction": "快速查询",
-      "QuickQueryDesc": "在气泡里显示一行汇总",
       "DashboardTitle": "额度看板",
       "UpdatedAt": "更新于 {0}",
       "Refreshing": "查询中…",

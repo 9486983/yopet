@@ -75,20 +75,6 @@ public class DeepSeekQueryPlugin : PluginBase
             Callback = async () => await ShowDashboardAsync(host),
         });
 
-        host.RegisterAction(new PluginAction
-        {
-            Name = T("QuickQueryAction"),
-            Emoji = "💰",
-            Description = T("QuickQueryDesc"),
-            Group = T("Group"),
-            Display = LocalizedDisplay.Of(
-                name: () => T("QuickQueryAction"),
-                group: () => T("Group"),
-                description: () => T("QuickQueryDesc")),
-            Target = ActionTarget.ContextMenu,
-            Callback = async () => await QueryAllAsync(silent: false),
-        });
-
         RestartTimerIfNeeded();
 
         Logger.Info($"额度查询插件 v3.0 已加载，来源: {string.Join(", ", _providers.Select(p => p.Id))}");

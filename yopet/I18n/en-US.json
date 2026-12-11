@@ -176,8 +176,6 @@
       "TimeoutDesc": "A single service query is treated as failed after this long",
       "DashboardAction": "Quota Board",
       "DashboardDesc": "Card view of balance, usage and reset time per service",
-      "QuickQueryAction": "Quick Query",
-      "QuickQueryDesc": "Show a one-line summary in a bubble",
       "DashboardTitle": "Quota Board",
       "UpdatedAt": "Updated {0}",
       "Refreshing": "Querying…",
