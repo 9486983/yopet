@@ -1,4 +1,5 @@
 using DeepSeekPlugin.Providers;
+using DeepSeekPlugin.Views;
 using yopet.Core.Models;
 using yopet.Sdk;
 
@@ -34,7 +35,6 @@ public class DeepSeekQueryPlugin : PluginBase
     private readonly SemaphoreSlim _queryLock = new(1, 1);
 
     private IPluginHost? _host;
-    private ListDialogConfig? _listConfig;
 
     public override string Name => T("Name");
     public override string Description => T("Description");
@@ -63,30 +63,30 @@ public class DeepSeekQueryPlugin : PluginBase
 
         host.RegisterAction(new PluginAction
         {
-            Name = T("QueryAll"),
-            Emoji = "💰",
-            Description = T("QueryAllDesc"),
+            Name = T("DashboardAction"),
+            Emoji = "📊",
+            Description = T("DashboardDesc"),
             Group = T("Group"),
             Display = LocalizedDisplay.Of(
-                name: () => T("QueryAll"),
+                name: () => T("DashboardAction"),
                 group: () => T("Group"),
-                description: () => T("QueryAllDesc")),
+                description: () => T("DashboardDesc")),
             Target = ActionTarget.ContextMenu,
-            Callback = async () => await QueryAllAsync(silent: false),
+            Callback = async () => await ShowDashboardAsync(host),
         });
 
         host.RegisterAction(new PluginAction
         {
-            Name = T("DetailsAction"),
-            Emoji = "📊",
-            Description = T("DetailsDesc"),
+            Name = T("QuickQueryAction"),
+            Emoji = "💰",
+            Description = T("QuickQueryDesc"),
             Group = T("Group"),
             Display = LocalizedDisplay.Of(
-                name: () => T("DetailsAction"),
+                name: () => T("QuickQueryAction"),
                 group: () => T("Group"),
-                description: () => T("DetailsDesc")),
+                description: () => T("QuickQueryDesc")),
             Target = ActionTarget.ContextMenu,
-            Callback = () => ShowDetailsAsync(host),
+            Callback = async () => await QueryAllAsync(silent: false),
         });
 
         RestartTimerIfNeeded();
@@ -335,80 +335,54 @@ public class DeepSeekQueryPlugin : PluginBase
         return results;
     }
 
-    /// <summary>明细列表：每次打开重新查询，展示各来源状态、用量与重置时间。</summary>
-    private async Task ShowDetailsAsync(IPluginHost host)
+    /// <summary>看板：卡片式展示，打开后自动查询，支持刷新与跳转设置。</summary>
+    private async Task ShowDashboardAsync(IPluginHost host)
     {
-        _listConfig = new ListDialogConfig
-        {
-            Title = T("DetailsTitle"),
-            Emoji = "📊",
-            LayoutMode = ListDialogLayoutMode.Table,
-            DataSource = BuildDetailRowsAsync,
-            Columns = new()
-            {
-                new() { Key = "service", Header = T("ColService"), Width = 110 },
-                new() { Key = "status", Header = T("ColStatus"), Width = 90 },
-                new() { Key = "usage", Header = T("ColUsage"), Width = double.NaN },
-                new() { Key = "reset", Header = T("ColReset"), Width = 110 },
-            },
-            ToolbarActions = new()
-            {
-                new()
-                {
-                    Label = T("ToolbarRefresh"),
-                    Emoji = "🔄",
-                    IsPrimary = true,
-                    Callback = () =>
-                    {
-                        _listConfig?.NotifyDataChanged();
-                        return Task.CompletedTask;
-                    },
-                },
-            },
-        };
+        var view = new QuotaDashboardView(
+            LoadCardsAsync,
+            openSettings: () => host.ShowConfigDialog("deepseek"),
+            localize: T);
 
-        await host.ShowListDialog(_listConfig);
+        await host.ShowCustomViewAsync(view, T("DashboardTitle"));
     }
 
-    private async Task<List<Dictionary<string, string>>> BuildDetailRowsAsync()
+    /// <summary>把来源结果整理成看板卡片；未配置的来源直接跳过。</summary>
+    private async Task<IReadOnlyList<QuotaCardData>> LoadCardsAsync()
     {
-        var rows = new List<Dictionary<string, string>>();
+        var cards = new List<QuotaCardData>();
 
         foreach (var (provider, result) in await QueryProvidersAsync())
         {
             if (result.Snapshot is { } snapshot)
             {
-                rows.Add(new Dictionary<string, string>
-                {
-                    ["service"] = snapshot.Service,
-                    ["status"] = snapshot.Status,
-                    ["usage"] = snapshot.Usage,
-                    ["reset"] = snapshot.Reset,
-                });
+                cards.Add(new QuotaCardData(
+                    snapshot.Service,
+                    snapshot.Emoji,
+                    snapshot.Status,
+                    snapshot.Health,
+                    snapshot.PrimaryValue,
+                    snapshot.PrimaryLabel,
+                    snapshot.PrimaryPercent,
+                    snapshot.Metrics,
+                    snapshot.Reset,
+                    null));
             }
             else if (result.Error != null)
             {
-                rows.Add(new Dictionary<string, string>
-                {
-                    ["service"] = provider.DisplayName,
-                    ["status"] = T("StatusError"),
-                    ["usage"] = result.Error,
-                    ["reset"] = "—",
-                });
+                cards.Add(new QuotaCardData(
+                    provider.DisplayName,
+                    provider.Emoji,
+                    T("StatusError"),
+                    QuotaHealth.Critical,
+                    "—",
+                    "",
+                    null,
+                    Array.Empty<QuotaMetric>(),
+                    "—",
+                    result.Error));
             }
         }
 
-        if (rows.Count == 0)
-        {
-            rows.Add(new Dictionary<string, string>
-            {
-                ["service"] = T("DetailsEmpty"),
-                ["status"] = "",
-                ["usage"] = "",
-                ["reset"] = "",
-            });
-        }
-
-        return rows;
+        return cards;
     }
 }

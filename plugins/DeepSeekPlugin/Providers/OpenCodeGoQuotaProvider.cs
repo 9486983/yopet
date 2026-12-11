@@ -106,7 +106,10 @@ public sealed class OpenCodeGoQuotaProvider : QuotaProviderBase
 
             var shortParts = new List<string>();
             var detailParts = new List<string>();
+            var metrics = new List<QuotaMetric>();
             var allHealthy = true;
+            var maxUsed = 0d;
+            double? monthlyUsed = null;
             string? monthlyReset = null;
 
             foreach (var (property, labelKey) in Windows)
@@ -128,8 +131,16 @@ public sealed class OpenCodeGoQuotaProvider : QuotaProviderBase
                     allHealthy = false;
 
                 var resetText = ReadResetText(window);
-                if (property == "monthly" && resetText.Length > 0) monthlyReset = resetText;
+                if (property == "monthly")
+                {
+                    monthlyUsed = used;
+                    if (resetText.Length > 0) monthlyReset = resetText;
+                }
 
+                maxUsed = Math.Max(maxUsed, used);
+                // 看板把 monthly 作为主指标，其余窗口作为次要指标展示
+                if (property != "monthly")
+                    metrics.Add(new QuotaMetric(label, used, resetText));
                 shortParts.Add(string.Format(T("ShortPart"), label, used));
                 detailParts.Add(resetText.Length > 0
                     ? string.Format(T("UsagePart"), label, used, remaining, resetText)
@@ -143,12 +154,26 @@ public sealed class OpenCodeGoQuotaProvider : QuotaProviderBase
             if (monthlyReset != null)
                 summary += string.Format(L("ResetSuffix"), monthlyReset);
 
+            var health = maxUsed >= 90
+                ? QuotaHealth.Critical
+                : !allHealthy || maxUsed >= 70
+                    ? QuotaHealth.Warning
+                    : QuotaHealth.Ok;
+
+            var primary = monthlyUsed ?? maxUsed;
+
             return QuotaQueryResult.Ok(new QuotaSnapshot(
                 Service: DisplayName,
+                Emoji: Emoji,
                 Summary: summary,
                 Status: allHealthy ? L("StatusAvailable") : L("StatusLimited"),
                 Usage: string.Join(" · ", detailParts),
-                Reset: monthlyReset ?? "—"));
+                Reset: monthlyReset ?? "—",
+                Health: health,
+                PrimaryValue: string.Format(T("PercentValue"), primary),
+                PrimaryLabel: L("UsedThisMonth"),
+                PrimaryPercent: primary,
+                Metrics: metrics));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {

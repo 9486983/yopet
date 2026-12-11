@@ -76,10 +76,16 @@ public sealed class DeepSeekQuotaProvider : QuotaProviderBase
 
             return QuotaQueryResult.Ok(new QuotaSnapshot(
                 Service: DisplayName,
+                Emoji: Emoji,
                 Summary: string.Format(L("SummaryLine"), DisplayName, usage),
                 Status: status,
                 Usage: usage,
-                Reset: "—"));
+                Reset: "—",
+                Health: isAvailable ? QuotaHealth.Ok : QuotaHealth.Critical,
+                PrimaryValue: usage,
+                PrimaryLabel: L("BalanceLabel"),
+                PrimaryPercent: null,
+                Metrics: Array.Empty<QuotaMetric>()));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
