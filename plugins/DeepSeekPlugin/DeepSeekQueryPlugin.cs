@@ -23,8 +23,10 @@ public class DeepSeekQueryPlugin : PluginBase
     // ── 插件级配置键（来源自己的键在各 Provider 中定义） ──
     private const string KeyAutoQuery = "deepseek_auto_query";
     private const string KeyInterval = "deepseek_interval";
+    private const string KeyTimeoutSeconds = "quota_timeout_seconds";
 
     private const string AutoQueryJobId = "quota_auto_query";
+    private const int DefaultTimeoutSeconds = 20;
 
     private static readonly HttpClient Http = CreateHttpClient();
 
@@ -39,7 +41,8 @@ public class DeepSeekQueryPlugin : PluginBase
 
     private static HttpClient CreateHttpClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        // 超时由每次查询的 CancellationToken 控制（设置中心可调），这里不写死
+        var client = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("yopet-quota/3.0");
         return client;
     }
@@ -178,11 +181,27 @@ public class DeepSeekQueryPlugin : PluginBase
             MaxValue = 180,
             Description = T("IntervalDesc"),
         });
+        fields.Add(new PluginConfigField
+        {
+            Key = KeyTimeoutSeconds,
+            Label = T("TimeoutLabel"),
+            Type = PluginConfigFieldType.Number,
+            DefaultValue = DefaultTimeoutSeconds.ToString(),
+            MinValue = 5,
+            MaxValue = 120,
+            Description = T("TimeoutDesc"),
+        });
         groups.Add(new PluginConfigGroup
         {
             Title = T("GroupSchedule"),
             Emoji = "⏱️",
             FieldKeys = [KeyAutoQuery, KeyInterval],
+        });
+        groups.Add(new PluginConfigGroup
+        {
+            Title = T("GroupCommon"),
+            Emoji = "🌐",
+            FieldKeys = [KeyTimeoutSeconds],
         });
 
         host.RegisterConfig(new PluginConfigSection
@@ -205,6 +224,14 @@ public class DeepSeekQueryPlugin : PluginBase
     {
         var value = GetConfig(KeyInterval);
         return int.TryParse(value, out var minutes) && minutes >= 1 ? minutes : 30;
+    }
+
+    private int GetTimeoutSeconds()
+    {
+        var value = GetConfig(KeyTimeoutSeconds);
+        return int.TryParse(value, out var seconds) && seconds is >= 5 and <= 120
+            ? seconds
+            : DefaultTimeoutSeconds;
     }
 
     private void RestartTimerIfNeeded()
@@ -290,7 +317,8 @@ public class DeepSeekQueryPlugin : PluginBase
             QuotaQueryResult result;
             try
             {
-                result = await provider.QueryAsync(CancellationToken.None);
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(GetTimeoutSeconds()));
+                result = await provider.QueryAsync(timeout.Token);
             }
             catch (Exception ex)
             {

@@ -48,4 +48,21 @@ public abstract class QuotaProviderBase : IQuotaProvider
         Context.LogError($"额度查询失败 [{service}]: {exception.Message}", exception);
         return QuotaQueryResult.Fail(string.Format(L("NetworkErrorMsg"), exception.Message));
     }
+
+    /// <summary>
+    /// 解析可配置的接口地址：留空用默认值，格式非法时回退默认值并记一条日志，
+    /// 避免用户填错一个地址就再也查不出来。
+    /// </summary>
+    protected string ResolveEndpoint(string configKey, string defaultUrl)
+    {
+        var configured = GetConfig(configKey)?.Trim();
+        if (string.IsNullOrEmpty(configured)) return defaultUrl;
+
+        if (Uri.TryCreate(configured, UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            return configured;
+
+        Context.LogError($"[{Id}] 接口地址无效，已回退默认值: {configured}", null);
+        return defaultUrl;
+    }
 }

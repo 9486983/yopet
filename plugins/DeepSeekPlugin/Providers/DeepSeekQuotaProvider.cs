@@ -12,7 +12,10 @@ public sealed class DeepSeekQuotaProvider : QuotaProviderBase
     /// <summary>DeepSeek API Key 配置键（沿用旧键名，升级不丢配置）。</summary>
     public const string ApiKeyConfigKey = "deepseek_api_key";
 
-    private const string BalanceUrl = "https://api.deepseek.com/user/balance";
+    /// <summary>余额接口地址（默认官方地址，可改为代理 / 镜像）。</summary>
+    public const string EndpointConfigKey = "deepseek_balance_url";
+
+    public const string DefaultBalanceUrl = "https://api.deepseek.com/user/balance";
 
     public DeepSeekQuotaProvider(QuotaProviderContext context)
         : base(context)
@@ -34,6 +37,15 @@ public sealed class DeepSeekQuotaProvider : QuotaProviderBase
             Placeholder = "sk-...",
             Description = T("ApiKeyDesc"),
         },
+        new()
+        {
+            Key = EndpointConfigKey,
+            Label = T("EndpointLabel"),
+            Type = PluginConfigFieldType.String,
+            DefaultValue = DefaultBalanceUrl,
+            Placeholder = DefaultBalanceUrl,
+            Description = T("EndpointDesc"),
+        },
     ];
 
     public override async Task<QuotaQueryResult> QueryAsync(CancellationToken cancellationToken)
@@ -43,7 +55,8 @@ public sealed class DeepSeekQuotaProvider : QuotaProviderBase
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, BalanceUrl);
+            var endpoint = ResolveEndpoint(EndpointConfigKey, DefaultBalanceUrl);
+            using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
 
             using var response = await Http.SendAsync(request, cancellationToken);

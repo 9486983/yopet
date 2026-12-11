@@ -20,7 +20,13 @@ public sealed class OpenCodeGoQuotaProvider : QuotaProviderBase
     /// <summary>是否允许自动读取本机 opencode 登录信息。</summary>
     public const string AutoReadConfigKey = "opencode_go_auto_read";
 
-    private const string UsageUrl = "https://opencode.ai/inference/go/v1/usage";
+    /// <summary>用量接口地址（默认官方地址，可改为代理 / 镜像）。</summary>
+    public const string EndpointConfigKey = "opencode_go_usage_url";
+
+    /// <summary>opencode 登录信息文件路径（留空用默认位置）。</summary>
+    public const string AuthFileConfigKey = "opencode_go_auth_file";
+
+    public const string DefaultUsageUrl = "https://opencode.ai/inference/go/v1/usage";
 
     /// <summary>用量窗口：JSON 属性名 + 词条 key。</summary>
     private static readonly (string Property, string LabelKey)[] Windows =
@@ -58,6 +64,23 @@ public sealed class OpenCodeGoQuotaProvider : QuotaProviderBase
             DefaultValue = "true",
             Description = T("AutoReadDesc"),
         },
+        new()
+        {
+            Key = EndpointConfigKey,
+            Label = T("EndpointLabel"),
+            Type = PluginConfigFieldType.String,
+            DefaultValue = DefaultUsageUrl,
+            Placeholder = DefaultUsageUrl,
+            Description = T("EndpointDesc"),
+        },
+        new()
+        {
+            Key = AuthFileConfigKey,
+            Label = T("AuthFileLabel"),
+            Type = PluginConfigFieldType.FilePath,
+            Placeholder = DefaultAuthFilePath,
+            Description = T("AuthFileDesc"),
+        },
     ];
 
     public override async Task<QuotaQueryResult> QueryAsync(CancellationToken cancellationToken)
@@ -67,7 +90,8 @@ public sealed class OpenCodeGoQuotaProvider : QuotaProviderBase
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, UsageUrl);
+            var endpoint = ResolveEndpoint(EndpointConfigKey, DefaultUsageUrl);
+            using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
 
             using var response = await Http.SendAsync(request, cancellationToken);
@@ -152,13 +176,20 @@ public sealed class OpenCodeGoQuotaProvider : QuotaProviderBase
         var manual = GetConfig(ApiKeyConfigKey)?.Trim();
         if (!string.IsNullOrEmpty(manual)) return manual;
         if (GetConfig(AutoReadConfigKey) == "false") return null;
-        return TryReadLocalKey();
+        return TryReadLocalKey(ResolveAuthFile());
     }
 
-    /// <summary>读取 opencode 本地登录信息中的 Go 订阅 Key（只读，不修改原文件）。</summary>
-    private static string? TryReadLocalKey()
+    /// <summary>登录信息文件：优先使用配置值，留空回退 opencode 默认位置。</summary>
+    private string ResolveAuthFile()
     {
-        try
+        var configured = GetConfig(AuthFileConfigKey)?.Trim();
+        return string.IsNullOrEmpty(configured) ? DefaultAuthFilePath : configured;
+    }
+
+    /// <summary>opencode 默认登录信息位置（遵循 XDG_DATA_HOME）。</summary>
+    private static string DefaultAuthFilePath
+    {
+        get
         {
             var dataRoot = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
             if (string.IsNullOrWhiteSpace(dataRoot))
@@ -168,7 +199,15 @@ public sealed class OpenCodeGoQuotaProvider : QuotaProviderBase
                     ".local", "share");
             }
 
-            var path = Path.Combine(dataRoot, "opencode", "auth.json");
+            return Path.Combine(dataRoot, "opencode", "auth.json");
+        }
+    }
+
+    /// <summary>读取 opencode 本地登录信息中的 Go 订阅 Key（只读，不修改原文件）。</summary>
+    private static string? TryReadLocalKey(string path)
+    {
+        try
+        {
             if (!File.Exists(path)) return null;
 
             using var doc = JsonDocument.Parse(File.ReadAllText(path));
