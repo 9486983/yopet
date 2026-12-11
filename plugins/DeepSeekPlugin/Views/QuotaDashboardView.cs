@@ -1,4 +1,4 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
@@ -35,14 +35,14 @@ public sealed class QuotaDashboardView : UserControl
         _load = load ?? throw new ArgumentNullException(nameof(load));
         _t = localize ?? throw new ArgumentNullException(nameof(localize));
 
-        Width = 400;
+        Width = 300;
 
-        _body = new StackPanel { Spacing = 10 };
+        _body = new StackPanel { Spacing = 8 };
 
         var scroll = new ScrollViewer
         {
             Content = _body,
-            MaxHeight = 430,
+            MaxHeight = 228,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
@@ -58,11 +58,12 @@ public sealed class QuotaDashboardView : UserControl
         {
             Title = _t("DashboardTitle"),
             Icon = LucideIconKind.ChartColumn,
+            Compact = true,
             Body = scroll,
             Actions = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
-                Spacing = 8,
+                Spacing = 6,
                 Children = { settings, _refresh },
             },
         };
@@ -104,7 +105,7 @@ public sealed class QuotaDashboardView : UserControl
         if (cards.Count == 0)
         {
             _body.Children.Add(new TKCode.Arc.EmptyState { Title = _t("EmptyTitle") });
-            var hint = Muted(_t("EmptyHint"), 11);
+            var hint = Muted(_t("EmptyHint"), 10);
             hint.HorizontalAlignment = HorizontalAlignment.Center;
             hint.Margin = new Thickness(0, -6, 0, 6);
             _body.Children.Add(hint);
@@ -130,8 +131,8 @@ public sealed class QuotaDashboardView : UserControl
     {
         var surface = new ArcSurface
         {
-            Padding = new Thickness(14),
-            Child = new StackPanel { Spacing = 10 },
+            Padding = new Thickness(10, 9, 10, 9),
+            Child = new StackPanel { Spacing = 7 },
         };
 
         var stack = (StackPanel)surface.Child!;
@@ -160,8 +161,7 @@ public sealed class QuotaDashboardView : UserControl
 
         if (!string.IsNullOrWhiteSpace(data.ResetText) && data.ResetText != "—")
         {
-            var reset = Muted(string.Format(_t("ResetAt"), data.ResetText), 10);
-            reset.Margin = new Thickness(0, 2, 0, 0);
+            var reset = Muted(string.Format(_t("ResetAt"), data.ResetText), 9);
             stack.Children.Add(reset);
         }
 
@@ -172,14 +172,14 @@ public sealed class QuotaDashboardView : UserControl
     {
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
 
-        var icon = YopetIcons.Create(data.Emoji, 15, LucideIconKind.Activity);
-        icon.Margin = new Thickness(0, 0, 6, 0);
+        var icon = YopetIcons.Create(data.Emoji, 13, LucideIconKind.Activity);
+        icon.Margin = new Thickness(0, 0, 5, 0);
         icon.VerticalAlignment = VerticalAlignment.Center;
 
         var name = new TextBlock
         {
             Text = data.Service,
-            FontSize = 13,
+            FontSize = 12,
             FontWeight = FontWeight.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -188,19 +188,19 @@ public sealed class QuotaDashboardView : UserControl
         var chip = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 5,
+            Spacing = 4,
             VerticalAlignment = VerticalAlignment.Center,
         };
         var dot = new Border
         {
-            Width = 6,
-            Height = 6,
-            CornerRadius = new CornerRadius(3),
+            Width = 5,
+            Height = 5,
+            CornerRadius = new CornerRadius(2.5),
             VerticalAlignment = VerticalAlignment.Center,
         };
         ArcTokens.Bind(dot, Border.BackgroundProperty, HealthToken(data.Health));
 
-        var status = new TextBlock { Text = data.Status, FontSize = 10 };
+        var status = new TextBlock { Text = data.Status, FontSize = 9 };
         ArcTokens.Bind(status, TextBlock.ForegroundProperty, ArcDesignTokenKind.TextMuted);
 
         chip.Children.Add(dot);
@@ -224,13 +224,13 @@ public sealed class QuotaDashboardView : UserControl
         {
             Text = data.PrimaryValue,
             // 余额可能是 "¥12.34 / $0.50"，过长时降一档字号避免换行拥挤
-            FontSize = data.PrimaryValue.Length > 12 ? 19 : 26,
+            FontSize = data.PrimaryValue.Length > 12 ? 15 : 21,
             FontWeight = FontWeight.SemiBold,
             TextWrapping = TextWrapping.Wrap,
         };
         ArcTokens.Bind(value, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
         left.Children.Add(value);
-        left.Children.Add(Muted(data.PrimaryLabel, 11));
+        left.Children.Add(Muted(data.PrimaryLabel, 10));
 
         Grid.SetColumn(left, 0);
         grid.Children.Add(left);
@@ -240,7 +240,7 @@ public sealed class QuotaDashboardView : UserControl
             var remaining = new TextBlock
             {
                 Text = string.Format(_t("Remaining"), Math.Clamp(100 - percent, 0, 100)),
-                FontSize = 12,
+                FontSize = 10,
                 VerticalAlignment = VerticalAlignment.Bottom,
             };
             ArcTokens.Bind(remaining, TextBlock.ForegroundProperty, HealthToken(data.Health));
@@ -259,7 +259,7 @@ public sealed class QuotaDashboardView : UserControl
 
         var grid = new Grid
         {
-            Height = 6,
+            Height = 4,
             ColumnDefinitions = new ColumnDefinitions(
                 string.Format(System.Globalization.CultureInfo.InvariantCulture,
                     "{0:0.##}*,{1:0.##}*", used, rest)),
@@ -267,16 +267,16 @@ public sealed class QuotaDashboardView : UserControl
 
         var track = new Border
         {
-            CornerRadius = new CornerRadius(3),
-            Height = 6,
+            CornerRadius = new CornerRadius(2),
+            Height = 4,
         };
         ArcTokens.Bind(track, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceMuted);
         Grid.SetColumnSpan(track, 2);
 
         var fill = new Border
         {
-            CornerRadius = new CornerRadius(3),
-            Height = 6,
+            CornerRadius = new CornerRadius(2),
+            Height = 4,
         };
         ArcTokens.Bind(fill, Border.BackgroundProperty, HealthToken(health));
 
@@ -291,18 +291,18 @@ public sealed class QuotaDashboardView : UserControl
         var grid = new UniformGrid
         {
             Columns = Math.Max(1, data.Metrics.Count),
-            Margin = new Thickness(0, 2, 0, 0),
+            Margin = new Thickness(0, 1, 0, 0),
         };
 
         foreach (var metric in data.Metrics)
         {
             var item = new StackPanel { Spacing = 1 };
-            item.Children.Add(Muted(metric.Label, 10));
+            item.Children.Add(Muted(metric.Label, 9));
 
             var value = new TextBlock
             {
                 Text = string.Format(_t("PercentValue"), metric.PercentUsed),
-                FontSize = 12,
+                FontSize = 11,
                 FontWeight = FontWeight.Medium,
             };
             ArcTokens.Bind(value, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
