@@ -22,6 +22,9 @@ public abstract class QuotaProviderBase : IQuotaProvider
     public abstract int Order { get; }
     public abstract string DisplayName { get; }
     public abstract string Emoji { get; }
+
+    /// <summary>分组说明，默认取 <c>{Id}_GroupDesc</c>，没有词条时为空。</summary>
+    public virtual string GroupDescription => T("GroupDesc");
     public abstract IReadOnlyList<PluginConfigField> ConfigFields { get; }
 
     public abstract Task<QuotaQueryResult> QueryAsync(CancellationToken cancellationToken);

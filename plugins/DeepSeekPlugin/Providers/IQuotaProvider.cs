@@ -22,6 +22,9 @@ public interface IQuotaProvider
     /// <summary>展示图标。</summary>
     string Emoji { get; }
 
+    /// <summary>配置分组下的一行说明（显示在分组标题下方）。</summary>
+    string GroupDescription { get; }
+
     /// <summary>该来源自己的配置项，由插件合并进统一配置面板。</summary>
     IReadOnlyList<PluginConfigField> ConfigFields { get; }
 

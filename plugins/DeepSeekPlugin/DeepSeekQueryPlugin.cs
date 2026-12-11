@@ -159,6 +159,7 @@ public class DeepSeekQueryPlugin : PluginBase
             {
                 Title = provider.DisplayName,
                 Emoji = provider.Emoji,
+                Description = provider.GroupDescription,
                 FieldKeys = providerFields.Select(f => f.Key).ToList(),
             });
         }
@@ -195,12 +196,14 @@ public class DeepSeekQueryPlugin : PluginBase
         {
             Title = T("GroupSchedule"),
             Emoji = "⏱️",
+            Description = T("GroupScheduleDesc"),
             FieldKeys = [KeyAutoQuery, KeyInterval],
         });
         groups.Add(new PluginConfigGroup
         {
             Title = T("GroupCommon"),
             Emoji = "🌐",
+            Description = T("GroupCommonDesc"),
             FieldKeys = [KeyTimeoutSeconds],
         });
 
@@ -208,7 +211,7 @@ public class DeepSeekQueryPlugin : PluginBase
         {
             Key = "deepseek",                 // 保留旧 key，升级后原配置照常读取
             Title = T("SectionTitle"),
-            Emoji = "🔑",
+            Emoji = "💰",
             Groups = groups,
             Fields = fields,
         }, Name);
