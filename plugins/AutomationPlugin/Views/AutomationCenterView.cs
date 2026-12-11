@@ -196,28 +196,28 @@ public sealed class AutomationCenterView : UserControl
         schedule.Click += async (_, _) => { await _scheduleScript(row); ReloadScripts(); };
         buttons.Children.Add(schedule);
 
-        var bind = new TKCode.Arc.DropdownMenu
-        {
-            Width = 28,
-            Height = 24,
-            Icon = Lucide.Geometry(LucideIconKind.MousePointerClick),
-        };
-        ToolTip.SetTip(bind, _t("CenterBind"));
+        var bind = IconButton(LucideIconKind.MousePointerClick, _t("CenterBind"));
+        var bindMenu = new Avalonia.Controls.ContextMenu();
 
-        void AddBindEntry(string header, LucideIconKind icon, bool? single)
+        Avalonia.Controls.MenuItem BindItem(string header, bool? single)
         {
-            var entry = new TKCode.Arc.MenuEntry
-            {
-                Header = header,
-                Icon = YopetIcons.Create(icon, 16),
-            };
-            entry.Click += async (_, _) => { await _bindScript(row, single); ReloadScripts(); };
-            bind.Items.Add(entry);
+            var item = new Avalonia.Controls.MenuItem { Header = header };
+            item.Click += async (_, _) => { await _bindScript(row, single); ReloadScripts(); };
+            return item;
         }
 
-        AddBindEntry(_t("ScBindSingleOption"), LucideIconKind.MousePointerClick, true);
-        AddBindEntry(_t("ScBindDoubleOption"), LucideIconKind.MousePointerClick, false);
-        AddBindEntry(_t("ScBindNone"), LucideIconKind.X, null);
+        bindMenu.ItemsSource = new object[]
+        {
+            BindItem(_t("ScBindSingleOption"), true),
+            BindItem(_t("ScBindDoubleOption"), false),
+            BindItem(_t("ScBindNone"), null),
+        };
+        bind.ContextMenu = bindMenu;
+        bind.Click += (_, _) =>
+        {
+            bindMenu.PlacementTarget = bind;
+            bindMenu.Open(bind);
+        };
         buttons.Children.Add(bind);
 
         var delete = IconButton(LucideIconKind.Trash2, _t("CenterDelete"));
