@@ -196,11 +196,14 @@ public sealed class AutomationCenterView : UserControl
         schedule.Click += async (_, _) => { await _scheduleScript(row); ReloadScripts(); };
         buttons.Children.Add(schedule);
 
-        // Arc 官方推荐：ContextMenu 包住目标控件，普通点击会在其下方展开同主题菜单
-        var bind = new TKCode.Arc.ContextMenu
+        // 与应用内列表行内菜单保持一致：Arc DropdownMenu（不设固定尺寸，避免撑破模板）
+        var bind = new TKCode.Arc.DropdownMenu
         {
-            Content = IconButton(LucideIconKind.MousePointerClick, _t("CenterBind")),
+            Label = "",
+            Icon = Lucide.Geometry(LucideIconKind.MousePointerClick),
+            VerticalAlignment = VerticalAlignment.Center,
         };
+        ToolTip.SetTip(bind, _t("CenterBind"));
 
         void AddBindEntry(string header, LucideIconKind icon, bool? single)
         {
