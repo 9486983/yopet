@@ -196,14 +196,14 @@ public sealed class AutomationCenterView : UserControl
         schedule.Click += async (_, _) => { await _scheduleScript(row); ReloadScripts(); };
         buttons.Children.Add(schedule);
 
-        // 与应用内列表行内菜单保持一致：Arc DropdownMenu（不设固定尺寸，避免撑破模板）
-        var bind = new TKCode.Arc.DropdownMenu
+        // 行内展开的静态 MenuSurface（不走浮层弹窗）：小窗口里不会有阴影裁切问题
+        var bind = IconButton(LucideIconKind.MousePointerClick, _t("CenterBind"));
+        var bindPanel = new TKCode.Arc.MenuSurface
         {
-            Label = "",
-            Icon = Lucide.Geometry(LucideIconKind.MousePointerClick),
-            VerticalAlignment = VerticalAlignment.Center,
+            Variant = MenuSurfaceVariant.Dropdown,
+            IsVisible = false,
+            Margin = new Thickness(0, 4, 0, 0),
         };
-        ToolTip.SetTip(bind, _t("CenterBind"));
 
         void AddBindEntry(string header, LucideIconKind icon, bool? single)
         {
@@ -212,13 +212,20 @@ public sealed class AutomationCenterView : UserControl
                 Header = header,
                 Icon = YopetIcons.Create(icon, 16),
             };
-            entry.Click += async (_, _) => { await _bindScript(row, single); ReloadScripts(); };
-            bind.Items.Add(entry);
+            entry.Click += async (_, _) =>
+            {
+                bindPanel.IsVisible = false;
+                await _bindScript(row, single);
+                ReloadScripts();
+            };
+            bindPanel.Items.Add(entry);
         }
 
         AddBindEntry(_t("ScBindSingleOption"), LucideIconKind.MousePointerClick, true);
         AddBindEntry(_t("ScBindDoubleOption"), LucideIconKind.MousePointerClick, false);
         AddBindEntry(_t("ScBindNone"), LucideIconKind.X, null);
+
+        bind.Click += (_, _) => bindPanel.IsVisible = !bindPanel.IsVisible;
         buttons.Children.Add(bind);
 
         var delete = IconButton(LucideIconKind.Trash2, _t("CenterDelete"));
@@ -232,7 +239,10 @@ public sealed class AutomationCenterView : UserControl
             row.Running ? _t("ScRunning") : "",
         }.Where(part => !string.IsNullOrEmpty(part)));
 
-        return Row(row.File, subtitle, buttons);
+        var stack = new StackPanel { Spacing = 0 };
+        stack.Children.Add(Row(row.File, subtitle, buttons));
+        stack.Children.Add(bindPanel);
+        return stack;
     }
 
     private static Control Row(string title, string subtitle, Control actions)
