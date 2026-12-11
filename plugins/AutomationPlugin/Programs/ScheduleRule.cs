@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace ProgramSchedulerPlugin;
+namespace Automation.Programs;
 
 /// <summary>调度模式</summary>
 public enum ScheduleMode

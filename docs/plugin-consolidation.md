@@ -1,8 +1,12 @@
 # 插件收敛设计：设置 / 程序定时启停 / 脚本管理器
 
-> 状态：设计稿（待评审）
-> 分支：`feature/opencode-go-quota`
+> 状态：**P1 / P2 已落地**（2026-12-11），P3 待做
+> 分支：`feature/plugin-consolidation`
 > 涉及插件：`SettingPlugin`、`ProgramSchedulerPlugin`、`ScriptManagerPlugin`
+>
+> 落地结果：`ProgramSchedulerPlugin` + `ScriptManagerPlugin` 合并为 `AutomationPlugin`
+> （`Programs` / `Scripts` 两个子模块，配置键与脚本目录保持不变，历史数据零迁移）。
+> 剩下 P3：`SettingPlugin` 瘦身（把自启 / 动画 / 语言 / 主题交还核心）。
 
 ## 1. 现状盘点
 

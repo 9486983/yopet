@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace ProgramSchedulerPlugin;
+namespace Automation.Programs;
 
 /// <summary>停止结果</summary>
 internal enum StopOutcome

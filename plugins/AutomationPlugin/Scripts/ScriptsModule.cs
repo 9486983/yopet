@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 using yopet.Core.Models;
 using yopet.Sdk;
 
-namespace ScriptManagerPlugin;
+namespace Automation.Scripts;
 
 /// <summary>
 /// 通用脚本管理器插件。
@@ -18,9 +18,7 @@ namespace ScriptManagerPlugin;
 ///   6. 🖱️ 脚本列表内可将脚本绑定到宠物单击/双击事件
 ///   7. ⚙️ 可配置各解释器路径、工作目录、是否自动运行
 /// </summary>
-[Plugin("脚本管理器", Version = "2.0.0",
-    Description = "挂载、管理和运行多种脚本（Python、批处理、PowerShell、Shell、Node.js、VBScript）")]
-public class ScriptManagerPlugin : PluginBase
+internal sealed class ScriptsModule : ModuleBase
 {
     private static readonly string[] SupportedExtensions =
         { ".py", ".bat", ".cmd", ".ps1", ".sh", ".js", ".vbs" };
@@ -28,12 +26,10 @@ public class ScriptManagerPlugin : PluginBase
     private const string SingleClickScriptKey = "event_single_click_script";
     private const string DoubleClickScriptKey = "event_double_click_script";
 
-    public ScriptManagerPlugin(PluginContext context)
+    public ScriptsModule(PluginContext context)
         : base(context)
     {
     }
-
-    public override string Name => T("Name");
 
     private string _scriptsDir = "";
     private ListDialogConfig? _listConfig;
@@ -44,9 +40,14 @@ public class ScriptManagerPlugin : PluginBase
     //  初始化
     // ──────────────────────────────────────────────
 
-    public override async Task InitializeAsync(IPluginHost host)
+    /// <summary>由宿主插件调用，执行本模块的初始化。</summary>
+    public Task InitAsync(IPluginHost host) => StartAsync(host);
+
+    /// <summary>由宿主插件调用，执行本模块的清理。</summary>
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    private async Task StartAsync(IPluginHost host)
     {
-        await base.InitializeAsync(host);
         _host = host;
 
         // 脚本存储目录：插件 DLL 同级下的 scripts/
@@ -253,7 +254,7 @@ public class ScriptManagerPlugin : PluginBase
     {
         _listConfig = new ListDialogConfig
         {
-            Title = T("Name"),
+            Title = T("ScriptsName"),
             Emoji = "📜",
             LayoutMode = ListDialogLayoutMode.Table,
             DataSource = () =>

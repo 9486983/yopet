@@ -1,12 +1,12 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 using yopet.Core.Models;
 using yopet.Sdk;
 
-namespace ProgramSchedulerPlugin;
+namespace Automation.Programs;
 
 /// <summary>
-/// 程序定时启停插件。
+/// 程序定时启停模块（由 <see cref="AutomationPlugin"/> 托管）。
 ///
 /// 让用户为若干外部程序各自配置「每天固定时间」的启停规则：
 ///   - 时段内运行：到启动时间拉起程序，到停止时间关闭程序；
@@ -16,13 +16,21 @@ namespace ProgramSchedulerPlugin;
 /// 新增/编辑使用带标签的配置表单（含文件选择、下拉、开关），一次填完所有字段。
 /// 停止程序时先优雅关闭（CloseMainWindow），超时再强制结束进程树。
 /// </summary>
-[Plugin("程序定时启停", Version = "1.0.0",
-    Description = "按每天固定时间自动启动/关闭所配置的外部程序")]
-public class ProgramSchedulerPlugin : PluginBase
+internal sealed class ProgramsModule : ModuleBase
 {
-    public ProgramSchedulerPlugin(PluginContext context)
+    public ProgramsModule(PluginContext context)
         : base(context)
     {
+    }
+
+    /// <summary>由宿主插件调用，执行本模块的初始化。</summary>
+    public Task InitAsync(IPluginHost host) => StartAsync(host);
+
+    /// <summary>由宿主插件调用，执行本模块的清理。</summary>
+    public Task DisposeAsync()
+    {
+        StopAsync();
+        return Task.CompletedTask;
     }
 
     private const string RulesKey = "psp_rules";
@@ -56,15 +64,11 @@ public class ProgramSchedulerPlugin : PluginBase
         else Log(message);
     }
 
-    public override string Name => T("Name");
-
-    public override string Description => T("Description");
-
     // ──────────────────────────────────────────────
     //  初始化 / 清理
     // ──────────────────────────────────────────────
 
-    public override Task InitializeAsync(IPluginHost host)
+    private Task StartAsync(IPluginHost host)
     {
         _host = host;
         Log("插件初始化");
@@ -75,14 +79,14 @@ public class ProgramSchedulerPlugin : PluginBase
 
         host.RegisterAction(new PluginAction
         {
-            Name = T("Name"),
+            Name = T("ProgramsName"),
             Emoji = "🚀",
             Group = T("Group"),
-            Description = T("Description"),
+            Description = T("ProgramsDescription"),
             Display = LocalizedDisplay.Of(
-                name: () => T("Name"),
+                name: () => T("ProgramsName"),
                 group: () => T("Group"),
-                description: () => T("Description")),
+                description: () => T("ProgramsDescription")),
             Target = ActionTarget.ContextMenu,
             Callback = () => ShowRulesAsync(host),
         });
@@ -92,7 +96,7 @@ public class ProgramSchedulerPlugin : PluginBase
         return Task.CompletedTask;
     }
 
-    public override Task CleanupAsync()
+    private Task StopAsync()
     {
         if (_host is { } host)
         {
@@ -283,7 +287,7 @@ public class ProgramSchedulerPlugin : PluginBase
                     Description = T("FldEnabledDesc"),
                 },
             },
-        }, Name);
+        }, T("ProgramsName"));
     }
 
     /// <summary>打开编辑表单；rule 为 null 表示新增。</summary>
@@ -415,7 +419,7 @@ public class ProgramSchedulerPlugin : PluginBase
                             Label = T("ColAction"),
                             Emoji = "⚙️",
                             Type = ListRowActionType.Dropdown,
-                            Tooltip = T("RowActionTooltip"),
+                            Tooltip = T("ProgramsRowActionTooltip"),
                             Children = new()
                             {
                                 new()
