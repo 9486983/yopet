@@ -1,6 +1,7 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
+using Automation.Views;
 using yopet.Core.Models;
 using yopet.Sdk;
 
@@ -1164,58 +1165,36 @@ internal sealed class ScriptsModule : ModuleBase
     }
 
     /// <summary>配置脚本的定时任务（支持 cron 和间隔两种模式）</summary>
+    /// <summary>定时设置：图形化选频率，不再手写 cron。</summary>
     private async Task ConfigureCronAsync(string scriptName, IPluginHost host)
     {
         var cronKey = "cron_" + scriptName;
         var argsKey = "cron_args_" + scriptName;
-        var currentCron = host.GetConfig(cronKey) ?? "";
-        var currentArgs = host.GetConfig(argsKey) ?? "";
 
-        // 第一步：cron/间隔表达式
-        var input = await host.ShowInputDialog(
-            T("SetCronTitle"),
-            T("SetCronMessage"),
-            currentCron);
-        if (input == null) return;
+        var schedule = await host.ShowDialogAsync(new ScriptScheduleView(
+            scriptName,
+            host.GetConfig(cronKey) ?? "",
+            host.GetConfig(argsKey) ?? "",
+            T));
+        if (schedule == null) return;
 
         Scheduler.Unregister(cronKey);
         host.SetConfig(cronKey, "");
 
-        if (string.IsNullOrWhiteSpace(input))
+        if (string.IsNullOrWhiteSpace(schedule.Expression))
         {
+            host.SetConfig(argsKey, "");
             host.ShowThought(T("CronCanceledTitle"), string.Format(T("CronCanceledContent"), scriptName));
             LogToFile($"取消定时: {scriptName}");
             return;
         }
 
-        // 第二步：检测脚本是否需要参数，需要则弹出参数输入
-        var scriptPath = Path.Combine(_scriptsDir, scriptName);
-        var needsArgs = false;
-        try
-        {
-            var ext = Path.GetExtension(scriptName).ToLowerInvariant();
-            var head = await File.ReadAllTextAsync(scriptPath);
-            needsArgs = DetectNeedsArgs(ext, head) || head.Contains("# args:") ||
-                        head.Contains(":: args:") || head.Contains("rem args:");
-        }
-        catch { }
-
-        var cronArgs = currentArgs;
-        if (needsArgs)
-        {
-            var argsInput = await host.ShowInputDialog(
-                T("CronArgsTitle"),
-                T("CronArgsMessage"),
-                currentArgs);
-            if (argsInput == null) return; // 用户取消
-            cronArgs = argsInput;
-        }
+        var trimmed = schedule.Expression.Trim();
+        var callback = CreateCronCallback(scriptName, cronKey, host);
+        var suffix = schedule.Args.Length > 0 ? string.Format(T("ArgsSuffix"), schedule.Args) : "";
 
         try
         {
-            var trimmed = input.Trim();
-            var callback = CreateCronCallback(scriptName, cronKey, host);
-
             var m = Regex.Match(trimmed, @"^(\d+)\s*([sm])$");
             if (m.Success)
             {
@@ -1224,26 +1203,24 @@ internal sealed class ScriptsModule : ModuleBase
                 Scheduler.RegisterInterval(cronKey, seconds, callback, $"⏰ {scriptName}");
                 host.ShowThought(T("CronSetTitle"),
                     string.Format(T("CronIntervalSetContent"), scriptName,
-                        string.Format(m.Groups[2].Value == "m" ? T("MinutesFormat") : T("SecondsFormat"), num)) +
-                    (cronArgs.Length > 0 ? string.Format(T("ArgsSuffix"), cronArgs) : ""));
+                        string.Format(m.Groups[2].Value == "m" ? T("MinutesFormat") : T("SecondsFormat"), num)) + suffix);
             }
             else
             {
                 Scheduler.Register(cronKey, trimmed, callback, $"⏰ {scriptName}");
                 host.ShowThought(T("CronSetTitle"),
-                    string.Format(T("CronSetContent"), scriptName, trimmed) +
-                    (cronArgs.Length > 0 ? string.Format(T("ArgsSuffix"), cronArgs) : ""));
+                    string.Format(T("CronSetContent"), scriptName, trimmed) + suffix);
             }
 
-            host.SetConfig(cronKey, input);
-            host.SetConfig(argsKey, cronArgs);
-            LogToFile($"设置定时: {scriptName} [{trimmed}] args={cronArgs}");
+            host.SetConfig(cronKey, trimmed);
+            host.SetConfig(argsKey, schedule.Args);
+            LogToFile($"设置定时: {scriptName} [{trimmed}] args={schedule.Args}");
         }
         catch (Exception ex)
         {
             host.ShowThought(T("CronFormatErrorTitle"),
-                string.Format(T("CronFormatErrorContent"), input, ex.Message));
-            LogError($"定时设置失败: {input}", ex);
+                string.Format(T("CronFormatErrorContent"), trimmed, ex.Message));
+            LogError($"定时设置失败: {trimmed}", ex);
         }
     }
 
@@ -1321,7 +1298,78 @@ internal sealed class ScriptsModule : ModuleBase
     //  供「自动化中心」调用的入口
     // ──────────────────────────────────────────────
 
-    internal Task ShowListAsync(IPluginHost host) => ShowScriptList(host);
+    /// <summary>自动化中心里的一行脚本。</summary>
+    internal sealed record ScriptItem(string File, string Schedule, string Binding);
 
-    internal Task QuickRunAsync(IPluginHost host) => QuickRun(host);
+    internal IReadOnlyList<ScriptItem> ListScripts(IPluginHost host)
+    {
+        var items = new List<ScriptItem>();
+        foreach (var path in EnumerateScriptFiles())
+        {
+            var file = Path.GetFileName(path);
+            items.Add(new ScriptItem(file, DescribeSchedule(host, file), DescribeBinding(host, file)));
+        }
+        return items;
+    }
+
+    private string DescribeSchedule(IPluginHost host, string file)
+    {
+        var expr = (host.GetConfig("cron_" + file) ?? "").Trim();
+        if (expr.Length == 0) return T("ScNoSchedule");
+
+        var daily = Regex.Match(expr, @"^(\d+)\s+(\d+)\s+\*\s+\*\s+\*$");
+        if (daily.Success)
+        {
+            var minute = int.Parse(daily.Groups[1].Value);
+            var hour = int.Parse(daily.Groups[2].Value);
+            return string.Format(T("ScDailyAt"), $"{hour:00}:{minute:00}");
+        }
+
+        var minutes = Regex.Match(expr, @"^(\d+)\s*m$");
+        if (minutes.Success)
+            return string.Format(T("ScEveryN"), int.Parse(minutes.Groups[1].Value), T("ScMinutes"));
+
+        var seconds = Regex.Match(expr, @"^(\d+)\s*s$");
+        if (seconds.Success)
+            return string.Format(T("ScEveryN"), int.Parse(seconds.Groups[1].Value), T("ScSeconds"));
+
+        return expr;
+    }
+
+    private string DescribeBinding(IPluginHost host, string file)
+    {
+        if ((host.GetConfig(SingleClickScriptKey) ?? "") == file) return T("ScBindSingle");
+        if ((host.GetConfig(DoubleClickScriptKey) ?? "") == file) return T("ScBindDouble");
+        return "";
+    }
+
+    internal Task RunNamedAsync(IPluginHost host, string file) => RunScript(file, host);
+
+    internal Task ScheduleAsync(IPluginHost host, string file) => ConfigureCronAsync(file, host);
+
+    /// <summary>删除脚本：取消定时、解绑点击事件、移入 deleted 目录。</summary>
+    internal Task DeleteAsync(IPluginHost host, string file)
+    {
+        var source = Path.Combine(_scriptsDir, file);
+
+        var cronKey = "cron_" + file;
+        if (!string.IsNullOrEmpty(host.GetConfig(cronKey)))
+        {
+            Scheduler.Unregister(cronKey);
+            host.SetConfig(cronKey, "");
+            host.SetConfig("cron_args_" + file, "");
+        }
+
+        var deletedDir = Path.Combine(_scriptsDir, "deleted");
+        Directory.CreateDirectory(deletedDir);
+        var stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+        var target = Path.Combine(deletedDir,
+            Path.GetFileNameWithoutExtension(file) + $"_{stamp}" + Path.GetExtension(file));
+        if (File.Exists(source)) File.Move(source, target);
+
+        ClearEventBindingFor(file, host);
+        host.ShowReaction("🗑");
+        LogToFile($"删除脚本: {file}");
+        return Task.CompletedTask;
+    }
 }

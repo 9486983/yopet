@@ -66,7 +66,7 @@ public sealed class AutomationPlugin : PluginBase
             return Task.CompletedTask;
 
         var view = new AutomationCenterView(
-            load: () => _programs.Rules
+            loadPrograms: () => _programs.Rules
                 .Select(rule => new CenterRow(
                     rule.Id,
                     string.IsNullOrWhiteSpace(rule.Name) ? T("UnnamedRule") : rule.Name,
@@ -78,9 +78,12 @@ public sealed class AutomationPlugin : PluginBase
             stop: row => _programs.StopRuleAsync(host, row.Id),
             edit: row => _programs.EditAsync(host, row.Id),
             add: () => _programs.AddAsync(host),
-            manage: () => _programs.ShowListAsync(host),
-            openScripts: () => _scripts.ShowListAsync(host),
-            quickRun: () => _scripts.QuickRunAsync(host),
+            loadScripts: () => _scripts.ListScripts(host)
+                .Select(item => new ScriptRowView(item.File, item.Schedule, item.Binding))
+                .ToList(),
+            runScript: row => _scripts.RunNamedAsync(host, row.File),
+            scheduleScript: row => _scripts.ScheduleAsync(host, row.File),
+            deleteScript: row => _scripts.DeleteAsync(host, row.File),
             localize: T);
 
         return host.ShowCustomViewAsync(view, T("CenterTitle"));
