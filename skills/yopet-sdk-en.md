@@ -649,7 +649,7 @@ The project includes several plugins for reference:
 | Plugin File | Key Features |
 |-------------|-------------|
 | `plugins/PinTopPlugin/` | Hotkey registration, config system, Overlay window, list dialog |
-| `plugins/DeepSeekPlugin/` | Scheduled tasks, HTTP calls, config persistence, message queue |
+| `plugins/AiQuotaPlugin/` | Scheduled tasks, HTTP calls, config persistence, message queue |
 | `plugins/FileUtilityPlugin/` | Radial menu, file operations, RunWithAnimation |
 | `plugins/AutomationPlugin/` | Multi-module plugin (hosted sub-modules), list dialog (with dropdown actions), config groups, scheduled tasks, input dialog, multi-interpreter script execution |
 | `plugins/SessionDemoPlugin/` | Complete session workflow example |

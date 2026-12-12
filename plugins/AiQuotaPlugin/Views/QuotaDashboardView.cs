@@ -3,14 +3,14 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
-using DeepSeekPlugin.Providers;
+using AiQuotaPlugin.Providers;
 using TKCode.Arc;
 using TKCode.Arc.DesignTokens;
 using TKCode.Arc.Icons.Lucide;
 using yopet.UI.Animation;
 using yopet.UI.Components;
 
-namespace DeepSeekPlugin.Views;
+namespace AiQuotaPlugin.Views;
 
 /// <summary>
 /// 额度看板 —— 每个来源一张卡片：大号主指标 + 进度条 + 分窗口用量 + 重置时间。
@@ -42,16 +42,15 @@ public sealed class QuotaDashboardView : UserControl
         var scroll = new ScrollViewer
         {
             Content = _body,
-            MaxHeight = 228,
+            MaxHeight = 268,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
 
-        _refresh = ArcActions.Ghost(_t("Refresh"), LucideIconKind.RefreshCw);
+        _refresh = IconButton(LucideIconKind.RefreshCw, _t("Refresh"));
         _refresh.Click += async (_, _) => await RefreshAsync();
 
-        var settings = ArcActions.Secondary(
-            _t("OpenSettings"), ControlSize.Small, LucideIconKind.Settings);
+        var settings = IconButton(LucideIconKind.Settings, _t("OpenSettings"));
         settings.Click += (_, _) => openSettings();
 
         _card = new ArcDialogCard
@@ -60,7 +59,7 @@ public sealed class QuotaDashboardView : UserControl
             Icon = LucideIconKind.ChartColumn,
             Compact = true,
             Body = scroll,
-            Actions = new StackPanel
+            HeaderActions = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 Spacing = 6,
@@ -82,8 +81,17 @@ public sealed class QuotaDashboardView : UserControl
         _loading = true;
         _refresh.IsEnabled = false;
         _card.Description = _t("Refreshing");
+
+        // 刷新时用「同高骨架」替换现有卡片：骨架看得见，页面高度又不变
+        var heights = _body.Children.OfType<Control>()
+            .Select(c => c.Bounds.Height > 1 ? c.Bounds.Height : 0)
+            .Where(h => h > 0)
+            .ToArray();
+
         _body.Children.Clear();
-        MotionKit.Reveal(_body, 6, 0);
+        _body.Children.Add(heights.Length > 0
+            ? SkeletonPlaceholder.Cards(heights)
+            : SkeletonPlaceholder.Cards(86, 136));
 
         IReadOnlyList<QuotaCardData> cards;
         try
@@ -159,12 +167,6 @@ public sealed class QuotaDashboardView : UserControl
         if (data.Metrics.Count > 0)
             stack.Children.Add(BuildMetrics(data));
 
-        if (!string.IsNullOrWhiteSpace(data.ResetText) && data.ResetText != "—")
-        {
-            var reset = Muted(string.Format(_t("ResetAt"), data.ResetText), 9);
-            stack.Children.Add(reset);
-        }
-
         return surface;
     }
 
@@ -237,15 +239,32 @@ public sealed class QuotaDashboardView : UserControl
 
         if (data.PrimaryPercent is { } percent)
         {
+            var right = new StackPanel
+            {
+                Spacing = 1,
+                VerticalAlignment = VerticalAlignment.Bottom,
+            };
+
             var remaining = new TextBlock
             {
                 Text = string.Format(_t("Remaining"), Math.Clamp(100 - percent, 0, 100)),
                 FontSize = 10,
-                VerticalAlignment = VerticalAlignment.Bottom,
+                HorizontalAlignment = HorizontalAlignment.Right,
             };
             ArcTokens.Bind(remaining, TextBlock.ForegroundProperty, HealthToken(data.Health));
-            Grid.SetColumn(remaining, 1);
-            grid.Children.Add(remaining);
+            right.Children.Add(remaining);
+
+            // 顶部显示「本月」的重置时间（卡片级 ResetText），指标行各显示自己的
+            if (!string.IsNullOrWhiteSpace(data.ResetText) && data.ResetText != "—")
+            {
+                var topReset = Muted(data.ResetText, 9);
+                topReset.HorizontalAlignment = HorizontalAlignment.Right;
+                ToolTip.SetTip(topReset, string.Format(_t("ResetAt"), data.ResetText));
+                right.Children.Add(topReset);
+            }
+
+            Grid.SetColumn(right, 1);
+            grid.Children.Add(right);
         }
 
         return grid;
@@ -288,33 +307,56 @@ public sealed class QuotaDashboardView : UserControl
     /// <summary>分窗口用量（滚动 / 本周）。</summary>
     private Control BuildMetrics(QuotaCardData data)
     {
-        var grid = new UniformGrid
+        // 所有行共用一个 Grid：时间列是同一条「自动宽度」列，起点自然对齐成一条竖线
+        var grid = new Grid
         {
-            Columns = Math.Max(1, data.Metrics.Count),
-            Margin = new Thickness(0, 1, 0, 0),
+            Margin = new Thickness(0, 2, 0, 0),
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            RowDefinitions = new RowDefinitions(),
         };
 
-        foreach (var metric in data.Metrics)
+        for (var i = 0; i < data.Metrics.Count; i++)
         {
-            var item = new StackPanel { Spacing = 1 };
-            item.Children.Add(Muted(metric.Label, 9));
+            var metric = data.Metrics[i];
+            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+
+            var left = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 2),
+            };
+
+            var label = Muted(metric.Label, 9);
+            label.TextWrapping = TextWrapping.NoWrap;
+            left.Children.Add(label);
 
             var value = new TextBlock
             {
                 Text = string.Format(_t("PercentValue"), metric.PercentUsed),
-                FontSize = 11,
+                FontSize = 10,
                 FontWeight = FontWeight.Medium,
             };
             ArcTokens.Bind(value, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
-            item.Children.Add(value);
+            left.Children.Add(value);
 
+            Grid.SetColumn(left, 0);
+            Grid.SetRow(left, i);
+            grid.Children.Add(left);
+
+            var reset = Muted(metric.ResetText ?? string.Empty, 9);
+            reset.TextWrapping = TextWrapping.NoWrap;
+            reset.VerticalAlignment = VerticalAlignment.Center;
+            // 时间统一从这个列起点开始写，纵向看是一条直线
+            reset.HorizontalAlignment = HorizontalAlignment.Left;
+            reset.Margin = new Thickness(12, 0, 0, 2);
             if (!string.IsNullOrWhiteSpace(metric.ResetText))
-            {
-                var reset = Muted(string.Format(_t("ResetAt"), metric.ResetText), 9);
-                item.Children.Add(reset);
-            }
+                ToolTip.SetTip(reset, string.Format(_t("ResetAt"), metric.ResetText));
 
-            grid.Children.Add(item);
+            Grid.SetColumn(reset, 1);
+            Grid.SetRow(reset, i);
+            grid.Children.Add(reset);
         }
 
         return grid;
@@ -323,6 +365,30 @@ public sealed class QuotaDashboardView : UserControl
     // ──────────────────────────────────────────────
     //  小工具
     // ──────────────────────────────────────────────
+
+    /// <summary>标题行用的紧凑图标按钮（Ghost，无边框无文字）。</summary>
+    private static TKCode.Arc.Button IconButton(LucideIconKind kind, string tooltip)
+    {
+        var icon = new LucideIcon { Kind = kind, Size = 13 };
+        ArcTokens.Bind(icon, ArcGlyph.ForegroundProperty, ArcDesignTokenKind.TextSecondary);
+
+        var button = new TKCode.Arc.Button
+        {
+            Variant = ButtonVariant.Ghost,
+            Size = ControlSize.Small,
+            Content = icon,
+            // 方形 24×24：主题的圆角按方形算，hover 背景才是正常的圆角块而不是椭圆
+            Width = 24,
+            Height = 24,
+            MinWidth = 0,
+            MinHeight = 0,
+            Padding = new Thickness(0),
+            // 24px 方形 → 圆角取一半，悬浮背景是正圆而不是小方块
+            CornerRadius = new CornerRadius(12),
+        };
+        ToolTip.SetTip(button, tooltip);
+        return button;
+    }
 
     private static TextBlock Muted(string text, double fontSize)
     {

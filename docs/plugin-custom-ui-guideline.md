@@ -194,3 +194,42 @@ public override Task InitializeAsync(IPluginHost host)
 2. 弹窗关闭交互与 `Task` 完成约定（`TaskCompletionSource`）
 3. 用本项目一个插件（如 SystemUsagePlugin 的配置页）改造为 .axaml 页面，端到端验证
 4. 按需补充：跨程序集主题资源桥接 spike
+
+## 七、页面 UI 规范（2026-12 起，新页面必须遵守）
+
+| 项目 | 规范 |
+|---|---|
+| **外壳** | 一律用 `yopet.UI.Components.ArcDialogCard`。标题 + 内容 + 底部操作，别自己拼 Surface |
+| **右上角操作** | 放进 `ArcDialogCard.HeaderActions`，只放**图标按钮**：`Variant=Ghost`、`24×24`、`MinWidth/MinHeight=0`、`CornerRadius=6`、`Padding=0`、配 `ToolTip`。不要用带文字的大按钮（Settings / Refresh 那种） |
+| **与关闭按钮对齐** | 由 `DialogChrome.CloseTop` + `ArcDialogCard.SyncChrome()` 自动完成：关闭按钮 32×32、距窗口右 6px，标题行图标按钮与它**同圆心**、间隙同样 6px（`reservedRight = 32 + 6*2 - 1`）。一个按钮还是多个都走这套，**不要**手动调 margin |
+| **窗口拖动** | 标题行自己处理 `BeginMoveDrag`。宿主那条透明拖拽条已默认关闭（`DialogChrome.HostDragBar=false`）—— 它会吃掉顶部点击 |
+| **加载态** | 用 `SkeletonPlaceholder.Cards(...)` / `Rows(...)`，占位高度必须等于真实内容高度，保证数据回来窗口不跳。慢 IO 才用，内存数据不要铺 |
+| **列表弹窗** | 走 `ListDialog.ShowAsync`；异步数据源若要骨架，设 `ListDialogConfig.ShowSkeleton = true` |
+| **尺寸** | 看板类宽 300、内容区 `MaxHeight` 按内容给（额度看板 268）；配置弹窗宽 420 |
+
+## 八、怎么扩展（额度来源 / Agent 钩子）
+
+### 1. 新增一个额度来源
+
+1. 在 `plugins/AiQuotaPlugin/Providers/` 新建类，继承 `QuotaProviderBase`
+2. 实现：`Id`、`DisplayName`、`Emoji`、`Order`、`ConfigFields`、`QueryAsync`
+3. 必须提供 `public XxxProvider(QuotaProviderContext context)` 构造函数 —— `DiscoverProviders()` 靠反射 + 这个构造函数自动加载
+4. 注册后会**自动**出现在：额度看板（一张卡）、设置中心（一个分组）、`QueryAllAsync` 汇总气泡
+
+不用改插件主体、不用改设置页。
+
+### 2. 新增一个 Agent 钩子来源
+
+1. 在 `plugins/AgentHooksPlugin/` 新建类，继承 `HookProviderBase`（JSONL 事件流可直接用 `JsonlHookProviderBase`）
+2. 实现 `Id` / `Name` / `Emoji` / `Description` / `ConfigPrefix` / `ConfigSection`，重写 `Start` / `Stop`
+3. 在 `AgentHooksPlugin.InitializeAsync` 里加一行 `RegisterProvider(new XxxHookProvider());`
+4. 之后会自动出现在钩子看板卡片列表 + 设置中心对应分组
+
+### 3. 新增一个插件页面
+
+```csharp
+var view = new MyView();                    // 自己用 ArcDialogCard 组好
+await host.ShowCustomViewAsync(view, "标题"); // 宿主负责窗口、关闭按钮、定位
+```
+
+宿主会自动处理：透明窗口、关闭按钮对齐、ESC 关闭、点击外部关闭、释放引用。

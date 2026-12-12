@@ -649,7 +649,7 @@ public class MyPlugin : PluginBase { }
 | 插件文件 | 主要特性 |
 |---------|---------|
 | `plugins/PinTopPlugin/` | 热键注册、配置系统、Overlay 窗口、列表弹窗 |
-| `plugins/DeepSeekPlugin/` | 定时任务、HTTP 调用、配置持久化、消息队列 |
+| `plugins/AiQuotaPlugin/` | 定时任务、HTTP 调用、配置持久化、消息队列 |
 | `plugins/FileUtilityPlugin/` | 径向菜单、文件操作、RunWithAnimation 动画 |
 | `plugins/AutomationPlugin/` | 多模块插件（子模块托管）、列表弹窗（含下拉操作）、配置分组、定时任务、输入框交互、多解释器脚本执行 |
 | `plugins/SessionDemoPlugin/` | 会话工作流完整示例 |

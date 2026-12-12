@@ -1,10 +1,10 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using yopet.Sdk;
 
-namespace DeepSeekPlugin.Providers;
+namespace AiQuotaPlugin.Providers;
 
 /// <summary>
 /// OpenCode Go 订阅来源 —— 调用 <c>/inference/go/v1/usage</c>，
@@ -46,16 +46,9 @@ public sealed class OpenCodeGoQuotaProvider : QuotaProviderBase
     public override string DisplayName => T("Short");
     public override string Emoji => "🤖";
 
+    // 只暴露两项：Key（留空则读本机登录）和是否自动读取本机登录文件
     public override IReadOnlyList<PluginConfigField> ConfigFields =>
     [
-        new()
-        {
-            Key = ApiKeyConfigKey,
-            Label = T("KeyLabel"),
-            Type = PluginConfigFieldType.Password,
-            Placeholder = T("KeyPlaceholder"),
-            Description = T("KeyDesc"),
-        },
         new()
         {
             Key = AutoReadConfigKey,
@@ -66,20 +59,11 @@ public sealed class OpenCodeGoQuotaProvider : QuotaProviderBase
         },
         new()
         {
-            Key = EndpointConfigKey,
-            Label = T("EndpointLabel"),
-            Type = PluginConfigFieldType.String,
-            DefaultValue = DefaultUsageUrl,
-            Placeholder = DefaultUsageUrl,
-            Description = T("EndpointDesc"),
-        },
-        new()
-        {
-            Key = AuthFileConfigKey,
-            Label = T("AuthFileLabel"),
-            Type = PluginConfigFieldType.FilePath,
-            Placeholder = DefaultAuthFilePath,
-            Description = T("AuthFileDesc"),
+            Key = ApiKeyConfigKey,
+            Label = T("KeyLabel"),
+            Type = PluginConfigFieldType.Password,
+            Placeholder = T("KeyPlaceholder"),
+            Description = T("KeyDesc"),
         },
     ];
 

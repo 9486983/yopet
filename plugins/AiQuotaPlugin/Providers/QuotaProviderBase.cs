@@ -1,7 +1,7 @@
 using System.Globalization;
 using yopet.Sdk;
 
-namespace DeepSeekPlugin.Providers;
+namespace AiQuotaPlugin.Providers;
 
 /// <summary>
 /// 额度来源基类 —— 统一本地化 key 约定与配置访问方式。

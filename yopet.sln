@@ -13,7 +13,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "yopet.ViewModels", "yopet.V
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "yopet.Sdk", "yopet.Sdk\yopet.Sdk.csproj", "{A09BF8CC-10DE-4B95-948A-CA392EE62284}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DeepSeekPlugin", "Plugins\DeepSeekPlugin\DeepSeekPlugin.csproj", "{8AF3CCFC-82C7-4DD9-8C19-8954A6067551}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AiQuotaPlugin", "Plugins\AiQuotaPlugin\AiQuotaPlugin.csproj", "{8AF3CCFC-82C7-4DD9-8C19-8954A6067551}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Plugins", "Plugins", "{07D57EEB-2F50-60C4-C011-FE4FA775C9A8}"
 EndProject

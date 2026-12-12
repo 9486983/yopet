@@ -47,3 +47,4 @@ MyPersonalTool/bin/Release/**/plugins/*.dll
 ## Installer output
 installer/*.msi
 installer/*.wixpdb
+.alma-snapshots

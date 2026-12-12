@@ -15,6 +15,12 @@ public class ListDialogConfig
     /// <summary>静态数据源（行数据列表，每行为键值对字典）</summary>
     public List<Dictionary<string, string>>? Items { get; set; }
 
+    /// <summary>
+    /// 加载时是否显示骨架占位（默认 false）。
+    /// 只有走网络 / 磁盘等慢 IO 的数据源才需要打开；内存里的数据秒回，铺骨架反而闪。
+    /// </summary>
+    public bool ShowSkeleton { get; set; }
+
     /// <summary>异步数据源回调（与 Items 互斥，优先级更高）</summary>
     public Func<Task<List<Dictionary<string, string>>>>? DataSource { get; set; }
 

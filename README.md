@@ -47,7 +47,7 @@ Hot-loadable plugin system with a rich SDK. Plugins are loaded from `plugins/` d
 |--------|-------------|
 | 📌 **PinTopPlugin** | Ctrl+Alt+T to toggle window always-on-top with customizable overlay borders |
 | 👾 **AgentHooksPlugin** | Unified monitoring for AI assistants (Reasonix, Claude Code, opencode) — tracks responses, commands, file changes |
-| 🔑 **DeepSeekPlugin** | Quota dashboard: DeepSeek balance + OpenCode Go subscription usage (rolling/weekly/monthly), pluggable providers, scheduled auto-query |
+| 🔑 **AiQuotaPlugin** | Quota dashboard: DeepSeek balance + OpenCode Go subscription usage (rolling/weekly/monthly), pluggable providers, scheduled auto-query |
 | 📁 **FileUtilityPlugin** | File details, MD5 hash, ZIP compression, open in explorer/notepad, copy path |
 | 🧘 **HealthReminder** | Sitting/eye/drink reminders with configurable intervals (now implemented as a plugin) |
 | 🤖 **AutomationPlugin** | Automation: start/stop external programs on a daily window, plus drag-and-drop `.py/.bat/.cmd/.ps1/.sh/.js/.vbs` scripts with run/edit/delete, cron scheduling and pet-click binding |

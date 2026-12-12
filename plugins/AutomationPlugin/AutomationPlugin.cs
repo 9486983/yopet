@@ -77,6 +77,7 @@ public sealed class AutomationPlugin : PluginBase
             run: row => _programs.RunRuleAsync(host, row.Id),
             stop: row => _programs.StopRuleAsync(host, row.Id),
             edit: row => _programs.EditAsync(host, row.Id),
+            deleteProgram: row => _programs.DeleteAsync(host, row.Id),
             add: () => _programs.AddAsync(host),
             loadScripts: () => _scripts.ListScripts(host)
                 .Select(item => new ScriptRowView(item.File, item.Schedule, item.Binding, item.Running))

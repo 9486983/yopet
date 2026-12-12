@@ -1,8 +1,8 @@
-using System.Net.Http.Headers;
+﻿using System.Net.Http.Headers;
 using System.Text.Json;
 using yopet.Sdk;
 
-namespace DeepSeekPlugin.Providers;
+namespace AiQuotaPlugin.Providers;
 
 /// <summary>
 /// DeepSeek 余额来源 —— 调用官方 <c>/user/balance</c>，返回可用状态与多币种余额。
@@ -27,6 +27,7 @@ public sealed class DeepSeekQuotaProvider : QuotaProviderBase
     public override string DisplayName => T("Short");
     public override string Emoji => "🐳";
 
+    // 只暴露用户必须填的一项；接口地址走默认值（配置过老 key 仍然生效）
     public override IReadOnlyList<PluginConfigField> ConfigFields =>
     [
         new()
@@ -36,15 +37,6 @@ public sealed class DeepSeekQuotaProvider : QuotaProviderBase
             Type = PluginConfigFieldType.Password,
             Placeholder = "sk-...",
             Description = T("ApiKeyDesc"),
-        },
-        new()
-        {
-            Key = EndpointConfigKey,
-            Label = T("EndpointLabel"),
-            Type = PluginConfigFieldType.String,
-            DefaultValue = DefaultBalanceUrl,
-            Placeholder = DefaultBalanceUrl,
-            Description = T("EndpointDesc"),
         },
     ];
 

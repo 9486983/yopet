@@ -35,9 +35,19 @@ public partial class PetWindow : Window
     {
         InitializeComponent();
         BubbleBody?.SizeChanged += (_, _) => UpdateBubbleTail();
-        BubblePopup.Opened += (_, _) => UpdateBubbleTail();
+        BubblePopup.Opened += (_, _) =>
+        {
+            UpdateBubbleTail();
+            MakeNonActivating(BubblePopup.Child);
+        };
         var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-        t.Tick += (_, _) => { if (IsVisible) Topmost = true; };
+        t.Tick += (_, _) =>
+        {
+            if (IsVisible) Topmost = true;
+            // 游戏退出全屏后，把被压住的气泡补上
+            if (_vm is { } vm && (vm.IsReacting || vm.IsShowingThought))
+                vm.RefreshBubbleVisibility();
+        };
         t.Start();
     }
 
@@ -51,6 +61,36 @@ public partial class PetWindow : Window
     }
 
     private static string T(string key) => Localization.T(key);
+
+    // ── 让气泡窗口永不抢焦点（无边框全屏游戏下也不会被踢出全屏） ──
+    private const int GWL_EXSTYLE = -20;
+    private const int WS_EX_NOACTIVATE = 0x08000000;
+    private const int WS_EX_TOOLWINDOW = 0x00000080;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    private static void MakeNonActivating(Control? visual)
+    {
+        if (!OperatingSystem.IsWindows() || visual is null) return;
+
+        try
+        {
+            var handle = (TopLevel.GetTopLevel(visual))?.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            if (handle == IntPtr.Zero) return;
+
+            var ex = GetWindowLongPtr(handle, GWL_EXSTYLE).ToInt64();
+            var target = ex | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+            if (target != ex) SetWindowLongPtr(handle, GWL_EXSTYLE, new IntPtr(target));
+        }
+        catch
+        {
+            // 拿不到句柄就算了，别因为这个小功能把气泡弄挂
+        }
+    }
 
     /// <summary>气泡定位目标（供弹窗 Popup 定位用）</summary>
     public Control BubbleTarget => PetBody;
@@ -115,6 +155,8 @@ public partial class PetWindow : Window
         var shell = new Grid { Width = width };
         shell.Children.Add(content);
 
+        TKCode.Arc.Button? closeButton = null;
+
         if (showClose)
         {
             if (showHostDragBar)
@@ -152,15 +194,19 @@ public partial class PetWindow : Window
             close.Content = closeIcon;
             close.Width = 32;
             close.Height = 32;
+            close.MinWidth = 0;
+            close.MinHeight = 0;
+            close.CornerRadius = new CornerRadius(16);   // 32×32 → 正圆悬浮背景
             close.Padding = new Thickness(0);
             close.HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center;
             close.VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center;
             close.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
             close.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
-            close.Margin = new Thickness(0, 6 + chromeInset, buttonInset + chromeInset, 0);
+            close.Margin = new Thickness(0, DialogChrome.GetCloseTop(content) + chromeInset, buttonInset + chromeInset, 0);
             close.Click += (_, _) => window.Close();
             close.ZIndex = 100;
             shell.Children.Add(close);
+            closeButton = close;
         }
 
         window.Content = shell;
@@ -205,6 +251,13 @@ public partial class PetWindow : Window
         MotionKit.PrepareReveal(content);
         window.Opened += (_, _) =>
         {
+            // 内容挂上去之后才知道它想让关闭按钮对齐到哪一行
+            if (closeButton is not null)
+            {
+                closeButton.Margin = new Thickness(
+                    0, DialogChrome.GetCloseTop(content) + chromeInset, buttonInset + chromeInset, 0);
+            }
+
             MotionKit.PlayReveal(content);
             Dispatcher.UIThread.Post(Fit, DispatcherPriority.Loaded);
         };

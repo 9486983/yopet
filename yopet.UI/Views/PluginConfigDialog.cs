@@ -23,7 +23,7 @@ public static class PluginConfigDialog
     {
         var fields = new Dictionary<string, Func<string?>>(StringComparer.OrdinalIgnoreCase);
         var inputs = new Dictionary<string, Control>(StringComparer.OrdinalIgnoreCase);
-        var body = new StackPanel { Spacing = 14 };
+        var body = new StackPanel { Spacing = 10 };
         var status = new TextBlock
         {
             IsVisible = false,
@@ -67,7 +67,7 @@ public static class PluginConfigDialog
         {
             Title = section.Title,
             Icon = YopetIcons.Resolve(section.Emoji, LucideIconKind.Settings),
-            Width = 480,
+            Width = 420,
             Body = new ScrollViewer
             {
                 Content = new Border
@@ -75,7 +75,7 @@ public static class PluginConfigDialog
                     Padding = new Thickness(0, 0, 12, 0),
                     Child = body,
                 },
-                MaxHeight = 480,
+                MaxHeight = 430,
                 HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             },
             Actions = new StackPanel
@@ -124,6 +124,14 @@ public static class PluginConfigDialog
             var (control, read) = CreateControl(owner, field, currentValue);
             fields[field.Key] = read;
             inputs[field.Key] = control;
+
+            // 说明文字不再占版面，鼠标悬停看即可；必填项提示也走这里
+            var tip = field.Description;
+            if (string.IsNullOrWhiteSpace(tip) && field.IsRequired)
+                tip = Localization.T("Localization.Dialogs.Required");
+            if (!string.IsNullOrWhiteSpace(tip))
+                ToolTip.SetTip(control, tip);
+
             body.Children.Add(control);
         }
     }
@@ -144,7 +152,7 @@ public static class PluginConfigDialog
                 var input = new TKCode.Arc.Input
                 {
                     Label = field.Label,
-                    Description = description,
+                    Description = null,
                     Placeholder = field.Placeholder,
                     Text = currentValue,
                     PasswordChar = '●',
@@ -157,7 +165,7 @@ public static class PluginConfigDialog
                 var number = new TKCode.Arc.NumberField
                 {
                     Label = field.Label,
-                    Description = description,
+                    Description = null,
                     Placeholder = field.Placeholder,
                     Minimum = (decimal)(field.MinValue ?? 0),
                     Maximum = (decimal)(field.MaxValue ?? 1_000_000_000),
@@ -184,7 +192,7 @@ public static class PluginConfigDialog
                 var select = new TKCode.Arc.Select
                 {
                     Label = field.Label,
-                    Description = description,
+                    Description = null,
                     Placeholder = field.Placeholder ?? "Select an option",
                     ItemsSource = field.Options
                         .Select(option => new TKCode.Arc.SelectOption(option.Value, option.Label))
@@ -199,7 +207,7 @@ public static class PluginConfigDialog
                 var textarea = new TKCode.Arc.Textarea
                 {
                     Label = field.Label,
-                    Description = description,
+                    Description = null,
                     Placeholder = field.Placeholder,
                     Text = currentValue,
                     FrameMinHeight = Math.Max(96, field.TextAreaRows * 28),
@@ -213,7 +221,7 @@ public static class PluginConfigDialog
                 var input = new TKCode.Arc.Input
                 {
                     Label = field.Label,
-                    Description = description,
+                    Description = null,
                     Placeholder = field.Placeholder,
                     Text = currentValue,
                 };
@@ -247,7 +255,7 @@ public static class PluginConfigDialog
                 var select = new TKCode.Arc.Select
                 {
                     Label = field.Label,
-                    Description = description,
+                    Description = null,
                     ItemsSource = field.CronPresets
                         .Select(option => new TKCode.Arc.SelectOption(option.Value, option.Label))
                         .ToArray(),
@@ -261,7 +269,7 @@ public static class PluginConfigDialog
                 var input = new TKCode.Arc.Input
                 {
                     Label = field.Label,
-                    Description = description,
+                    Description = null,
                     Placeholder = field.Placeholder,
                     Text = currentValue,
                 };
@@ -276,19 +284,14 @@ public static class PluginConfigDialog
         {
             Text = title,
             FontWeight = FontWeight.SemiBold,
-            Margin = new Thickness(0, 8, 0, 0),
+            Margin = new Thickness(0, 6, 0, 0),
         };
         TKCode.Arc.ArcTokens.Bind(heading, TextBlock.ForegroundProperty, TKCode.Arc.DesignTokens.ArcDesignTokenKind.Foreground);
         TKCode.Arc.ArcTokens.Bind(heading, TextBlock.FontSizeProperty, TKCode.Arc.DesignTokens.ArcDesignTokenKind.TypeSM);
 
-        if (string.IsNullOrWhiteSpace(description))
-            return heading;
+        if (!string.IsNullOrWhiteSpace(description))
+            ToolTip.SetTip(heading, description);
 
-        var stack = new StackPanel { Spacing = 2, Children = { heading } };
-        var detail = new TextBlock { Text = description, TextWrapping = TextWrapping.Wrap };
-        TKCode.Arc.ArcTokens.Bind(detail, TextBlock.ForegroundProperty, TKCode.Arc.DesignTokens.ArcDesignTokenKind.TextMuted);
-        TKCode.Arc.ArcTokens.Bind(detail, TextBlock.FontSizeProperty, TKCode.Arc.DesignTokens.ArcDesignTokenKind.TypeXS);
-        stack.Children.Add(detail);
-        return stack;
+        return heading;
     }
 }

@@ -273,7 +273,7 @@ internal sealed class ProgramsModule : ModuleBase
                                 {
                                     Label = T("RowDelete"),
                                     Emoji = "🗑",
-                                    Callback = row => DeleteRuleAsync(host, row["id"]),
+                                    Callback = row => DeleteRuleAsync(host, row["id"], ask: true),
                                 },
                             },
                         },
@@ -368,17 +368,22 @@ internal sealed class ProgramsModule : ModuleBase
         return Task.CompletedTask;
     }
 
-    private async Task DeleteRuleAsync(IPluginHost host, string id)
+    /// <param name="ask">是否先弹确认框；行内 ConfirmMorph 自己会确认，所以传 false</param>
+    private async Task DeleteRuleAsync(IPluginHost host, string id, bool ask)
     {
         var rule = _rules.FirstOrDefault(r => r.Id == id);
         if (rule == null) return;
 
-        var confirmed = await host.ShowConfirmDialog(
-            T("ConfirmDeleteTitle"), string.Format(T("ConfirmDeleteMsg"), rule.Name));
-        if (!confirmed) return;
+        if (ask)
+        {
+            var confirmed = await host.ShowConfirmDialog(
+                T("ConfirmDeleteTitle"), string.Format(T("ConfirmDeleteMsg"), rule.Name));
+            if (!confirmed) return;
+        }
 
         _rules.Remove(rule);
         Persist(host);
+        ApplySchedules(host);
         host.ShowThought(T("DeletedTitle"), string.Format(T("DeletedMsg"), rule.Name));
     }
 
@@ -474,5 +479,5 @@ internal sealed class ProgramsModule : ModuleBase
 
     internal Task StopRuleAsync(IPluginHost host, string id) => StopNowAsync(host, id);
 
-    internal Task DeleteAsync(IPluginHost host, string id) => DeleteRuleAsync(host, id);
+    internal Task DeleteAsync(IPluginHost host, string id) => DeleteRuleAsync(host, id, ask: false);
 }

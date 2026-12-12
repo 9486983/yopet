@@ -1,4 +1,4 @@
-namespace DeepSeekPlugin.Providers;
+namespace AiQuotaPlugin.Providers;
 
 /// <summary>
 /// 额度来源运行时上下文 —— 把插件能力（配置读写、本地化、HTTP、日志）收窄后注入给每个来源，

@@ -78,86 +78,33 @@ public class AgentHooksPlugin : PluginBase
         }
     }
 
-    private ListDialogConfig? _listConfig;
-
-    /// <summary>显示所有 Agent 的列表弹窗</summary>
+    /// <summary>打开看板：每个 Agent 一张小卡片，可启停、可进各自设置。</summary>
     private async Task ShowAgentList()
     {
         if (_host == null) return;
 
-        _listConfig = new ListDialogConfig
-        {
-            Title = T("ListTitle"),
-            Emoji = "👾",
-            LayoutMode = ListDialogLayoutMode.Table,
-            DataSource = BuildAgentList,
-            Columns = new()
-            {
-                new()
-                {
-                    Key = "label",
-                    Header = "Agent",
-                    Width = double.NaN,
-                },
-                new()
-                {
-                    Key = "status",
-                    Header = T("ColStatus"),
-                    Width = 100,
-                },
-                new()
-                {
-                    Key = "_actions",
-                    Header = "",
-                    Width = 130,
-                    Type = ListColumnType.Action,
-                    RowActions = new()
-                    {
-                        new()
-                        {
-                            Emoji = "@toggle_emoji",
-                            Label = "@toggle_label",
-                            Tooltip = T("ToggleTooltip"),
-                            Callback = row =>
-                            {
-                                if (row.TryGetValue("id", out var id))
-                                {
-                                    var provider = _providers.FirstOrDefault(p => p.Id == id);
-                                    if (provider != null)
-                                    {
-                                        ToggleProvider(provider);
-                                        _listConfig?.NotifyDataChanged();
-                                    }
-                                }
-                                return Task.CompletedTask;
-                            },
-                        },
-                    },
-                },
-            },
-        };
+        var view = new Views.AgentHooksView(
+            load: () => _providers.Select(p => new Views.AgentCardData(
+                p.Id, p.Emoji, p.Name, p.Description, p.Status, p.IsRunning)).ToList(),
+            toggle: ToggleProviderById,
+            openProviderSettings: OpenProviderSettings,
+            localize: T);
 
-        await _host.ShowListDialog(_listConfig);
-        _host?.StopAnimation();
+        await _host.ShowCustomViewAsync(view, T("ListTitle"));
     }
 
-    /// <summary>构建 Agent 列表数据（DataSource 回调，每次刷新重新获取状态）</summary>
-    private Task<List<Dictionary<string, string>>> BuildAgentList()
+    /// <summary>按 id 启停某个 Provider。</summary>
+    private void ToggleProviderById(string id)
     {
-        var items = _providers.Select(p =>
-        {
-            var running = p.IsRunning;
-            return new Dictionary<string, string>
-            {
-                ["id"] = p.Id,
-                ["label"] = $"{p.Emoji} {p.Name}",
-                ["status"] = running ? T("ListStatusRunning") : T("ListStatusPaused"),
-                ["toggle_emoji"] = running ? "⏹" : "▶️",
-                ["toggle_label"] = running ? T("PauseLabel") : T("StartLabel"),
-            };
-        }).ToList();
+        var provider = _providers.FirstOrDefault(p => p.Id == id);
+        if (provider != null) ToggleProvider(provider);
+    }
 
-        return Task.FromResult(items);
+    /// <summary>打开某个 Provider 自己的配置分组。</summary>
+    private void OpenProviderSettings(string id)
+    {
+        var provider = _providers.FirstOrDefault(p => p.Id == id);
+        if (provider != null) _host?.ShowConfigDialog(provider.ConfigSection.Key);
     }
 
     /// <summary>切换单个 Provider 的启停状态</summary>

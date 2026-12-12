@@ -1,6 +1,6 @@
 using yopet.Sdk;
 
-namespace DeepSeekPlugin.Providers;
+namespace AiQuotaPlugin.Providers;
 
 /// <summary>
 /// 一个可查询的额度来源。

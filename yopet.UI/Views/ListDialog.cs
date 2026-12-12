@@ -62,6 +62,14 @@ public static class ListDialog
 
         async Task RebuildAsync()
         {
+            // 首次加载：先铺骨架，占位高度和真实行一致，数据回来时窗口不跳
+            if (config.ShowSkeleton && content.Children.Count == 0 && config.DataSource is not null)
+            {
+                if (config.ToolbarActions.Count > 0)
+                    content.Children.Add(BuildToolbar(config));
+                content.Children.Add(SkeletonPlaceholder.Rows(5, 34));
+            }
+
             if (config.DataSource is not null)
                 items = await config.DataSource();
 

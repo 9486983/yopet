@@ -1,9 +1,9 @@
-using DeepSeekPlugin.Providers;
-using DeepSeekPlugin.Views;
+﻿using AiQuotaPlugin.Providers;
+using AiQuotaPlugin.Views;
 using yopet.Core.Models;
 using yopet.Sdk;
 
-namespace DeepSeekPlugin;
+namespace AiQuotaPlugin;
 
 /// <summary>
 /// 额度查询插件 —— 汇总多个 AI 服务的余额 / 订阅用量。
@@ -14,9 +14,9 @@ namespace DeepSeekPlugin;
 /// </summary>
 [Plugin("额度查询", Version = "3.0.0",
     Description = "查询 DeepSeek 余额与 OpenCode Go 订阅用量，支持定时查询与明细列表")]
-public class DeepSeekQueryPlugin : PluginBase
+public class AiQuotaPlugin : PluginBase
 {
-    public DeepSeekQueryPlugin(PluginContext context)
+    public AiQuotaPlugin(PluginContext context)
         : base(context)
     {
     }
@@ -168,29 +168,12 @@ public class DeepSeekQueryPlugin : PluginBase
             MaxValue = 180,
             Description = T("IntervalDesc"),
         });
-        fields.Add(new PluginConfigField
-        {
-            Key = KeyTimeoutSeconds,
-            Label = T("TimeoutLabel"),
-            Type = PluginConfigFieldType.Number,
-            DefaultValue = DefaultTimeoutSeconds.ToString(),
-            MinValue = 5,
-            MaxValue = 120,
-            Description = T("TimeoutDesc"),
-        });
         groups.Add(new PluginConfigGroup
         {
             Title = T("GroupSchedule"),
             Emoji = "⏱️",
             Description = T("GroupScheduleDesc"),
             FieldKeys = [KeyAutoQuery, KeyInterval],
-        });
-        groups.Add(new PluginConfigGroup
-        {
-            Title = T("GroupCommon"),
-            Emoji = "🌐",
-            Description = T("GroupCommonDesc"),
-            FieldKeys = [KeyTimeoutSeconds],
         });
 
         host.RegisterConfig(new PluginConfigSection

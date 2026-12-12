@@ -1,4 +1,4 @@
-namespace DeepSeekPlugin.Providers;
+namespace AiQuotaPlugin.Providers;
 
 /// <summary>额度健康度 —— 看板用它决定进度条与状态点的颜色。</summary>
 public enum QuotaHealth

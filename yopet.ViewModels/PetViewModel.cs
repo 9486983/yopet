@@ -73,8 +73,15 @@ public partial class PetViewModel : ObservableObject
     /// <summary>去掉插件图标后的气泡标题文字。</summary>
     public string ThoughtTitleText => SplitBubbleTitle(ThoughtAssistant).Text;
 
-    /// <summary>任一气泡可见（统一外部 Popup 绑定）</summary>
-    public bool IsAnyBubbleVisible => IsReacting || IsShowingThought;
+    /// <summary>
+    /// 任一气泡可见（统一外部 Popup 绑定）。
+    /// 前台有全屏应用（游戏）时不弹：窗口一出现会把它的独占全屏踢掉，游戏就最小化回桌面了。
+    /// </summary>
+    public bool IsAnyBubbleVisible =>
+        (IsReacting || IsShowingThought) && !yopet.Core.Platform.FullscreenGuard.IsForegroundFullscreen;
+
+    /// <summary>全屏状态变了之后，让气泡重新判断一次要不要显示。</summary>
+    public void RefreshBubbleVisibility() => OnPropertyChanged(nameof(IsAnyBubbleVisible));
 
     /// <summary>当前宠物定义</summary>
     public PetDefinition? CurrentPet { get; private set; }
@@ -390,7 +397,7 @@ public partial class PetViewModel : ObservableObject
         {
             ["Settings"] = "⚙️",
             ["Health Reminder"] = "💚",
-            ["DeepSeek Query"] = "🤖",
+            ["AI Quota"] = "🤖",
             ["Agent Hooks"] = "🧩",
             ["File Tools"] = "🗂️",
             ["Mail to Markdown"] = "✉️",
@@ -404,7 +411,7 @@ public partial class PetViewModel : ObservableObject
             ["Reasonix Code"] = "🧠",
             ["设置"] = "⚙️",
             ["健康提醒"] = "💚",
-            ["DeepSeek 查询"] = "🤖",
+            ["额度查询"] = "🔑",
             ["Agent 钩子"] = "🧩",
             ["文件工具"] = "🗂️",
             ["邮件转 Markdown"] = "✉️",

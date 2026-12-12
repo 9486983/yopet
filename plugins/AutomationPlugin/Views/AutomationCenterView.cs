@@ -26,6 +26,7 @@ public sealed class AutomationCenterView : UserControl
     private readonly Func<CenterRow, Task> _run;
     private readonly Func<CenterRow, Task> _stop;
     private readonly Func<CenterRow, Task> _edit;
+    private readonly Func<CenterRow, Task> _deleteProgram;
     private readonly Func<Task> _add;
 
     private readonly Func<IReadOnlyList<ScriptRowView>> _loadScripts;
@@ -38,13 +39,13 @@ public sealed class AutomationCenterView : UserControl
 
     private readonly StackPanel _programRows;
     private readonly StackPanel _scriptRows;
-    private Avalonia.Controls.Primitives.Popup? _openPopup;
 
     public AutomationCenterView(
         Func<IReadOnlyList<CenterRow>> loadPrograms,
         Func<CenterRow, Task> run,
         Func<CenterRow, Task> stop,
         Func<CenterRow, Task> edit,
+        Func<CenterRow, Task> deleteProgram,
         Func<Task> add,
         Func<IReadOnlyList<ScriptRowView>> loadScripts,
         Func<ScriptRowView, Task> runScript,
@@ -58,6 +59,7 @@ public sealed class AutomationCenterView : UserControl
         _run = run;
         _stop = stop;
         _edit = edit;
+        _deleteProgram = deleteProgram;
         _add = add;
         _loadScripts = loadScripts;
         _runScript = runScript;
@@ -137,8 +139,6 @@ public sealed class AutomationCenterView : UserControl
 
     private void ReloadScripts()
     {
-        _openPopup?.IsOpen = false;
-        _openPopup = null;
         _scriptRows.Children.Clear();
 
         var items = _loadScripts();
@@ -178,6 +178,13 @@ public sealed class AutomationCenterView : UserControl
         edit.Click += async (_, _) => { await _edit(row); ReloadPrograms(); };
         buttons.Children.Add(edit);
 
+        var deleteButton = IconButton(LucideIconKind.Trash2, _t("CenterDelete"));
+        deleteButton.Click += (_, _) => AskDelete(
+            buttons,
+            async () => { await _deleteProgram(row); ReloadPrograms(); },
+            ReloadPrograms);
+        buttons.Children.Add(deleteButton);
+
         return Row(row.Name, $"{row.Time} · {row.Status}", buttons);
     }
 
@@ -199,10 +206,8 @@ public sealed class AutomationCenterView : UserControl
         schedule.Click += async (_, _) => { await _scheduleScript(row); ReloadScripts(); };
         buttons.Children.Add(schedule);
 
-        // 浮动菜单：用真实 Popup 窗口承载 Arc MenuSurface，避免 overlay 浮层阴影被裁切
+        // 官方用法：DropdownMenu.SetMenu 把任意控件变成菜单触发器（文档里的 "row more buttons"）
         var bind = IconButton(LucideIconKind.MousePointerClick, _t("CenterBind"));
-
-        Avalonia.Controls.Primitives.Popup? bindPopup = null;
 
         var bindSurface = new TKCode.Arc.MenuSurface
         {
@@ -218,7 +223,6 @@ public sealed class AutomationCenterView : UserControl
             };
             entry.Click += async (_, _) =>
             {
-                if (bindPopup is not null) bindPopup.IsOpen = false;
                 await _bindScript(row, single);
                 ReloadScripts();
             };
@@ -229,33 +233,19 @@ public sealed class AutomationCenterView : UserControl
         AddBindEntry(_t("ScBindDoubleOption"), LucideIconKind.MousePointerClick, false);
         AddBindEntry(_t("ScBindNone"), LucideIconKind.X, null);
 
-        bindPopup = new Avalonia.Controls.Primitives.Popup
-        {
-            PlacementTarget = bind,
-            Placement = PlacementMode.BottomEdgeAlignedLeft,
-            HorizontalOffset = -6,
-            VerticalOffset = 4,
-            IsLightDismissEnabled = true,
-            Child = new Border
-            {
-                Background = Brushes.Transparent,
-                Padding = new Thickness(0),
-                Child = bindSurface,
-            },
-        };
-
         bind.Click += (_, _) =>
         {
-            if (bindPopup is null) return;
-            if (_openPopup is { } open && !ReferenceEquals(open, bindPopup)) open.IsOpen = false;
-            bindPopup.IsOpen = !bindPopup.IsOpen;
-            _openPopup = bindPopup.IsOpen ? bindPopup : null;
+            if (bindSurface.IsOpen) bindSurface.Close();
+            else bindSurface.Open(bind, MenuOpenFocus.Surface);
         };
         buttons.Children.Add(bind);
 
-        var delete = IconButton(LucideIconKind.Trash2, _t("CenterDelete"));
-        delete.Click += async (_, _) => { await _deleteScript(row); ReloadScripts(); };
-        buttons.Children.Add(delete);
+        var deleteButton = IconButton(LucideIconKind.Trash2, _t("CenterDelete"));
+        deleteButton.Click += (_, _) => AskDelete(
+            buttons,
+            async () => { await _deleteScript(row); ReloadScripts(); },
+            ReloadScripts);
+        buttons.Children.Add(deleteButton);
 
         var subtitle = string.Join(" · ", new[]
         {
@@ -264,11 +254,7 @@ public sealed class AutomationCenterView : UserControl
             row.Running ? _t("ScRunning") : "",
         }.Where(part => !string.IsNullOrEmpty(part)));
 
-        // Popup 必须挂在可视树中才会打开，所以和行一起放进一个容器
-        var holder = new StackPanel { Spacing = 0 };
-        holder.Children.Add(Row(row.File, subtitle, buttons));
-        holder.Children.Add(bindPopup);
-        return holder;
+        return Row(row.File, subtitle, buttons);
     }
 
     private static Control Row(string title, string subtitle, Control actions)
@@ -276,6 +262,8 @@ public sealed class AutomationCenterView : UserControl
         var surface = new ArcSurface
         {
             Padding = new Thickness(9, 7, 8, 7),
+            // 固定最小高度 = 确认控件的高度（30 + 上下内边距），删除确认出现时行高不跳
+            MinHeight = 46,
             Child = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") },
         };
 
@@ -287,6 +275,7 @@ public sealed class AutomationCenterView : UserControl
             Text = title,
             FontSize = 12,
             FontWeight = FontWeight.Medium,
+            TextWrapping = TextWrapping.NoWrap,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         ArcTokens.Bind(name, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
@@ -300,6 +289,38 @@ public sealed class AutomationCenterView : UserControl
         return surface;
     }
 
+    /// <summary>
+    /// 删除确认：把这一行的操作区就地换成 Arc ConfirmMorph（右侧，和图标同位置），
+    /// 再点一次「删除」才执行；取消则重建行。不隐藏标题、不弹窗。
+    /// </summary>
+    private void AskDelete(StackPanel actions, Func<Task> action, Action reload)
+    {
+        var confirm = new TKCode.Arc.ConfirmMorph
+        {
+            Label = "",
+            Icon = Lucide.Geometry(LucideIconKind.Trash2),
+            Prompt = _t("CenterDeleteConfirm"),
+            ConfirmLabel = _t("CenterDeleteYes"),
+            CancelLabel = _t("CenterCancel"),
+            Tone = ConfirmMorphTone.Danger,
+            ConfirmMode = ConfirmMorphMode.Press,
+            ConfirmAction = action,
+            VerticalAlignment = VerticalAlignment.Center,
+            // 和行内其他按钮同高：主题的 MinHeight 会把它撑到 36，这里锁回 30 免得行高跳
+            Height = 30,
+            MinHeight = 0,
+            Padding = new Thickness(10, 0, 10, 0),
+            FontSize = 11,
+        };
+
+        actions.Children.Clear();
+        actions.Children.Add(confirm);
+        Avalonia.Threading.Dispatcher.UIThread.Post(confirm.Ask);
+
+        // 取消 / 超时关闭后恢复原来的图标按钮
+        confirm.Cancelled += (_, _) => reload();
+    }
+
     private static TKCode.Arc.Button IconButton(LucideIconKind kind, string tooltip)
     {
         var icon = new LucideIcon { Kind = kind, Size = 13 };
@@ -310,9 +331,14 @@ public sealed class AutomationCenterView : UserControl
             Variant = ButtonVariant.Ghost,
             Size = ControlSize.Small,
             Content = icon,
-            Width = 28,
+            // 方形 24×24：主题的圆角按方形算，hover 背景才是正常的圆角块而不是椭圆
+            Width = 24,
             Height = 24,
+            MinWidth = 0,
+            MinHeight = 0,
             Padding = new Thickness(0),
+            // 24px 方形 → 圆角取一半，悬浮背景是正圆而不是小方块
+            CornerRadius = new CornerRadius(12),
         };
         ToolTip.SetTip(button, tooltip);
         return button;
@@ -337,7 +363,9 @@ public sealed class AutomationCenterView : UserControl
         {
             Text = text,
             FontSize = fontSize,
-            TextWrapping = TextWrapping.Wrap,
+            // 不换行、超出就省略：删除确认把操作区撑宽时，行高不会跳
+            TextWrapping = TextWrapping.NoWrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
         };
         ArcTokens.Bind(block, TextBlock.ForegroundProperty, ArcDesignTokenKind.TextMuted);
         return block;

@@ -1,7 +1,10 @@
 ﻿using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using Avalonia.Layout;
 using Avalonia.Media;
+using yopet.Sdk;
 using TKCode.Arc;
 using TKCode.Arc.DesignTokens;
 using TKCode.Arc.Icons.Lucide;
@@ -16,6 +19,7 @@ public class ArcDialogCard : ArcSurface
     private readonly TextBlock _description;
     private readonly ContentControl _body;
     private readonly ContentControl _actions;
+    private readonly ContentControl _headerActions;
     private string? _descriptionText;
     private bool _compact;
 
@@ -47,6 +51,14 @@ public class ArcDialogCard : ArcSurface
         ArcTokens.Bind(_description, TextBlock.ForegroundProperty, ArcDesignTokenKind.TextSecondary);
         ArcTokens.Bind(_description, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeSM);
 
+        _headerActions = new ContentControl
+        {
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Height = 24,
+            IsVisible = false,
+        };
+
         _body = new ContentControl { Margin = new Thickness(0, 16, 0, 0) };
         _actions = new ContentControl
         {
@@ -58,21 +70,77 @@ public class ArcDialogCard : ArcSurface
             IsVisible = false,
         };
 
+        var titleRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        var titleIcon = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { _titleIcon },
+        };
+        Grid.SetColumn(titleIcon, 0);
+        Grid.SetColumn(_title, 1);
+
+        Grid.SetColumn(_headerActions, 2);
+
+        // 顶部不再放透明拖拽条（会吃掉按钮上半部分的点击），改由标题行拖动窗口
+        titleRow.PointerPressed += (_, e) =>
+        {
+            // 点在标题行右侧按钮（含按钮内部图标/Presenter）上时不拖动窗口
+            for (var v = e.Source as Visual; v is not null && v != titleRow; v = v.GetVisualParent())
+                if (v is TKCode.Arc.Button) return;
+            if (!e.GetCurrentPoint(titleRow).Properties.IsLeftButtonPressed) return;
+            if (TopLevel.GetTopLevel(this) is Window window)
+            {
+                window.BeginMoveDrag(e);
+                e.Handled = true;
+            }
+        };
+        titleRow.Children.Add(titleIcon);
+        titleRow.Children.Add(_title);
+        titleRow.Children.Add(_headerActions);
+
         Child = new StackPanel
         {
             Children =
             {
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 8,
-                    Children = { _titleIcon, _title },
-                },
+                titleRow,
                 _description,
                 _body,
                 _actions,
             },
         };
+
+        SyncChrome();
+
+        // 卡片挂到窗口后再同步一次（构造时还没有可视树）
+        AttachedToVisualTree += (_, _) => SyncChrome();
+    }
+
+    /// <summary>
+    /// 把宿主关闭按钮和标题行右侧操作区对齐：关闭按钮与图标同高同心，
+    /// 操作区右侧让出关闭按钮的位置。内边距变化时自动重算。
+    /// </summary>
+    private void SyncChrome()
+    {
+        var pad = Padding;
+        // 标题行（24px 高按钮）水平中心 = pad.Top + 12；关闭按钮 32px 高 → 顶部 = 中心 - 16
+        var closeTop = Math.Max(0, pad.Top - 3);
+        // 统一规则：关闭按钮 32×32、距窗口右 6px；标题行按钮与它保持同样的 6px 间隙
+        const double closeSize = 32;
+        const double closeGap = 6;
+        var reservedRight = closeSize + closeGap * 2 - 1;
+        DialogChrome.SetCloseTop(this, closeTop);
+        // 宿主读的是它塞进窗口的那个根控件（插件页面），父链上每个控件都设一遍最稳
+        Control? node = this;
+        var guard = 0;
+        while (node is not null && guard++ < 16)
+        {
+            DialogChrome.SetCloseTop(node, closeTop);
+            if (node.Parent is Window) break;
+            node = node.Parent as Control;
+        }
+        _headerActions.Margin = new Thickness(0, 0, Math.Max(0, reservedRight - pad.Right), 0);
     }
 
     public string? Title
@@ -87,6 +155,8 @@ public class ArcDialogCard : ArcSurface
         set
         {
             _titleIcon.IsVisible = value.HasValue;
+            // 只有真显示图标时才给标题让出间距，避免无图标的弹窗标题莫名缩进
+            _title.Margin = value.HasValue ? new Thickness(8, 0, 0, 0) : default;
             if (value is { } kind)
                 _titleIcon.Kind = kind;
         }
@@ -104,6 +174,7 @@ public class ArcDialogCard : ArcSurface
             _body.Margin = new Thickness(0, value ? 12 : 16, 0, 0);
             _actions.Height = value ? 44 : 56;
             _actions.Margin = new Thickness(0, value ? 4 : 8, 0, 0);
+            SyncChrome();
         }
     }
 
@@ -122,6 +193,17 @@ public class ArcDialogCard : ArcSurface
     {
         get => _body.Content as Control;
         set => _body.Content = value;
+    }
+
+    /// <summary>标题行右侧的紧凑操作区（图标按钮），不占底部空间。</summary>
+    public Control? HeaderActions
+    {
+        get => _headerActions.Content as Control;
+        set
+        {
+            _headerActions.Content = value;
+            _headerActions.IsVisible = value is not null;
+        }
     }
 
     public Control? Actions
