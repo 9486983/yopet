@@ -1,4 +1,3 @@
-using Lang.Avalonia;
 using yopet.Core.Models;
 using yopet.Sdk;
 
@@ -7,17 +6,19 @@ namespace HealthReminder;
 [Plugin("健康提醒", Version = "1.0.0", Description = "久坐/用眼/喝水定时提醒，配置请在右键菜单中打开")]
 public class HealthReminderPlugin : PluginBase
 {
+    public HealthReminderPlugin(PluginContext context)
+        : base(context)
+    {
+    }
+
     private const string KeyEnabled = "hr_enabled";
     private const string KeySit = "hr_sit";
     private const string KeyEye = "hr_eye";
     private const string KeyDrink = "hr_drink";
 
-    private IPluginHost? _host;
-    private CancellationTokenSource? _cts;
+    private const string ReminderJobId = "health_reminder_tick";
 
-    /// <summary>取当前语言的健康提醒词条</summary>
-    private static string T(string key) =>
-        I18nManager.Instance.GetResource($"Localization.HealthReminder.{key}");
+    private IPluginHost? _host;
 
     private static readonly string[] SitMessageKeys = ["SitMsg1", "SitMsg2", "SitMsg3", "SitMsg4"];
     private static readonly string[] EyeMessageKeys = ["EyeMsg1", "EyeMsg2", "EyeMsg3", "EyeMsg4"];
@@ -71,29 +72,18 @@ public class HealthReminderPlugin : PluginBase
             },
         }, Name);
 
-        // 设置入口
-        host.RegisterAction(new PluginAction
-        {
-            Name = T("Settings"),
-            Emoji = "⚙️",
-            Group = T("Group"),
-            Display = LocalizedDisplay.Of(name: () => T("Settings"), group: () => T("Group")),
-            Target = ActionTarget.ContextMenu,
-            Callback = () =>
-            {
-                host.ShowConfigDialog("health_reminder");
-                return Task.CompletedTask;
-            },
-        });
-
         // 监听配置变更
         host.ConfigValueChanged += OnConfigChanged;
 
-        // 启动定时器
-        _cts = new CancellationTokenSource();
-        _ = RunTimerAsync(_cts.Token);
+        // 通过全局调度器每分钟检查一次
+        Scheduler.RegisterInterval(
+            ReminderJobId,
+            TimeSpan.FromMinutes(1),
+            () => { CheckReminders(); return Task.CompletedTask; },
+            "🧘 健康提醒检查",
+            runImmediately: false);
 
-        host.Log("健康提醒插件已加载");
+        Logger.Info("健康提醒插件已加载");
     }
 
     private void OnConfigChanged(object? sender, string key)
@@ -103,20 +93,6 @@ public class HealthReminderPlugin : PluginBase
         _lastEye = DateTime.MinValue;
         _lastDrink = DateTime.MinValue;
         _lastActiveDate = DateTime.Today;
-    }
-
-    private async Task RunTimerAsync(CancellationToken ct)
-    {
-        while (!ct.IsCancellationRequested)
-        {
-            try
-            {
-                await Task.Delay(60_000, ct);
-                CheckReminders();
-            }
-            catch (TaskCanceledException) { break; }
-            catch { }
-        }
     }
 
     private void CheckReminders()
@@ -159,8 +135,11 @@ public class HealthReminderPlugin : PluginBase
 
     public override Task CleanupAsync()
     {
-        _cts?.Cancel();
-        _cts?.Dispose();
+        if (_host != null)
+        {
+            Scheduler.Unregister(ReminderJobId);
+            _host.ConfigValueChanged -= OnConfigChanged;
+        }
         return base.CleanupAsync();
     }
 }

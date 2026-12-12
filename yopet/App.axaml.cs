@@ -1,16 +1,19 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input.Platform;
 using Avalonia.Markup.Xaml;
-using Avalonia.Styling;
+using Avalonia.VisualTree;
 using Lang.Avalonia;
 using Lang.Avalonia.Json;
 using Microsoft.Extensions.DependencyInjection;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using yopet.Core.Interfaces;
+using yopet.Sdk;
 using yopet.Services;
 using yopet.ViewModels;
+using yopet.UI;
 
 namespace yopet;
 
@@ -20,9 +23,6 @@ public partial class App : Application
 
     private ServiceProvider? _serviceProvider;
 
-    private static readonly Uri DarkThemeUri = new("avares://yopet/Styles/Themes/Dark.axaml");
-    private static readonly Uri LightThemeUri = new("avares://yopet/Styles/Themes/Light.axaml");
-
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -30,6 +30,8 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        ScrollViewer.LoadedEvent.AddClassHandler<ScrollViewer>((scroll, _) => AttachScrollBehavior(scroll));
+
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             // ── 构建 DI 容器 ──
@@ -39,7 +41,14 @@ public partial class App : Application
             services.AddSingleton<IConfigService, ConfigService>();
             services.AddSingleton<IDispatcherService, AvaloniaDispatcherService>();
             services.AddSingleton<IPetdexService, PetdexService>();
+            services.AddSingleton<IPluginLogger>(_ => new PluginLogger(
+                new LoggerService(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "plugins", "logs")),
+                "Host"));
+            services.AddSingleton<ILocalizer>(_ => new Localizer());
+            services.AddSingleton<ISchedulerService, SchedulerService>();
+            services.AddSingleton<IPluginScheduler, PluginScheduler>();
             services.AddSingleton<PluginHostImpl>();
+            services.AddSingleton<IPluginHost>(sp => sp.GetRequiredService<PluginHostImpl>());
             services.AddSingleton<PluginLoader>();
 
             // ViewModels（Singleton）
@@ -49,8 +58,11 @@ public partial class App : Application
             var configService = _serviceProvider.GetRequiredService<IConfigService>();
             var dispatcher = _serviceProvider.GetRequiredService<IDispatcherService>();
             var petdexService = _serviceProvider.GetRequiredService<IPetdexService>();
+            var localizer = _serviceProvider.GetRequiredService<ILocalizer>();
+            Localization.Current = localizer;
             var pluginHost = _serviceProvider.GetRequiredService<PluginHostImpl>();
             var pluginLoader = _serviceProvider.GetRequiredService<PluginLoader>();
+            var scheduler = _serviceProvider.GetRequiredService<ISchedulerService>();
             var config = configService.Config;
 
             // ── 注册多语言资源（JSON 文件位于输出目录 I18n/） ──
@@ -69,18 +81,30 @@ public partial class App : Application
             }
 
             // ── 加载主题资源 ──
-            LoadThemeResources(config.IsDarkTheme);
+            var savedTheme = config.PluginValues.TryGetValue("st_theme", out var themeId)
+                ? themeId
+                : null;
+            ArcUi.ApplyTheme(savedTheme ?? (config.IsDarkTheme ? "dark" : "light"));
+            ArcUi.ApplyLanguage(config.Language);
 
             // ── 监听主题切换 ──
             Core.Models.PetEvents.ThemeChanged += isDark =>
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => LoadThemeResources(isDark));
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => ArcUi.ApplyAppearance(isDark));
+
+            pluginHost.LanguageChanged += (_, cultureName) =>
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => ArcUi.ApplyLanguage(cultureName));
 
             // ── 加载并初始化插件 ──
             pluginLoader.LoadFromDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "plugins"));
-            _ = pluginLoader.InitializeAllAsync(pluginHost);
+            var pluginInitTask = pluginLoader.InitializeAllAsync(pluginHost);
 
-            // ── 启动定时任务调度器 ──
-            pluginHost.SchedulerService.Start();
+            // ── 启动全局定时任务调度器（主程序与所有插件共用，Quartz.NET） ──
+            scheduler.Start();
+            desktop.Exit += (_, _) =>
+            {
+                scheduler.Stop();
+                _serviceProvider?.Dispose();
+            };
 
             // ── 宠物窗口 ──
             var petVm = new PetViewModel(configService, dispatcher, petdexService,
@@ -88,6 +112,12 @@ public partial class App : Application
                 pluginHost.FileActions,
                 pluginHost.Events);
             PetViewModel = petVm;
+            petVm.RefreshActionsCallback = () =>
+            {
+                petVm.RefreshPluginActions(pluginHost.PluginActions);
+                petVm.RefreshFileActions(pluginHost.FileActions);
+            };
+            _ = RefreshPluginsWhenReadyAsync(pluginInitTask, petVm, pluginHost);
             var petWindow = new PetWindow
             {
                 DataContext = petVm,
@@ -100,7 +130,7 @@ public partial class App : Application
             pluginHost.OnShowQueuedThought = (title, text) =>
                 Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
-                    petVm.ThoughtAssistant = title;
+                    petVm.ThoughtAssistant = PetViewModel.FormatBubbleTitle(title);
                     petVm.ThoughtText = text;
                     petVm.IsShowingThought = true;
                 });
@@ -127,14 +157,14 @@ public partial class App : Application
                     petVm.RefreshPluginActions(pluginHost.PluginActions);
                     petVm.RefreshFileActions(pluginHost.FileActions);
                     petVm.ShowFileDropInfo(
-                        I18nManager.Instance.GetResource("Localization.PetWindow.ReloadPluginsDone"),
-                        string.Format(I18nManager.Instance.GetResource("Localization.PetWindow.ReloadPluginsDoneMsg"),
+                        localizer.Get("Localization.PetWindow.ReloadPluginsDone"),
+                        string.Format(localizer.Get("Localization.PetWindow.ReloadPluginsDoneMsg"),
                             pluginHost.PluginActions.Count, pluginHost.FileActions.Count));
                 }
                 catch (Exception ex)
                 {
                     petVm.ShowFileDropInfo(
-                        I18nManager.Instance.GetResource("Localization.PetWindow.ReloadPluginsFailed"),
+                        localizer.Get("Localization.PetWindow.ReloadPluginsFailed"),
                         ex.Message);
                 }
             };
@@ -169,7 +199,7 @@ public partial class App : Application
                 {
                     System.Diagnostics.Debug.WriteLine($"[ConfigDialog] Error: {ex}");
                     // 出错时尝试用简单方式显示
-                    pluginHost.ShowThought(I18nManager.Instance.GetResource("Localization.PetWindow.ConfigLoadFailed"), ex.Message);
+                    pluginHost.ShowThought(localizer.Get("Localization.PetWindow.ConfigLoadFailed"), ex.Message);
                 }
             };
 
@@ -198,6 +228,24 @@ public partial class App : Application
             pluginHost.OnShowConfirmDialog = async (title, text) =>
                 await Views.ConfirmDialog.ShowAsync(petWindow, title, text);
 
+            // ── 连接插件选项/输入对话框回调 ──
+            pluginHost.OnShowPromptDialog = config =>
+                Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
+                    () => Views.PromptDialog.ShowAsync(petWindow, config));
+
+            pluginHost.OnShowDialog = dialog =>
+            {
+                var popup = PetWindow.ShowDialogOn(
+                    petWindow,
+                    dialog.View,
+                    dialog.Options.ShowClose,
+                    dialog.Options.AlignToBubbleBottom,
+                    dialog.Options.BottomInset);
+
+                popup.Closed += (_, _) => dialog.Cancel();
+                return () => { if (popup.IsVisible) popup.Close(); };
+            };
+
             // ── 连接插件列表弹窗回调 ──
             pluginHost.OnShowListDialog = async config =>
                 await Views.ListDialog.ShowAsync(petWindow, config);
@@ -205,25 +253,82 @@ public partial class App : Application
             // ── 连接插件自定义页面弹窗（插件 dll 内嵌 XAML，点击弹窗外部关闭） ──
             pluginHost.OnShowCustomView = (view, _) =>
             {
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => PetWindow.ShowDialogOn(petWindow, view));
+                var popup = PetWindow.ShowDialogOn(petWindow, view);
+                popup.Closed += (_, _) =>
+                {
+                    // 关闭后释放插件页面引用，避免插件 ALC / 图片资源长期驻留
+                    popup.Content = null;
+                };
                 return Task.CompletedTask;
             };
 
             desktop.MainWindow = petWindow;
+            petWindow.Show();
+
         }
 
         base.OnFrameworkInitializationCompleted();
     }
 
-    /// <summary>加载主题资源 + 设置 Fluent 主题</summary>
-    private void LoadThemeResources(bool isDark)
+    private static readonly ConditionalWeakTable<ScrollViewer, object> ScrollBehaviors = new();
+
+    private static void AttachScrollBehavior(ScrollViewer scroll)
     {
-        RequestedThemeVariant = isDark ? ThemeVariant.Dark : ThemeVariant.Light;
+        if (ScrollBehaviors.TryGetValue(scroll, out _)) return;
+        ScrollBehaviors.Add(scroll, new object());
 
-        Resources.MergedDictionaries.Clear();
+        var timer = new Avalonia.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(700),
+        };
 
-        var uri = isDark ? DarkThemeUri : LightThemeUri;
-        Resources.MergedDictionaries.Add(
-            (ResourceDictionary)AvaloniaXamlLoader.Load(uri));
+        void SetBars(double opacity, bool hitTest)
+        {
+            foreach (var bar in scroll.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ScrollBar>())
+            {
+                bar.Opacity = opacity;
+                bar.IsHitTestVisible = hitTest;
+            }
+        }
+
+        void Hide()
+        {
+            timer.Stop();
+            SetBars(0, false);
+        }
+
+        void Show()
+        {
+            SetBars(1, true);
+            timer.Stop();
+            timer.Start();
+        }
+
+        timer.Tick += (_, _) => Hide();
+        scroll.AllowAutoHide = false;
+        scroll.ScrollChanged += (_, e) =>
+        {
+            if (!scroll.IsPointerOver) return;
+            if (e.OffsetDelta.X == 0 && e.OffsetDelta.Y == 0) return;
+            Show();
+        };
+        scroll.PointerExited += (_, _) => Hide();
+        Avalonia.Threading.Dispatcher.UIThread.Post(Hide, Avalonia.Threading.DispatcherPriority.Loaded);
     }
+
+    private static async Task RefreshPluginsWhenReadyAsync(
+        Task initTask, PetViewModel petVm, PluginHostImpl pluginHost)
+    {
+        try { await initTask; }
+        catch { }
+
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            petVm.RefreshPluginActions(pluginHost.PluginActions);
+            petVm.RefreshFileActions(pluginHost.FileActions);
+
+
+        });
+    }
+
 }

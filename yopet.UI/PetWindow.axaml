@@ -1,0 +1,171 @@
+﻿<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="https://codewf.com"
+        xmlns:controls="clr-namespace:yopet.Controls"
+        xmlns:ui="clr-namespace:yopet.UI.Components"
+        xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+        xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+        xmlns:conv="clr-namespace:yopet.UI.Converters"
+        x:Class="yopet.PetWindow"
+        x:CompileBindings="False"
+        Title="{c:I18n Localization.App.Title}"
+        Width="160" MinWidth="120"
+        Height="160" MinHeight="120"
+        WindowStartupLocation="Manual"
+        WindowDecorations="None"
+        Topmost="True"
+        ShowInTaskbar="False"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent"
+        PointerPressed="OnWindowPointerPressed"
+        PointerMoved="OnWindowPointerMoved"
+        PointerReleased="OnWindowPointerReleased"
+        PointerEntered="OnPetPointerEntered"
+        PointerExited="OnPetPointerExited"
+        DragDrop.AllowDrop="True">
+
+  <Window.Resources>
+    <conv:EmojiIconConverter x:Key="EmojiIconConverter" />
+  </Window.Resources>
+
+  <Grid DragDrop.AllowDrop="True"
+        DragDrop.DragEnter="OnDragEnter"
+        DragDrop.DragOver="OnDragOver"
+        DragDrop.DragLeave="OnDragLeave"
+        DragDrop.Drop="OnDrop">
+    <!-- 统一外部气泡（替代内部气泡 + 旧 Popup） -->
+    <Popup x:Name="BubblePopup"
+           Placement="Top"
+           PlacementTarget="{Binding ElementName=PetBody}"
+           IsOpen="{Binding IsAnyBubbleVisible}"
+           HorizontalOffset="0"
+           VerticalOffset="-8"
+           WindowManagerAddShadowHint="False">
+      <Grid RowDefinitions="Auto,18">
+        <ui:ArcSurface Grid.Row="0"
+                       Padding="14,8"
+                       MaxWidth="220">
+          <StackPanel>
+            <!-- Reaction 模式：大号 emoji -->
+            <TextBlock Text="{Binding CurrentReaction}"
+                       FontSize="22"
+                       HorizontalAlignment="Center"
+                       IsVisible="{Binding IsReacting}" />
+            <!-- Thought 模式：助理名 + 文字 -->
+            <Grid IsVisible="{Binding IsShowingThought}">
+              <Grid RowDefinitions="Auto,Auto">
+                <Grid ColumnDefinitions="Auto,*">
+                  <Grid Width="18" Height="18" Margin="0,0,5,0" VerticalAlignment="Center">
+                    <lucide:LucideIcon Kind="MessageCircle" Size="12"
+                                      Foreground="{arc:ArcDesignTokenResource Foreground}"
+                                      VerticalAlignment="Center"
+                                      HorizontalAlignment="Left" />
+                    <lucide:LucideIcon Kind="{Binding ThoughtTitleIcon, Converter={StaticResource EmojiIconConverter}}"
+                                      Size="9"
+                                      Foreground="{arc:ArcDesignTokenResource Foreground}"
+                                      HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                      Margin="0,0,-1,-1" />
+                  </Grid>
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding ThoughtTitleText}"
+                             FontSize="10" FontWeight="Bold"
+                             Foreground="{arc:ArcDesignTokenResource Accent}"
+                             VerticalAlignment="Center" />
+                </Grid>
+                <TextBlock Grid.Row="1" Text="{Binding ThoughtText}"
+                           FontSize="11" Foreground="{arc:ArcDesignTokenResource Foreground}"
+                           TextWrapping="Wrap" MaxHeight="160" Margin="0,4,0,0" />
+              </Grid>
+            </Grid>
+          </StackPanel>
+        </ui:ArcSurface>
+
+        <!-- 宽气泡：保留原来的弯曲尾巴 -->
+        <Grid x:Name="CurvedTail" Grid.Row="1" Width="20" Height="17"
+              HorizontalAlignment="Center" VerticalAlignment="Top"
+              Margin="0,-2,0,0" IsHitTestVisible="False">
+          <Grid.RenderTransform>
+            <TranslateTransform X="18" />
+          </Grid.RenderTransform>
+          <Path Data="M 20,0 C 17,3 10,8 4,17 C 4,10 2,5 0,0 Z"
+                Fill="{arc:ArcDesignTokenResource SurfaceRaised}"
+                Stretch="None" />
+          <Path Data="M 20,0 C 17,3 10,8 4,17 C 4,10 2,5 0,0"
+                Stroke="{arc:ArcDesignTokenResource Border}"
+                StrokeThickness="1"
+                Stretch="None" />
+        </Grid>
+
+        <!-- 小气泡：直尾巴居中，避免被圆角切出缺口 -->
+        <Grid x:Name="StraightTail" Grid.Row="1" Width="18" Height="17"
+              HorizontalAlignment="Center" VerticalAlignment="Top"
+              Margin="0,-3,0,0" IsHitTestVisible="False"
+              IsVisible="False">
+          <Path Data="M 0,0 L 18,0 C 14,6 11,11 9,17 C 7,11 4,6 0,0 Z"
+                Fill="{arc:ArcDesignTokenResource SurfaceRaised}"
+                Stretch="None" />
+          <Path Data="M 0,0 C 4,6 7,11 9,17 C 11,11 14,6 18,0"
+                Stroke="{arc:ArcDesignTokenResource Border}"
+                StrokeThickness="1"
+                Stretch="None" />
+        </Grid>
+      </Grid>
+    </Popup>
+
+
+    <!-- 右上角状态区：💡 / 📋 或 进度环 -->
+    <!-- 💡：普通激活无任务 ｜ 📋：会话中无任务 -->
+    <Border Width="20" Height="20"
+            IsVisible="{Binding IsIndicatorVisible}"
+            HorizontalAlignment="Right" VerticalAlignment="Top"
+            Margin="0,16,16,0">
+      <lucide:LucideIcon Kind="{Binding IndicatorText, Converter={StaticResource EmojiIconConverter}}"
+                        Size="13"
+                        Foreground="{arc:ArcDesignTokenResource Foreground}"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center" />
+    </Border>
+
+    <!-- 进度环：有任务执行中，点击取消 -->
+    <Grid x:Name="RingGrid"
+          Width="32" Height="32"
+          ZIndex="50"
+          IsVisible="{Binding IsTaskRunning}"
+          HorizontalAlignment="Right" VerticalAlignment="Top"
+          Margin="0,8,8,0"
+          Cursor="Hand"
+          ToolTip.Tip="{c:I18n Localization.PetWindow.CancelTaskTip}"
+          Background="Transparent"
+          PointerPressed="OnCancelTaskPointerPressed">
+      <!-- 轨道背景圆圈（不拦截点击） -->
+      <Ellipse Stroke="{arc:ArcDesignTokenResource AccentSubtle}" StrokeThickness="1"
+               Width="24" Height="24"
+               HorizontalAlignment="Center" VerticalAlignment="Center"
+               IsHitTestVisible="False" />
+      <!-- 旋转圆点（不拦截点击） -->
+      <Ellipse x:Name="RingDot" Fill="{arc:ArcDesignTokenResource Accent}"
+               Width="4" Height="4"
+               HorizontalAlignment="Center" VerticalAlignment="Center"
+               IsHitTestVisible="False" />
+    </Grid>
+
+    <!-- 宠物主体 -->
+    <Border x:Name="PetBody"
+            Width="100" Height="100"
+            CornerRadius="50"
+            Background="Transparent"
+            PointerPressed="OnPetPointerPressed"
+            ContextRequested="OnPetContextRequested">
+      <controls:SpritesheetView x:Name="PetSprite"
+                                Spritesheet="{Binding SpritesheetPath}"
+                                CurrentRow="{Binding AnimCurrentRow}"
+                                FrameWidth="{Binding AnimFrameWidth}"
+                                FrameHeight="{Binding AnimFrameHeight}"
+                                Columns="{Binding AnimColumns}"
+                                Width="80" Height="80"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center" />
+    </Border>
+
+  </Grid>
+</Window>

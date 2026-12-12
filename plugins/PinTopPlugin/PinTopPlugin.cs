@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Text;
-using Lang.Avalonia;
 using yopet.Core.Models;
 using yopet.Sdk;
 using static PinTopPlugin.Win32Native;
@@ -22,13 +21,9 @@ public class PinTopPlugin : PluginBase
     private WndProcDelegate? _wndProc;
     private WndProcDelegate? _overlayWndProc;
 
-    /// <summary>取当前语言的插件词条</summary>
-    private static string T(string key) =>
-        I18nManager.Instance.GetResource($"Localization.PinTopPlugin.{key}");
-
     public override string Name => T("Name");
 
-    public PinTopPlugin()
+    public PinTopPlugin(PluginContext context) : base(context)
     {
         _overlayMgr = new OverlayManager(_pinned);
     }
@@ -53,10 +48,6 @@ public class PinTopPlugin : PluginBase
                 new() { Key = "pt_border_thickness", Label = T("BorderThicknessLabel"), Type = PluginConfigFieldType.Number, DefaultValue = "3", MinValue = 1, MaxValue = 20 },
                 new() { Key = "pt_border_radius", Label = T("BorderRadiusLabel"), Type = PluginConfigFieldType.Number, DefaultValue = "8", MinValue = 0, MaxValue = 30 },
             }}, Name);
-        host.RegisterAction(new PluginAction { Name = T("SettingsAction"), Emoji = "📌", Group = T("Group"), Target = ActionTarget.ContextMenu,
-            Display = LocalizedDisplay.Of(name: () => T("SettingsAction"), group: () => T("Group")),
-            Callback = () => { host.ShowConfigDialog("pintop"); return Task.CompletedTask; } });
-
         host.RegisterAction(new PluginAction
         {
             Name = T("PinnedWindows"),
@@ -76,7 +67,7 @@ public class PinTopPlugin : PluginBase
             var key = ParseKey(host.GetConfig("pt_key") ?? "T");
             StartPump(mod, key);
         }
-        host.Log("窗口置顶器插件已加载");
+        Logger.Info("窗口置顶器插件已加载");
         return Task.CompletedTask;
     }
 

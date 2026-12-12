@@ -1,4 +1,4 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using yopet.Core.Interfaces;
 using yopet.Core.Models;
@@ -63,10 +63,25 @@ public partial class PetViewModel : ObservableObject
     private string _thoughtText = "";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ThoughtTitleIcon))]
+    [NotifyPropertyChangedFor(nameof(ThoughtTitleText))]
     private string _thoughtAssistant = "";
 
-    /// <summary>任一气泡可见（统一外部 Popup 绑定）</summary>
-    public bool IsAnyBubbleVisible => IsReacting || IsShowingThought;
+    /// <summary>气泡标题的插件图标；没有专属图标时为空，使用气泡自带图标。</summary>
+    public string ThoughtTitleIcon => SplitBubbleTitle(ThoughtAssistant).Icon;
+
+    /// <summary>去掉插件图标后的气泡标题文字。</summary>
+    public string ThoughtTitleText => SplitBubbleTitle(ThoughtAssistant).Text;
+
+    /// <summary>
+    /// 任一气泡可见（统一外部 Popup 绑定）。
+    /// 前台有全屏应用（游戏）时不弹：窗口一出现会把它的独占全屏踢掉，游戏就最小化回桌面了。
+    /// </summary>
+    public bool IsAnyBubbleVisible =>
+        (IsReacting || IsShowingThought) && !yopet.Core.Platform.FullscreenGuard.IsForegroundFullscreen;
+
+    /// <summary>全屏状态变了之后，让气泡重新判断一次要不要显示。</summary>
+    public void RefreshBubbleVisibility() => OnPropertyChanged(nameof(IsAnyBubbleVisible));
 
     /// <summary>当前宠物定义</summary>
     public PetDefinition? CurrentPet { get; private set; }
@@ -108,6 +123,8 @@ public partial class PetViewModel : ObservableObject
 
     /// <summary>热重载插件回调（由 App 层设置，调用宿主重载并刷新动作列表）</summary>
     public Action? ReloadPluginsCallback { get; set; }
+
+    public Action? RefreshActionsCallback { get; set; }
 
     /// <summary>
     /// 刷新插件注册的右键动作（热重载后调用，右键菜单下次打开即生效）。
@@ -375,6 +392,61 @@ public partial class PetViewModel : ObservableObject
             _dispatcher.Post(() => AnimCurrentRow = 0));
     }
 
+    private static readonly IReadOnlyDictionary<string, string> BubbleTitleIcons =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Settings"] = "⚙️",
+            ["Health Reminder"] = "💚",
+            ["AI Quota"] = "🤖",
+            ["Agent Hooks"] = "🧩",
+            ["File Tools"] = "🗂️",
+            ["Mail to Markdown"] = "✉️",
+            ["Pin Top"] = "📌",
+            ["Script Manager"] = "📜",
+            ["Image Organizer"] = "🖼️",
+            ["Program Scheduler"] = "⏰",
+            ["Xaml Demo"] = "🧪",
+            ["Opencode"] = "🌀",
+            ["Claude Code"] = "🦾",
+            ["Reasonix Code"] = "🧠",
+            ["设置"] = "⚙️",
+            ["健康提醒"] = "💚",
+            ["额度查询"] = "🔑",
+            ["Agent 钩子"] = "🧩",
+            ["文件工具"] = "🗂️",
+            ["邮件转 Markdown"] = "✉️",
+            ["窗口置顶器"] = "📌",
+            ["脚本管理器"] = "📜",
+            ["图片整理器"] = "🖼️",
+            ["程序定时启停"] = "⏰",
+        };
+
+    /// <summary>给纯文字气泡标题补一个合适的图标；已有图标则保持原样。</summary>
+    public static string FormatBubbleTitle(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return "💬";
+        var text = title.Trim();
+        if (HasLeadingIcon(text)) return text;
+        return BubbleTitleIcons.TryGetValue(text, out var icon)
+            ? $"{icon} {text}"
+            : text;
+    }
+
+    private static (string Icon, string Text) SplitBubbleTitle(string? title)
+    {
+        var text = title?.Trim() ?? "";
+        if (string.IsNullOrEmpty(text)) return ("", "");
+        var icon = System.Globalization.StringInfo.GetNextTextElement(text);
+        if (!HasLeadingIcon(icon)) return ("", text);
+        return (icon, text[icon.Length..].TrimStart());
+    }
+
+    private static bool HasLeadingIcon(string text)
+    {
+        var first = text[0];
+        return char.IsSurrogate(first) || (first >= 0x2000 && first <= 0x2BFF);
+    }
+
     /// <summary>在对话气泡中显示信息，多行内容自动分页轮播（每批最多 3 行，2 秒切换）</summary>
     public void ShowFileDropInfo(string title, string info)
     {
@@ -383,7 +455,7 @@ public partial class PetViewModel : ObservableObject
 
         _dispatcher.Post(() =>
         {
-            ThoughtAssistant = title;
+            ThoughtAssistant = FormatBubbleTitle(title);
             IsShowingThought = true;
         });
 

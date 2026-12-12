@@ -19,20 +19,18 @@ Use this guide when developing, modifying, or understanding plugins for the yope
 ## 1. Project Structure Overview
 
 ```
-yopet.Sdk/              ← NuGet reference: yopet.Core
-├── IPlugin.cs           Plugin entry interface
-├── PluginBase.cs        Plugin base class (recommended to inherit)
-├── PluginAttribute.cs   Metadata attribute
-├── IPluginHost.cs       Host interaction interface (core API)
-├── IPluginLogger.cs     Logging interface
-├── IPluginScheduler.cs  Scheduled task interface
-├── ISession.cs          Multi-step session interface
-├── PluginAction.cs      Action descriptor
-├── PluginConfig*.cs     Configuration system
-├── PetAnimation.cs      Animation enum
-├── ThoughtMessage.cs    Bubble message
-├── ListDialog*.cs       List dialog
-└── ListColumn.cs / ListRowAction.cs / ListToolbarAction.cs
+yopet.Sdk/              ← NuGet reference: yopet.Core (namespace stays yopet.Sdk)
+├── Interfaces/           IPlugin, IPluginHost, IPluginLogger, ILocalizer, IPluginScheduler
+│                         IPluginConfig, IPluginEvents, ISession, etc.
+├── Hosting/              PluginBase, PluginContext, PluginAttribute
+├── Configuration/        PluginConfig* models, HostPluginConfig, NullPluginConfig
+├── Events/               PluginEventPool, PluginEventScope, NullPluginEvents
+├── Scheduling/           NullPluginScheduler
+├── Logging/              NullPluginLogger
+├── Localization/         Localization, NullLocalizer
+├── UI/                   PluginAction, ThoughtMessage, PetAnimation, List* dialog models
+│                         NullDispatcherService
+└── yopet.Sdk.csproj
 ```
 
 **Dependency chain**: Plugin project references `yopet.Sdk` → `yopet.Sdk` internally references `yopet.Core` (only uses `ItemType`, `PetDefinition`, etc.).
@@ -46,7 +44,7 @@ yopet.Sdk/              ← NuGet reference: yopet.Core
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
@@ -66,12 +64,18 @@ namespace MyPlugin;
 [Plugin("My Plugin", Version = "1.0.0", Description = "An example plugin")]
 public class MyPlugin : PluginBase
 {
+    // The host constructs plugins through DI. PluginContext aggregates Logger / Localizer / Scheduler.
+    // Adding a future shared service only requires extending PluginContext, not every plugin constructor.
+    public MyPlugin(PluginContext context) : base(context)
+    {
+    }
+
     // PluginBase automatically reads Description from the [Plugin] attribute
     public override string Name => "My Plugin";
 
     public override async Task InitializeAsync(IPluginHost host)
     {
-        await base.InitializeAsync(host);  // saves host to this.Host
+        await base.InitializeAsync(host);  // saves host to this.Host (DI-injected services are not overwritten)
 
         // Register a context menu action
         host.RegisterAction(new PluginAction
@@ -86,7 +90,7 @@ public class MyPlugin : PluginBase
             },
         });
 
-        host.Log("My Plugin loaded");
+        Logger.Info("My Plugin loaded");
     }
 
     public override Task CleanupAsync()
@@ -97,6 +101,32 @@ public class MyPlugin : PluginBase
 }
 ```
 
+> **Plugin dependency injection**: the host creates plugins with `ActivatorUtilities`. `PluginContext` already binds a plugin-specific `Logger`, `Localizer`, isolated `Scheduler`, `Config`, `Dispatcher`, plugin-scoped `Events`, and `Host`.
+> Plugins may append other host-registered services to their constructor (e.g. `IPetdexService`). Legacy plugins without a DI constructor still work through `base.InitializeAsync(host)`.
+
+### 2.2.1 Common PluginContext Members
+
+| Member | Purpose |
+|--------|---------|
+| `Logger` | Plugin-specific logger with the plugin type name |
+| `Localizer` / `T(key)` | Plugin-specific localization bound to `Localization.<assembly>` |
+| `Scheduler` | Plugin-isolated scheduler; job IDs are prefixed and cleaned up on unload |
+| `Config` | `Get` / `Set` / `SetMany`; keys keep their original names (no prefix). `PluginBase` also exposes `GetConfig`, `SetConfig`, `SaveConfigValues` |
+| `Dispatcher` / `Post(action)` | Marshal callbacks onto the UI thread |
+| `Events` | Plugin-scoped events; plugin name is bound automatically and unregistered on cleanup |
+| `Host` | Host API; available after construction for DI plugins, after `InitializeAsync` for legacy plugins |
+
+```csharp
+public override async Task InitializeAsync(IPluginHost host)
+{
+    await base.InitializeAsync(host);
+
+    var apiKey = GetConfig("api_key");
+    Events.Register(EventNames.PetClicked, new Action(() =>
+        Post(() => Host?.ShowThought("Hello", apiKey ?? "not configured"))));
+}
+```
+
 ### 2.3 Build & Deploy
 
 ```bash
@@ -104,7 +134,7 @@ public class MyPlugin : PluginBase
 dotnet build -c Release
 
 # Copy the output .dll to the plugins/ directory under the yopet output folder
-# e.g.: yopet/bin/Release/net9.0/win-x64/publish/plugins/
+# e.g.: yopet/bin/Release/net10.0/win-x64/publish/plugins/
 ```
 
 Once yopet starts, plugins are automatically loaded from the `plugins/` directory. Right-click the pet to see the registered actions.
@@ -359,6 +389,27 @@ var confirmed = await host.ShowConfirmDialog("Confirm Delete", "Are you sure?");
 if (confirmed) { /* perform delete */ }
 ```
 
+**Choice / input dialog**:
+```csharp
+var selected = await host.ShowPromptDialog(new PromptDialogConfig
+{
+    Title = "Choose an action",
+    Description = "Select options or type a custom answer.",
+    Options =
+    [
+        new PromptOption { Label = "Allow once", Kind = PromptOptionKind.Primary },
+        new PromptOption { Label = "Reject", Kind = PromptOptionKind.Danger },
+    ],
+    AllowMultiple = false,
+    AllowCustom = true,
+    CustomLabel = "Custom answer",
+    ConfirmLabel = "Submit",
+    CancelLabel = "Cancel",
+});
+if (selected == null) return;  // user cancelled
+// selected contains the chosen option or custom input
+```
+
 ### 3.7 List Dialog
 
 A powerful data list component supporting both table and card grid layouts.
@@ -472,11 +523,16 @@ host.Log("Simple message");
 
 ### 3.9 Scheduled Tasks
 
-**Cron expression**:
+> **Required convention**: the host runs a single global scheduler backed by **Quartz.NET 4.x**, registered as a DI singleton (`ISchedulerService` → `SchedulerService`) and injected through constructors. Plugins must access it only via `host.Scheduler` or the base-class `Scheduler`.
+> The plugin-scoped `Scheduler` prefixes job IDs automatically (e.g. `MyPlugin:my_job`) and cleans them up on plugin unload, so IDs only need to be unique within the plugin.
+> Plugins must **not** create their own `Timer` / `PeriodicTimer` / `DispatcherTimer`, and must not implement recurring work with a `Task.Delay` loop. All cron jobs, polling, delays, timeout recovery, and background cleanup must be registered on `host.Scheduler`.
+> (Short `await Task.Delay(...)` calls inside a running task for UI pacing or retries are not scheduling and remain acceptable.)
+
+**Cron expression** (5-field Unix and 6/7-field Quartz are supported):
 ```csharp
 host.Scheduler.Register(
-    jobId: "my_backup",           // unique identifier
-    cronExpression: "0 0 * * *",  // runs every hour
+    jobId: "my_backup",           // unique identifier (same id replaces the old job)
+    cronExpression: "0 0 * * *",  // runs every hour (5-field parsed as Unix)
     callback: async () =>
     {
         host.ShowThought("⏰ Scheduled Task", "Running backup...");
@@ -484,13 +540,29 @@ host.Scheduler.Register(
     description: "⏰ Hourly backup");
 ```
 
-**Interval execution** (seconds precision):
+**Fixed interval** (seconds or `TimeSpan`; the last argument controls immediate execution):
 ```csharp
 host.Scheduler.RegisterInterval(
     jobId: "my_heartbeat",
     intervalSeconds: 30,   // every 30 seconds
     callback: async () => { /* ... */ },
     description: "💓 Heartbeat");
+
+host.Scheduler.RegisterInterval(
+    jobId: "my_refresh",
+    interval: TimeSpan.FromSeconds(1.5), // sub-second/minute-level intervals supported
+    callback: async () => { /* ... */ },
+    description: "🖥️ Hover refresh",
+    runImmediately: false);              // wait for the first interval
+```
+
+**One-shot delay** (debounce, timeout recovery, etc.):
+```csharp
+host.Scheduler.RegisterOnce(
+    jobId: "my_timeout",
+    delay: TimeSpan.FromSeconds(15),
+    callback: async () => { /* ... */ },
+    description: "⏱️ Timeout recovery");
 ```
 
 **Management**:
@@ -577,9 +649,9 @@ The project includes several plugins for reference:
 | Plugin File | Key Features |
 |-------------|-------------|
 | `plugins/PinTopPlugin/` | Hotkey registration, config system, Overlay window, list dialog |
-| `plugins/DeepSeekPlugin/` | Scheduled tasks, HTTP calls, config persistence, message queue |
+| `plugins/AiQuotaPlugin/` | Scheduled tasks, HTTP calls, config persistence, message queue |
 | `plugins/FileUtilityPlugin/` | Radial menu, file operations, RunWithAnimation |
-| `plugins/PythonScriptPlugin/` | List dialog (with dropdown actions), config groups, scheduled tasks, input dialog |
+| `plugins/AutomationPlugin/` | Multi-module plugin (hosted sub-modules), list dialog (with dropdown actions), config groups, scheduled tasks, input dialog, multi-interpreter script execution |
 | `plugins/SessionDemoPlugin/` | Complete session workflow example |
 | `plugins/AgentHooksPlugin/` | Dynamic config toggles, list dialog data refresh, multi-Provider management |
 | `plugins/HealthReminder/` | Scheduled tasks, config listening, randomized messages |
@@ -595,6 +667,7 @@ The project includes several plugins for reference:
 5. **Session Context is thread-safe** — `ISession.Context` is a `ConcurrentDictionary`, safe to read/write from async callbacks
 6. **Check `token.ThrowIfCancellationRequested()`** — periodically in `RunWithAnimation` loops to support user cancellation
 7. **Plugin path** — plugin DLLs are located at `AppDomain.CurrentDomain.BaseDirectory/plugins/`
+8. **Inject `PluginContext` through the constructor** — use the base `Logger` / `Localizer` / `Scheduler` / `Config` / `Dispatcher` / `Events` properties directly instead of re-initializing them from the host; extend `PluginContext` for future shared services
 
 ---
 
@@ -603,13 +676,14 @@ The project includes several plugins for reference:
 - Plugins run inside the main process — an unhandled exception will crash the whole app. **Always catch all exceptions.**
 - Plugin DLLs are loaded via `AssemblyLoadContext(isCollectible: true)`, theoretically supporting hot-reload
 - Plugin projects need to reference `yopet.Sdk`, which already references `yopet.Core` (for `ItemType` etc.)
-- Each plugin's `.csproj` must target `net9.0`
+- Each plugin's `.csproj` must target `net10.0`
+- Always schedule through `host.Scheduler` or the base-class `Scheduler` (global Quartz.NET singleton, job IDs isolated per plugin); never create plugin-owned `Timer` / `PeriodicTimer` / `Task.Delay` loops
 
 ---
 
 ## 8. Localization (i18n)
 
-The main app integrates **Lang.Avalonia** (12.0.3.3, MIT). Plugins can use its API and XAML markup extension directly.
+The main app integrates **Lang.Avalonia** (12.1.1.2, MIT). Plugins can use its API and XAML markup extension directly.
 
 ### Key Store Convention (Unified Key Store)
 
@@ -626,15 +700,30 @@ The main app integrates **Lang.Avalonia** (12.0.3.3, MIT). Plugins can use its A
 </Window>
 ```
 
-- Under the current .NET 9 SDK (Roslyn 4.14) the `Lang.Avalonia.Analysis` generator is unavailable (it requires Roslyn 5.3), so **string keys** are used; after upgrading to the .NET 10 SDK you can add Analysis for compile-time key checking
+- **String keys** are used today; `Lang.Avalonia.Analysis` is unavailable on older Roslyn versions, and can be added later for compile-time key checking depending on the SDK version
 - A missing key falls back to the raw key string, which makes typos easy to spot
 
 ### Usage in C#
 
+Prefer the built-in `T()` from `PluginBase`: it automatically prefixes keys with `Localization.<PluginName>.` based on the plugin assembly name.
+
 ```csharp
-using Lang.Avalonia;
-var text = I18nManager.Instance.GetResource("Localization.Dialogs.Ok");
+var text = T("SettingsAction"); // => Localization.SettingPlugin.SettingsAction
 ```
+
+For non-`PluginBase` code (such as custom providers), use the localizer injected by the host:
+
+```csharp
+var text = host.Localizer.Get("Localization.Dialogs.Ok");
+```
+
+UI or static classes that cannot use constructor injection can use the process-level entry point:
+
+```csharp
+var text = Localization.T("Localization.Dialogs.Ok");
+```
+
+Do not access the static `I18nManager` directly; the host provides `ILocalizer` via dependency injection.
 
 ### Switching Language
 

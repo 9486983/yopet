@@ -1,0 +1,27 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.1.4" />
+    <PackageReference Include="TKCode.Arc" Version="0.4.0-preview.1" />
+    <ProjectReference Include="..\..\yopet.Sdk\yopet.Sdk.csproj" />
+    <ProjectReference Include="..\..\yopet.UI\yopet.UI.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <!-- 改名前的老 dll 会被重复加载，构建时顺手清掉 -->
+  <Target Name="CleanLegacyAssembly" BeforeTargets="Build">
+    <Delete Files="..\..\yopet\bin\$(Configuration)\net10.0\plugins\DeepSeekPlugin.dll" ContinueOnError="true" />
+  </Target>
+
+  <Target Name="CopyToPlugins" AfterTargets="Build">
+    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
+          DestinationFolder="..\..\yopet\bin\$(Configuration)\net10.0\plugins" />
+  </Target>
+
+</Project>

@@ -46,13 +46,24 @@
 | 插件 | 说明 |
 |------|------|
 | 📌 **PinTopPlugin** | Ctrl+Alt+T 置顶/取消置顶窗口，带可定制的半透明边框指示 |
-| 👾 **AgentHooksPlugin** | 统一管理 AI 助手监测（Reasonix、Claude Code 等），追踪响应/命令/文件变更 |
-| 🔑 **DeepSeekPlugin** | 查询 DeepSeek API 余额和使用量，支持定时自动查询 |
+| 👾 **AgentHooksPlugin** | 统一管理 AI 助手监测（Reasonix、Claude Code、opencode 等），追踪响应/命令/文件变更 |
+| 🔑 **AiQuotaPlugin** | 额度看板：DeepSeek 余额 + OpenCode Go 订阅用量（滚动/本周/本月），来源可插拔，支持定时查询 |
 | 📁 **FileUtilityPlugin** | 文件详情、MD5 哈希、ZIP 压缩、资源管理器定位、记事本打开、复制路径 |
 | 🧘 **HealthReminder** | 久坐/用眼/喝水定时提醒（现已实现为插件） |
-| 🐍 **PythonScriptPlugin** | 拖入 .py 文件挂载脚本，支持运行/编辑/删除/Cron 定时执行 |
+| 🤖 **AutomationPlugin** | 自动化：固定时段启停外部程序 + 拖入 .py/.bat/.cmd/.ps1/.sh/.js/.vbs 脚本挂载，支持运行/编辑/删除/Cron 定时执行，并可绑定宠物单击/双击事件 |
 | 🖼️ **SessionDemoPlugin** | 会话工作流示例：拖入文件夹启动会话，再拖图片自动整理 |
 | ⚙️ **SettingPlugin** | 设置中心 —— 开机自启（跨平台）、动画速度、深色模式、插件列表 |
+
+### ⏱️ 全局统一定时任务（Quartz.NET）
+- 主程序通过 DI 注册唯一的 **Quartz.NET 4.x** 内存调度器（`SchedulerService`），以构造函数注入的方式全局共享，插件统一通过 `host.Scheduler` 使用。
+- 支持 cron（5 字段 Unix 与 6/7 字段 Quartz）、固定间隔、一次性延时，以及暂停/恢复/移除。
+- 插件禁止自建定时器；自动查询、健康提醒、悬浮刷新、超时恢复、后台清理等全部走该全局调度器。
+
+### 🧩 插件依赖注入
+- 插件通过宿主 DI 容器（`ActivatorUtilities`）构造，构造函数只接收一个 **`PluginContext`**，其中聚合了 `Logger`、`Localizer`、按插件隔离的 `Scheduler`、`Config`、`Dispatcher`、插件级 `Events` 与 `Host`。
+- 后续新增公共能力只需扩展 `PluginContext`，所有插件构造函数无需改动。
+- 任务 id 自动按插件加前缀，插件卸载时自动清理，热重载不再泄漏定时任务。
+- 插件级事件自动绑定插件名并在清理时反注册；配置键名保持原样，兼容已有插件数据。
 
 ### ⚙️ 设置功能（SettingPlugin）
 原设置窗口已移除，设置功能现由 **SettingPlugin** 提供（右键宠物 → ⚙️ 设置）：
@@ -87,14 +98,22 @@ yopet.sln
 ├── yopet.Core/           纯领域模型 + 接口（无 UI 依赖）
 │   ├── Models/           PetDefinition、AppConfig、事件模型
 │   └── Interfaces/       IConfigService、IPetdexService 等
-├── yopet.Sdk/            插件 SDK（IPlugin、PluginBase、宿主接口）
+├── yopet.Sdk/            插件 SDK（命名空间统一为 `yopet.Sdk`）
+│   ├── Interfaces/       IPlugin、IPluginHost、日志/本地化/调度/配置/事件接口
+│   ├── Hosting/          PluginBase、PluginContext、PluginAttribute
+│   ├── Configuration/    PluginConfig* 配置模型与回退实现
+│   ├── Events/           事件池与插件级事件作用域
+│   ├── Scheduling/       调度器回退实现
+│   ├── Logging/          日志回退实现
+│   ├── Localization/     本地化与回退实现
+│   └── UI/               动作、气泡/列表模型、动画、UI 调度回退
 ├── yopet.Services/       服务实现层
 │   ├── ConfigService.cs          JSON 配置持久化
 │   ├── PetdexService.cs          Petdex 宠物扫描/加载
 │   ├── ActivityMonitor.cs        AI 事件监控
 │   ├── PluginLoader.cs           插件发现与加载
 │   ├── PluginHostImpl.cs         插件宿主实现（含宿主设置 API）
-│   └── CronSchedulerService.cs   Cron 定时任务引擎
+│   └── SchedulerService.cs       全局 Quartz.NET 调度器（DI 单例，主程序与插件共用）
 ├── yopet.ViewModels/     MVVM ViewModel 层
 │   └── PetViewModel.cs           宠物逻辑 + 交互
 └── yopet/                Avalonia 应用层
@@ -113,10 +132,11 @@ yopet.sln
 
 | 组件 | 版本说明 |
 |------|---------|
-| .NET | 9.0 |
-| Avalonia | 12.0.3 (FluentTheme) |
+| .NET | 10.0 |
+| Avalonia | 12.1.4 (FluentTheme) |
 | CommunityToolkit.Mvvm | 8.4.0（源生成器） |
 | SkiaSharp | 3.119.4-preview.1.1 |
+| Quartz.NET | 4.7.1（内存模式全局调度器） |
 | 目标平台 | Windows (x64) · macOS (osx-x64/osx-arm64) · Linux |
 
 ---

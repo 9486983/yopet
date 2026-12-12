@@ -2,7 +2,6 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Lang.Avalonia;
 using yopet.Sdk;
 
 namespace AgentHooksPlugin;
@@ -15,15 +14,14 @@ namespace AgentHooksPlugin;
 /// </summary>
 public class ReasonixHookProvider : HookProviderBase
 {
-    /// <summary>取当前语言的 Agent Hooks 词条</summary>
-    private static string T(string key) =>
-        I18nManager.Instance.GetResource($"Localization.AgentHooksPlugin.{key}");
-
     public override string Id => "reasonix";
     public override string Name => "Reasonix Code";
     public override string Emoji => "🧠";
     public override string Description => T("ReasonixDesc");
     public override string ConfigPrefix => "reasonix_";
+
+    /// <summary>Reasonix CLI 不触发 session_start/end，工具执行后 15 秒自动恢复待机</summary>
+    protected override int WorkingIdleTimeoutMs => 15000;
 
     private static readonly string EventsDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
@@ -42,9 +40,10 @@ public class ReasonixHookProvider : HookProviderBase
         ReasonixDir, "settings.json");
 
     private FileSystemWatcher? _watcher;
-    private CancellationTokenSource? _cleanupCts;
     private string _lastEventId = "";
     private readonly HashSet<string> _processingFiles = new(StringComparer.OrdinalIgnoreCase);
+
+    private string CleanupJobId => $"{Id}_cleanup";
 
     private const string KeyEnabled = "_enabled";
     private const string KeyShowCommands = "_show_commands";
@@ -86,9 +85,9 @@ public class ReasonixHookProvider : HookProviderBase
         },
     };
 
-    public override void Start(IPluginHost host)
+    public override void Start(IPluginHost host, IPluginScheduler scheduler)
     {
-        base.Start(host);
+        base.Start(host, scheduler);
         if (_watcher != null) return;
 
         try { Directory.CreateDirectory(EventsDir); }
@@ -111,24 +110,20 @@ public class ReasonixHookProvider : HookProviderBase
             _watcher.Created += (_, e) => OnNewEvent(e.FullPath, host);
             _watcher.Changed += (_, e) => OnNewEvent(e.FullPath, host);
 
-            // 后台定时清理旧文件
-            _cleanupCts = new CancellationTokenSource();
-            var ct = _cleanupCts.Token;
-            _ = Task.Run(async () =>
-            {
-                while (!ct.IsCancellationRequested)
-                {
-                    try { await Task.Delay(TimeSpan.FromMinutes(5), ct); }
-                    catch (TaskCanceledException) { break; }
-                    CleanupOldFiles();
-                }
-            }, ct);
+            // 通过全局调度器定时清理旧事件文件
+            Scheduler?.RegisterInterval(
+                CleanupJobId,
+                TimeSpan.FromMinutes(5),
+                () => { CleanupOldFiles(); return Task.CompletedTask; },
+                $"🧹 {Name} 事件文件清理",
+                runImmediately: false);
         }
         catch { }
     }
 
     public override void Stop()
     {
+        Scheduler?.Unregister(CleanupJobId);
         base.Stop();
         if (_watcher != null)
         {
@@ -136,9 +131,6 @@ public class ReasonixHookProvider : HookProviderBase
             _watcher.Dispose();
             _watcher = null;
         }
-        _cleanupCts?.Cancel();
-        _cleanupCts?.Dispose();
-        _cleanupCts = null;
         _lastEventId = "";
     }
 
@@ -363,7 +355,7 @@ $json = $event | ConvertTo-Json -Compress
 [System.IO.File]::WriteAllText($filepath, $json)
 ";
 
-    private static readonly string HookScriptContent = HookScriptTemplate
+    private string HookScriptContent => HookScriptTemplate
         .Replace("{{StartWork}}", T("StartWork"))
         .Replace("{{WorkDone}}", T("WorkDone"));
 
@@ -388,12 +380,12 @@ $json = $event | ConvertTo-Json -Compress
         }
         catch (Exception ex)
         {
-            host.Log($"[ReasonixHook] 安装 hooks 基础设施失败: {ex.Message}");
+            Logger?.Warn($"[ReasonixHook] 安装 hooks 基础设施失败: {ex.Message}");
         }
     }
 
     /// <summary>写入包装脚本到 ~/.reasonix/hooks/reasonix-event.ps1</summary>
-    private static void WriteHookScript()
+    private void WriteHookScript()
     {
         // 如果文件已存在且内容一致则跳过
         if (File.Exists(ReasonixHookScript))

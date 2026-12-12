@@ -1,13 +1,14 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="Quartz" Version="4.7.1" />
     <ProjectReference Include="..\yopet.Core\yopet.Core.csproj" />
     <ProjectReference Include="..\yopet.Sdk\yopet.Sdk.csproj" />
     <PackageReference Include="Lang.Avalonia" Version="12.1.1.2" />
   </ItemGroup>
 
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>

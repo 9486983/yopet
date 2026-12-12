@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using Microsoft.Extensions.DependencyInjection;
 using yopet.Sdk;
 
 namespace yopet.Services.PluginHosting;
@@ -17,11 +18,18 @@ public sealed class PluginLifecycleManager
 {
     private readonly List<LoadedPlugin> _plugins = new();
     private readonly object _lock = new();
-    private readonly Action<string>? _log;
+    private readonly IServiceProvider _services;
+    private readonly IPluginScheduler _scheduler;
+    private readonly IPluginLogger? _logger;
+    private readonly ILocalizer? _localizer;
 
-    public PluginLifecycleManager(Action<string>? log = null)
+    public PluginLifecycleManager(IServiceProvider services, IPluginScheduler scheduler,
+        IPluginLogger? logger = null, ILocalizer? localizer = null)
     {
-        _log = log;
+        _services = services;
+        _scheduler = scheduler;
+        _logger = logger;
+        _localizer = localizer;
     }
 
     /// <summary>当前已加载的插件对象（只读快照，线程安全）</summary>
@@ -70,19 +78,51 @@ public sealed class PluginLifecycleManager
                     if (!typeof(IPlugin).IsAssignableFrom(type) || type.IsAbstract || !type.IsClass)
                         continue;
 
-                    if (Activator.CreateInstance(type) is IPlugin plugin)
+                    PluginServiceProvider? pluginServices = null;
+                    try
                     {
+                        var pluginLogger = _logger ?? _services.GetService(typeof(IPluginLogger)) as IPluginLogger;
+                        var pluginLocalizer = _localizer ?? _services.GetService(typeof(ILocalizer)) as ILocalizer;
+                        if (pluginLogger == null || pluginLocalizer == null)
+                            throw new InvalidOperationException("插件服务未初始化：缺少 IPluginLogger 或 ILocalizer");
+
+                        // 每个插件拥有独立的上下文与调度器作用域，jobId 自动加插件前缀，卸载时自动清理
+                        pluginServices = new PluginServiceProvider(
+                            _services, pluginLogger, pluginLocalizer, _scheduler, type);
+                        var instance = ActivatorUtilities.CreateInstance(pluginServices, type);
+
+                        if (instance is not IPlugin plugin)
+                        {
+                            pluginServices.Dispose();
+                            pluginServices = null;
+                            continue;
+                        }
+
+                        if (_localizer is { } localizer && plugin is IPluginLocalizerAware localizerAware)
+                            localizerAware.SetLocalizer(localizer);
+
                         lock (_lock)
                         {
-                            _plugins.Add(new LoadedPlugin(plugin, dllPath, context));
+                            _plugins.Add(new LoadedPlugin(plugin, dllPath, context, pluginServices));
                         }
-                        _log?.Invoke($"已加载插件 [{plugin.Name}] <- {Path.GetFileName(dllPath)}");
+
+                        // 所有权已转移给 LoadedPlugin，避免 finally 重复释放
+                        pluginServices = null;
+                        _logger?.Info($"已加载插件 [{plugin.Name}] <- {Path.GetFileName(dllPath)}");
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger?.Error($"创建插件失败 [{type.FullName}]: {ex.Message}");
+                    }
+                    finally
+                    {
+                        pluginServices?.Dispose();
                     }
                 }
             }
             catch (Exception ex)
             {
-                _log?.Invoke($"加载插件失败 [{dllPath}]: {ex.Message}");
+                _logger?.Error($"加载插件失败 [{dllPath}]: {ex.Message}");
             }
         }
     }
@@ -94,11 +134,14 @@ public sealed class PluginLifecycleManager
         {
             try
             {
+                if (loaded.Plugin is IPluginLoggerAware loggerAware)
+                    loggerAware.SetLogger(host.Logger.For(loaded.Plugin.GetType().Name));
+
                 await loaded.Plugin.InitializeAsync(host);
             }
             catch (Exception ex)
             {
-                _log?.Invoke($"初始化插件失败 [{loaded.Name}]: {ex.Message}");
+                _logger?.Error($"初始化插件失败 [{loaded.Name}]: {ex.Message}");
             }
         }
     }
@@ -131,7 +174,7 @@ public sealed class PluginLifecycleManager
         {
             await loaded.CleanupAsync();
             host.Events.UnregisterAll(loaded.Name);
-            _log?.Invoke($"已清理插件 [{loaded.Name}]");
+            _logger?.Info($"已清理插件 [{loaded.Name}]");
         }
 
         // 2) 重置宿主残留状态（动作列表、激活态、会话等）
@@ -145,13 +188,13 @@ public sealed class PluginLifecycleManager
         {
             if (!loaded.UnloadAndWait())
             {
-                _log?.Invoke($"警告：插件 [{loaded.Name}] 程序集未在超时内卸载，可能有引用泄漏");
+                _logger?.Warn($"警告：插件 [{loaded.Name}] 程序集未在超时内卸载，可能有引用泄漏");
             }
         }
 
         // 4) 重新扫描加载并初始化
         LoadFromDirectory(directory);
         await InitializeAllAsync(host);
-        _log?.Invoke($"热重载完成，共加载 {LoadedPlugins.Count} 个插件");
+        _logger?.Info($"热重载完成，共加载 {LoadedPlugins.Count} 个插件");
     }
 }

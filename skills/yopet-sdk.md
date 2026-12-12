@@ -19,20 +19,18 @@
 ## 1. 项目结构速览
 
 ```
-yopet.Sdk/              ← NuGet 引用：yopet.Core
-├── IPlugin.cs           插件入口接口
-├── PluginBase.cs        插件基类（推荐继承）
-├── PluginAttribute.cs   元数据特性
-├── IPluginHost.cs       宿主交互接口（核心 API）
-├── IPluginLogger.cs     日志接口
-├── IPluginScheduler.cs  定时任务接口
-├── ISession.cs          多步会话接口
-├── PluginAction.cs      动作描述符
-├── PluginConfig*.cs     配置系统
-├── PetAnimation.cs      动画枚举
-├── ThoughtMessage.cs    气泡消息
-├── ListDialog*.cs       列表弹窗
-└── ListColumn.cs / ListRowAction.cs / ListToolbarAction.cs
+yopet.Sdk/              ← NuGet 引用：yopet.Core（命名空间统一为 yopet.Sdk）
+├── Interfaces/           IPlugin、IPluginHost、IPluginLogger、ILocalizer、IPluginScheduler
+│                         IPluginConfig、IPluginEvents、ISession 等接口
+├── Hosting/              PluginBase、PluginContext、PluginAttribute
+├── Configuration/        PluginConfig* 配置模型、HostPluginConfig、NullPluginConfig
+├── Events/               PluginEventPool、PluginEventScope、NullPluginEvents
+├── Scheduling/           NullPluginScheduler
+├── Logging/              NullPluginLogger
+├── Localization/         Localization、NullLocalizer
+├── UI/                   PluginAction、ThoughtMessage、PetAnimation、List* 弹窗模型
+│                         NullDispatcherService
+└── yopet.Sdk.csproj
 ```
 
 **依赖链**: 插件项目引用 `yopet.Sdk` → `yopet.Sdk` 内部引用 `yopet.Core`（仅使用 `ItemType`、`PetDefinition` 等模型）。
@@ -46,7 +44,7 @@ yopet.Sdk/              ← NuGet 引用：yopet.Core
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
@@ -66,12 +64,18 @@ namespace MyPlugin;
 [Plugin("我的插件", Version = "1.0.0", Description = "一个示例插件")]
 public class MyPlugin : PluginBase
 {
+    // 宿主通过 DI 构造插件，PluginContext 聚合了 Logger / Localizer / Scheduler。
+    // 以后新增公共能力只需扩展 PluginContext，不需要修改所有插件构造函数。
+    public MyPlugin(PluginContext context) : base(context)
+    {
+    }
+
     // PluginBase 自动从 [Plugin] 特性读取 Description
     public override string Name => "我的插件";
 
     public override async Task InitializeAsync(IPluginHost host)
     {
-        await base.InitializeAsync(host);  // 保存 host 到 this.Host
+        await base.InitializeAsync(host);  // 保存 host 到 this.Host（DI 已注入的服务不会被覆盖）
 
         // 注册右键菜单动作
         host.RegisterAction(new PluginAction
@@ -86,7 +90,7 @@ public class MyPlugin : PluginBase
             },
         });
 
-        host.Log("我的插件已加载");
+        Logger.Info("我的插件已加载");
     }
 
     public override Task CleanupAsync()
@@ -97,6 +101,32 @@ public class MyPlugin : PluginBase
 }
 ```
 
+> **插件依赖注入**：宿主使用 `ActivatorUtilities` 创建插件，`PluginContext` 已按插件自动绑定专属 `Logger`、`Localizer`、隔离后的 `Scheduler`、`Config`、`Dispatcher`、插件级 `Events` 与 `Host`。
+> 插件也可在构造函数中追加宿主已注册的其他服务（如 `IPetdexService`）；未声明 DI 构造函数的旧插件仍可通过 `base.InitializeAsync(host)` 兼容运行。
+
+### 2.2.1 PluginContext 常用能力
+
+| 成员 | 说明 |
+|------|------|
+| `Logger` | 插件专属日志，自动带插件类型名 |
+| `Localizer` / `T(key)` | 插件专属本地化，自动绑定 `Localization.<程序集>` 前缀 |
+| `Scheduler` | 插件隔离的定时任务，jobId 自动加插件前缀，卸载时自动清理 |
+| `Config` | `Get` / `Set` / `SetMany`；键名保持原样（不加前缀），`PluginBase` 另提供 `GetConfig`、`SetConfig`、`SaveConfigValues` |
+| `Dispatcher` / `Post(action)` | 将回调投递到 UI 线程 |
+| `Events` | 插件级事件，自动绑定插件名，卸载时自动反注册 |
+| `Host` | 宿主接口；DI 插件在构造后即可使用，旧插件在 `InitializeAsync` 后可用 |
+
+```csharp
+public override async Task InitializeAsync(IPluginHost host)
+{
+    await base.InitializeAsync(host);
+
+    var apiKey = GetConfig("api_key");
+    Events.Register(EventNames.PetClicked, new Action(() =>
+        Post(() => Host?.ShowThought("Hello", apiKey ?? "未配置"))));
+}
+```
+
 ### 2.3 构建与部署
 
 ```bash
@@ -104,7 +134,7 @@ public class MyPlugin : PluginBase
 dotnet build -c Release
 
 # 将输出的 .dll 复制到 yopet 输出目录的 plugins/ 下
-# 例如: yopet/bin/Release/net9.0/win-x64/publish/plugins/
+# 例如: yopet/bin/Release/net10.0/win-x64/publish/plugins/
 ```
 
 启动 yopet 后，插件自动从 `plugins/` 目录加载。右键宠物即可看到插件注册的动作。
@@ -359,6 +389,27 @@ var confirmed = await host.ShowConfirmDialog("确认删除", "确定要删除吗
 if (confirmed) { /* 执行删除 */ }
 ```
 
+**选项/输入框**:
+```csharp
+var selected = await host.ShowPromptDialog(new PromptDialogConfig
+{
+    Title = "选择一个操作",
+    Description = "可多选，或输入自定义回答。",
+    Options =
+    [
+        new PromptOption { Label = "允许一次", Kind = PromptOptionKind.Primary },
+        new PromptOption { Label = "拒绝", Kind = PromptOptionKind.Danger },
+    ],
+    AllowMultiple = false,
+    AllowCustom = true,
+    CustomLabel = "自定义回答",
+    ConfirmLabel = "提交",
+    CancelLabel = "取消",
+});
+if (selected == null) return;  // 用户取消
+// selected 为选中的选项或自定义输入
+```
+
 ### 3.7 列表弹窗
 
 强大的数据列表组件，支持表格和卡片网格两种布局。
@@ -472,11 +523,16 @@ host.Log("简单消息");
 
 ### 3.9 定时任务
 
-**Cron 表达式**:
+> **强制约定**：主程序使用 **Quartz.NET 4.x** 提供全局唯一的调度器，并通过构造函数注入为单例（`ISchedulerService` → `SchedulerService`），插件只通过 `host.Scheduler` 或基类注入的 `Scheduler` 访问。
+> 插件中的 `Scheduler` 已按插件自动隔离 jobId（如 `MyPlugin:my_job`），插件卸载时会自动清理其任务，因此任务 id 只需在当前插件内唯一。
+> 插件中**禁止**再自行创建 `Timer` / `PeriodicTimer` / `DispatcherTimer`，也禁止用 `Task.Delay` 循环实现周期任务；所有 cron、轮询、延时、超时恢复、后台清理都必须注册到 `host.Scheduler`。
+> （任务回调内部为 UI 节奏或重试而做的短暂 `await Task.Delay(...)` 不属于调度，允许保留。）
+
+**Cron 表达式**（支持 5 字段 Unix 与 6/7 字段 Quartz）:
 ```csharp
 host.Scheduler.Register(
-    jobId: "my_backup",           // 唯一标识
-    cronExpression: "0 0 * * *",  // 每小时执行
+    jobId: "my_backup",           // 唯一标识（同 id 会覆盖旧任务）
+    cronExpression: "0 0 * * *",  // 每小时执行（5 字段按 Unix 解析）
     callback: async () =>
     {
         host.ShowThought("⏰ 定时任务", "执行备份...");
@@ -484,13 +540,29 @@ host.Scheduler.Register(
     description: "⏰ 每小时备份");
 ```
 
-**间隔执行** (秒级):
+**固定间隔**（秒级或 `TimeSpan`，最后一个参数控制是否立即执行）:
 ```csharp
 host.Scheduler.RegisterInterval(
     jobId: "my_heartbeat",
-    intervalSeconds: 30,   // 每30秒
+    intervalSeconds: 30,   // 每 30 秒
     callback: async () => { /* ... */ },
     description: "💓 心跳");
+
+host.Scheduler.RegisterInterval(
+    jobId: "my_refresh",
+    interval: TimeSpan.FromSeconds(1.5), // 支持亚秒/分钟级间隔
+    callback: async () => { /* ... */ },
+    description: "🖥️ 悬浮刷新",
+    runImmediately: false);              // 等待第一个间隔再执行
+```
+
+**一次性延时**（防抖、超时恢复等）:
+```csharp
+host.Scheduler.RegisterOnce(
+    jobId: "my_timeout",
+    delay: TimeSpan.FromSeconds(15),
+    callback: async () => { /* ... */ },
+    description: "⏱️ 超时恢复");
 ```
 
 **管理**:
@@ -577,9 +649,9 @@ public class MyPlugin : PluginBase { }
 | 插件文件 | 主要特性 |
 |---------|---------|
 | `plugins/PinTopPlugin/` | 热键注册、配置系统、Overlay 窗口、列表弹窗 |
-| `plugins/DeepSeekPlugin/` | 定时任务、HTTP 调用、配置持久化、消息队列 |
+| `plugins/AiQuotaPlugin/` | 定时任务、HTTP 调用、配置持久化、消息队列 |
 | `plugins/FileUtilityPlugin/` | 径向菜单、文件操作、RunWithAnimation 动画 |
-| `plugins/PythonScriptPlugin/` | 列表弹窗（含下拉操作）、配置分组、定时任务、输入框交互 |
+| `plugins/AutomationPlugin/` | 多模块插件（子模块托管）、列表弹窗（含下拉操作）、配置分组、定时任务、输入框交互、多解释器脚本执行 |
 | `plugins/SessionDemoPlugin/` | 会话工作流完整示例 |
 | `plugins/AgentHooksPlugin/` | 动态配置开关、列表弹窗数据刷新、多 Provider 管理 |
 | `plugins/HealthReminder/` | 定时任务、配置监听、随机消息 |
@@ -595,6 +667,7 @@ public class MyPlugin : PluginBase { }
 5. **会话 Context 线程安全** — `ISession.Context` 是 `ConcurrentDictionary`，可在异步回调中安全读写
 6. **检查 `token.ThrowIfCancellationRequested()`** — 在 `RunWithAnimation` 的循环中定期检查，支持用户取消
 7. **插件路径** — 插件 DLL 位于 `AppDomain.CurrentDomain.BaseDirectory/plugins/` 下
+8. **使用构造函数注入 `PluginContext`** — 直接使用 `Logger` / `Localizer` / `Scheduler` / `Config` / `Dispatcher` / `Events` 基类属性，不要重复从 host 初始化；新增公共依赖只扩展 `PluginContext`
 
 ---
 
@@ -603,13 +676,14 @@ public class MyPlugin : PluginBase { }
 - 插件运行在主进程内，异常会拖垮整个应用 — **务必 catch 所有异常**
 - 插件 DLL 使用 `AssemblyLoadContext(isCollectible: true)` 加载，理论上支持热重载
 - 插件项目需要引用 `yopet.Sdk`，后者已引用 `yopet.Core`（`ItemType` 等模型）
-- 每个插件的 `.csproj` 需以 `net9.0` 为目标框架
+- 每个插件的 `.csproj` 需以 `net10.0` 为目标框架
+- 定时任务一律使用 `host.Scheduler` 或基类 `Scheduler`（底层 Quartz.NET 全局单例，已按插件隔离 jobId），禁止插件自建 `Timer` / `PeriodicTimer` / `Task.Delay` 循环
 
 ---
 
 ## 8. 多语言（i18n）
 
-主程序已集成 **Lang.Avalonia**（12.0.3.3，MIT），插件可直接使用其 API 与 XAML 标记扩展。
+主程序已集成 **Lang.Avalonia**（12.1.1.2，MIT），插件可直接使用其 API 与 XAML 标记扩展。
 
 ### 词条库约定（统一词条库）
 
@@ -626,15 +700,30 @@ public class MyPlugin : PluginBase { }
 </Window>
 ```
 
-- 当前 .NET 9 SDK（Roslyn 4.14）下 `Lang.Avalonia.Analysis` 生成器不可用（需 Roslyn 5.3），故使用**字符串 key**；升级到 .NET 10 SDK 后可引入 Analysis 获得编译期 key 检查
+- 当前使用**字符串 key**；`Lang.Avalonia.Analysis` 在旧版 Roslyn 下不可用，后续可按 SDK 版本引入以获得编译期 key 检查
 - key 缺失时回退显示原始 key 字符串，便于发现拼写错误
 
 ### C# 中使用
 
+优先使用 `PluginBase` 内置的 `T()`：它会按插件程序集名自动补全 `Localization.<PluginName>.` 前缀。
+
 ```csharp
-using Lang.Avalonia;
-var text = I18nManager.Instance.GetResource("Localization.Dialogs.Ok");
+var text = T("SettingsAction"); // => Localization.SettingPlugin.SettingsAction
 ```
+
+非 `PluginBase` 场景（如自定义 Provider）使用宿主注入的本地化器：
+
+```csharp
+var text = host.Localizer.Get("Localization.Dialogs.Ok");
+```
+
+无法使用构造函数注入的 UI / 静态类可使用进程级入口：
+
+```csharp
+var text = Localization.T("Localization.Dialogs.Ok");
+```
+
+不要直接访问静态 `I18nManager`，由宿主通过依赖注入提供 `ILocalizer`。
 
 ### 切换语言
 

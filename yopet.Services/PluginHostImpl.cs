@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using Avalonia.Controls;
-using Lang.Avalonia;
 using System.Globalization;
 using yopet.Core.Interfaces;
 using yopet.Core.Models;
@@ -13,17 +12,15 @@ namespace yopet.Services;
 public class PluginHostImpl : IPluginHost, IPluginStateResetter
 {
     private readonly IConfigService _config;
-    private readonly LoggerService _loggerService;
-    private readonly CronSchedulerService _schedulerService;
 
     /// <summary>插件日志对象（所有日志方法放这里）</summary>
     public IPluginLogger Logger { get; }
 
-    /// <summary>插件定时任务对象（所有调度方法放这里）</summary>
-    public IPluginScheduler Scheduler { get; }
+    /// <summary>插件本地化对象（所有文本读取放这里）</summary>
+    public ILocalizer Localizer { get; }
 
-    /// <summary>定时任务调度器（供主程序启动/停止）</summary>
-    public CronSchedulerService SchedulerService => _schedulerService;
+    /// <summary>全局统一的插件定时任务对象（由构造函数注入）</summary>
+    public IPluginScheduler Scheduler { get; }
 
     /// <summary>插件注册的动作（右键菜单）</summary>
     public List<PetActionConfig> PluginActions { get; } = new();
@@ -44,8 +41,14 @@ public class PluginHostImpl : IPluginHost, IPluginStateResetter
     /// <summary>插件注册的配置定义</summary>
     public List<PluginConfigSection> PluginConfigs { get; } = new();
 
+    /// <summary>插件注册的配置定义（只读，供统一设置页使用）</summary>
+    public IReadOnlyList<PluginConfigSection> PluginConfigSections => PluginConfigs;
+
     /// <summary>配置变更事件</summary>
     public event EventHandler<string>? ConfigValueChanged;
+
+    /// <summary>语言切换成功后触发，供插件刷新本地化文本。</summary>
+    public event EventHandler<string>? LanguageChanged;
 
     /// <summary>打开插件配置弹窗的回调（由 UI 层设置）</summary>
     public Func<PluginConfigSection, Task>? OnShowPluginConfig { get; set; }
@@ -79,6 +82,11 @@ public class PluginHostImpl : IPluginHost, IPluginStateResetter
     /// <summary>确认框回调</summary>
     public Func<string, string, Task<bool>>? OnShowConfirmDialog { get; set; }
 
+    /// <summary>选项/输入对话框回调</summary>
+    public Func<PromptDialogConfig, Task<IReadOnlyList<string>?>>? OnShowPromptDialog { get; set; }
+
+    public Func<IDialogView, Action>? OnShowDialog { get; set; }
+
     /// <summary>列表弹窗回调</summary>
     public Func<ListDialogConfig, Task>? OnShowListDialog { get; set; }
 
@@ -88,18 +96,18 @@ public class PluginHostImpl : IPluginHost, IPluginStateResetter
     /// <summary>插件事件池 —— 悬浮提示等常用事件统一注册与管理（含冲突检测、优先级）</summary>
     public PluginEventPool Events { get; } = new();
 
-    /// <summary>日志输出</summary>
-    public event Action<string>? LogEmitted;
-
-    public PluginHostImpl(IConfigService config, LoggerService? logger = null, CronSchedulerService? scheduler = null, PluginLoader? pluginLoader = null)
+    public PluginHostImpl(
+        IConfigService config,
+        IPluginScheduler scheduler,
+        IPluginLogger logger,
+        ILocalizer localizer,
+        PluginLoader pluginLoader)
     {
         _config = config;
+        Scheduler = scheduler;
+        Logger = logger;
+        Localizer = localizer;
         _pluginLoader = pluginLoader;
-        _loggerService = logger ?? new LoggerService(
-            Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".yopet", "logs"));
-        _schedulerService = scheduler ?? new CronSchedulerService();
-        Logger = new PluginLogger(_loggerService);
-        Scheduler = new PluginScheduler(_schedulerService, Logger);
     }
 
     // ── 消息队列 ──
@@ -211,8 +219,13 @@ public class PluginHostImpl : IPluginHost, IPluginStateResetter
 
     void IPluginHost.RegisterConfig(PluginConfigSection config, string? pluginName)
     {
-        // 替换同名的已有配置（插件热加载场景）
-        PluginConfigs.RemoveAll(c => c.Title == config.Title);
+        if (!string.IsNullOrWhiteSpace(pluginName))
+            config.PluginName = pluginName;
+
+        // 替换同一 Key 的已有配置（插件热加载场景）；无 Key 时回退到标题匹配
+        PluginConfigs.RemoveAll(c => !string.IsNullOrWhiteSpace(config.Key)
+            ? string.Equals(c.Key, config.Key, StringComparison.OrdinalIgnoreCase)
+            : c.Title == config.Title);
         PluginConfigs.Add(config);
     }
 
@@ -316,6 +329,30 @@ public class PluginHostImpl : IPluginHost, IPluginStateResetter
         return Task.FromResult(false);
     }
 
+    public Task<IReadOnlyList<string>?> ShowPromptDialog(PromptDialogConfig config)
+    {
+        if (OnShowPromptDialog != null)
+            return OnShowPromptDialog(config);
+        return Task.FromResult<IReadOnlyList<string>?>(null);
+    }
+
+    public async Task<T?> ShowDialogAsync<T>(IDialogView<T> dialog)
+    {
+        if (OnShowDialog == null)
+            return default;
+
+        Action? close = null;
+        try
+        {
+            close = OnShowDialog(dialog);
+            return await dialog.Result;
+        }
+        finally
+        {
+            close?.Invoke();
+        }
+    }
+
     public Task ShowListDialog(ListDialogConfig config)
     {
         if (OnShowListDialog != null)
@@ -333,10 +370,9 @@ public class PluginHostImpl : IPluginHost, IPluginStateResetter
     public string? GetConfig(string key) => _config.GetPluginValue(key);
     public void SetConfig(string key, string value) { _config.SetPluginValue(key, value); }
 
-    public void Log(string message)
+    void IPluginHost.SaveConfigValues(IReadOnlyDictionary<string, string?> values)
     {
-        System.Diagnostics.Debug.WriteLine($"[Plugin] {message}");
-        LogEmitted?.Invoke(message);
+        SavePluginConfig(values.ToDictionary(kv => kv.Key, kv => kv.Value));
     }
 
     // ── 宿主设置（供设置类插件使用） ──
@@ -370,7 +406,8 @@ public class PluginHostImpl : IPluginHost, IPluginStateResetter
         _config.Save();
         try
         {
-            I18nManager.Instance.Culture = new CultureInfo(cultureName);
+            Localizer.SetCulture(cultureName);
+            LanguageChanged?.Invoke(this, cultureName);
         }
         catch (CultureNotFoundException)
         {
@@ -403,6 +440,7 @@ public class PluginHostImpl : IPluginHost, IPluginStateResetter
     {
         PluginActions.Clear();
         FileActions.Clear();
+        PluginConfigs.Clear();
         ActivatedAction = null;
         _currentSession?.Cancel();
     }

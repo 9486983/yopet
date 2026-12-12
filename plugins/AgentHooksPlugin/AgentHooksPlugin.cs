@@ -1,4 +1,3 @@
-using Lang.Avalonia;
 using yopet.Core.Models;
 using yopet.Sdk;
 
@@ -8,13 +7,14 @@ namespace AgentHooksPlugin;
 /// Agent Hooks 监测插件 —— 统一管理所有 AI 助手（Reasonix、Claude Code 等）的 Hooks 监测。
 /// 每种助手由独立的 HookProvider 实现，可在设置列表中查看和编辑配置。
 /// </summary>
-[Plugin("Agent 钩子", Version = "1.0.0",
-    Description = "统一管理所有 AI 助手的 Hooks 监测：响应内容、命令执行、文件更改等")]
+[Plugin("Agent 钩子", Version = "1.1.0",
+    Description = "统一管理所有 AI 助手的 Hooks 监测：响应内容、命令执行、文件更改，以及 opencode 权限/提问确认")]
 public class AgentHooksPlugin : PluginBase
 {
-    /// <summary>取当前语言的 Agent Hooks 词条</summary>
-    private static string T(string key) =>
-        I18nManager.Instance.GetResource($"Localization.AgentHooksPlugin.{key}");
+    public AgentHooksPlugin(PluginContext context)
+        : base(context)
+    {
+    }
 
     private readonly List<HookProviderBase> _providers = new();
     private IPluginHost? _host;
@@ -29,6 +29,7 @@ public class AgentHooksPlugin : PluginBase
         // ── 注册所有 Provider ──
         RegisterProvider(new ReasonixHookProvider());
         RegisterProvider(new ClaudeCodeHookProvider());
+        RegisterProvider(new OpencodeHookProvider());
 
         // ── 右键菜单 ──
         host.RegisterAction(new PluginAction
@@ -45,12 +46,13 @@ public class AgentHooksPlugin : PluginBase
             Callback = ShowAgentList,
         });
 
-        host.Log($"Agent 钩子插件已加载 ({_providers.Count} 个 Provider)");
+        Logger.Info($"Agent 钩子插件已加载 ({_providers.Count} 个 Provider)");
     }
 
     /// <summary>注册一个 Provider，自动配置并启动</summary>
     private void RegisterProvider(HookProviderBase provider)
     {
+        provider.SetLocalizer(Localizer);
         _providers.Add(provider);
 
         // 注册配置定义
@@ -60,7 +62,7 @@ public class AgentHooksPlugin : PluginBase
 
             // 启动该 Provider
             if (_host.GetConfig($"{provider.ConfigPrefix}_enabled") != "false")
-                provider.Start(_host);
+                provider.Start(_host, Scheduler);
 
             // 监听该 Provider 的配置启用/关闭
             _host.ConfigValueChanged += (_, key) =>
@@ -68,7 +70,7 @@ public class AgentHooksPlugin : PluginBase
                 if (key == $"{provider.ConfigPrefix}_enabled")
                 {
                     if (_host.GetConfig(key) != "false")
-                        provider.Start(_host);
+                        provider.Start(_host, Scheduler);
                     else
                         provider.Stop();
                 }
@@ -76,102 +78,33 @@ public class AgentHooksPlugin : PluginBase
         }
     }
 
-    private ListDialogConfig? _listConfig;
-
-    /// <summary>显示所有 Agent 的列表弹窗</summary>
+    /// <summary>打开看板：每个 Agent 一张小卡片，可启停、可进各自设置。</summary>
     private async Task ShowAgentList()
     {
         if (_host == null) return;
 
-        _listConfig = new ListDialogConfig
-        {
-            Title = T("ListTitle"),
-            Emoji = "👾",
-            LayoutMode = ListDialogLayoutMode.Table,
-            DataSource = BuildAgentList,
-            Columns = new()
-            {
-                new()
-                {
-                    Key = "label",
-                    Header = "Agent",
-                    Width = double.NaN,
-                },
-                new()
-                {
-                    Key = "status",
-                    Header = T("ColStatus"),
-                    Width = 100,
-                },
-                new()
-                {
-                    Key = "_actions",
-                    Header = "",
-                    Width = 130,
-                    Type = ListColumnType.Action,
-                    RowActions = new()
-                    {
-                        new()
-                        {
-                            Emoji = "@toggle_emoji",
-                            Label = "@toggle_label",
-                            Tooltip = T("ToggleTooltip"),
-                            Callback = row =>
-                            {
-                                if (row.TryGetValue("id", out var id))
-                                {
-                                    var provider = _providers.FirstOrDefault(p => p.Id == id);
-                                    if (provider != null)
-                                    {
-                                        ToggleProvider(provider);
-                                        _listConfig?.NotifyDataChanged();
-                                    }
-                                }
-                                return Task.CompletedTask;
-                            },
-                        },
-                        new()
-                        {
-                            Emoji = "⚙️",
-                            Label = T("SettingsButtonLabel"),
-                            Tooltip = T("SettingsButtonTooltip"),
-                            Callback = row =>
-                            {
-                                if (row.TryGetValue("id", out var id))
-                                {
-                                    var provider = _providers.FirstOrDefault(p => p.Id == id);
-                                    if (provider != null)
-                                        _host?.ShowConfigDialog(provider.ConfigSection.Key);
-                                }
-                                return Task.CompletedTask;
-                            },
-                        },
-                    },
-                },
-            },
-        };
+        var view = new Views.AgentHooksView(
+            load: () => _providers.Select(p => new Views.AgentCardData(
+                p.Id, p.Emoji, p.Name, p.Description, p.Status, p.IsRunning)).ToList(),
+            toggle: ToggleProviderById,
+            openProviderSettings: OpenProviderSettings,
+            localize: T);
 
-        await _host.ShowListDialog(_listConfig);
-        _host?.StopAnimation();
+        await _host.ShowCustomViewAsync(view, T("ListTitle"));
     }
 
-    /// <summary>构建 Agent 列表数据（DataSource 回调，每次刷新重新获取状态）</summary>
-    private Task<List<Dictionary<string, string>>> BuildAgentList()
+    /// <summary>按 id 启停某个 Provider。</summary>
+    private void ToggleProviderById(string id)
     {
-        var items = _providers.Select(p =>
-        {
-            var running = p.IsRunning;
-            return new Dictionary<string, string>
-            {
-                ["id"] = p.Id,
-                ["label"] = $"{p.Emoji} {p.Name}",
-                ["status"] = running ? T("ListStatusRunning") : T("ListStatusPaused"),
-                ["toggle_emoji"] = running ? "⏹" : "▶️",
-                ["toggle_label"] = running ? T("PauseLabel") : T("StartLabel"),
-            };
-        }).ToList();
+        var provider = _providers.FirstOrDefault(p => p.Id == id);
+        if (provider != null) ToggleProvider(provider);
+    }
 
-        return Task.FromResult(items);
+    /// <summary>打开某个 Provider 自己的配置分组。</summary>
+    private void OpenProviderSettings(string id)
+    {
+        var provider = _providers.FirstOrDefault(p => p.Id == id);
+        if (provider != null) _host?.ShowConfigDialog(provider.ConfigSection.Key);
     }
 
     /// <summary>切换单个 Provider 的启停状态</summary>
@@ -188,7 +121,7 @@ public class AgentHooksPlugin : PluginBase
         else
         {
             _host.SetConfig($"{provider.ConfigPrefix}_enabled", "true");
-            provider.Start(_host);
+            provider.Start(_host, Scheduler);
             _host.ShowThought($"▶️ {provider.Name}", T("MonitorStarted"));
         }
     }

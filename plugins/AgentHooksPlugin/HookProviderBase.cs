@@ -1,4 +1,3 @@
-using Lang.Avalonia;
 using yopet.Sdk;
 
 namespace AgentHooksPlugin;
@@ -9,9 +8,13 @@ namespace AgentHooksPlugin;
 /// </summary>
 public abstract class HookProviderBase : IDisposable
 {
+    private ILocalizer? _localizer;
+
+    /// <summary>由插件在注册 Provider 时注入已绑定前缀的本地化器。</summary>
+    internal void SetLocalizer(ILocalizer localizer) => _localizer = localizer;
+
     /// <summary>取当前语言的 Agent Hooks 词条</summary>
-    private static string T(string key) =>
-        I18nManager.Instance.GetResource($"Localization.AgentHooksPlugin.{key}");
+    protected string T(string key) => _localizer?.Get(key) ?? key;
 
     /// <summary>唯一标识（如 "reasonix"、"claude"）</summary>
     public abstract string Id { get; }
@@ -39,11 +42,36 @@ public abstract class HookProviderBase : IDisposable
     protected bool _isRunning;
 
     /// <summary>
+    /// 工作状态在无后续事件时的自动恢复时间（毫秒）。
+    /// 0 表示关闭自动恢复，完全依赖 session_end / stop 等结束事件。
+    /// </summary>
+    protected virtual int WorkingIdleTimeoutMs => 0;
+
+    private IPluginHost? _host;
+    private IPluginScheduler? _scheduler;
+
+    /// <summary>当前注入的宿主（Provider 停止后为 null）。</summary>
+    protected IPluginHost? Host => _host;
+
+    /// <summary>插件级调度器（jobId 已按插件隔离）。</summary>
+    protected IPluginScheduler? Scheduler => _scheduler;
+
+    protected IPluginLogger? Logger { get; private set; }
+    private readonly object _workingLock = new();
+    private bool _isWorking;
+
+    private string WorkingIdleJobId => $"{Id}_working_idle";
+
+    /// <summary>
     /// 启动监听。
     /// 基类设置 _isRunning = true，子类实现具体的监听逻辑。
     /// </summary>
-    public virtual void Start(IPluginHost host)
+    public virtual void Start(IPluginHost host, IPluginScheduler scheduler)
     {
+        _host = host;
+        _scheduler = scheduler;
+        Logger = host.Logger.For(GetType().Name);
+        _localizer ??= host.Localizer.For("Localization.AgentHooksPlugin");
         _isRunning = true;
     }
 
@@ -54,12 +82,34 @@ public abstract class HookProviderBase : IDisposable
     public virtual void Stop()
     {
         _isRunning = false;
+        StopWorking();
+        _scheduler?.Unregister(WorkingIdleJobId);
+        _scheduler = null;
+        _host = null;
+        Logger = null;
     }
 
     /// <summary>处理一条事件（由子类在捕获到事件时调用，统一路由到宿主队列）</summary>
     protected void DispatchEvent(IPluginHost host, string type, string title, string text, int durationMs)
     {
         if (!_isRunning) return;
+
+        switch (type)
+        {
+            case "session_start":
+            case "working":
+            case "bash":
+            case "command":
+            case "file":
+            case "file_change":
+                StartWorking();
+                break;
+
+            case "stop":
+                StopWorking();
+                break;
+        }
+
         host.EnqueueThought(new ThoughtMessage
         {
             Title = title,
@@ -71,13 +121,54 @@ public abstract class HookProviderBase : IDisposable
     /// <summary>处理 session_end 事件（停止动画，收工排队不冲掉前面的消息）</summary>
     protected void DispatchSessionEnd(IPluginHost host)
     {
-        host.StopAnimation();
+        StopWorking();
         host.EnqueueThought(new ThoughtMessage
         {
             Title = Name,
             Text = T("WorkDone"),
             DurationMs = 3000,
         });
+    }
+
+    /// <summary>进入工作状态，播放工作动画</summary>
+    protected void StartWorking()
+    {
+        var host = _host;
+        if (!_isRunning || host == null) return;
+
+        lock (_workingLock)
+        {
+            _isWorking = true;
+            host.StartAnimation(PetAnimation.Running);
+
+            Scheduler?.Unregister(WorkingIdleJobId);
+            if (WorkingIdleTimeoutMs <= 0) return;
+
+            Scheduler?.RegisterOnce(
+                WorkingIdleJobId,
+                TimeSpan.FromMilliseconds(WorkingIdleTimeoutMs),
+                () =>
+                {
+                    StopWorking();
+                    return Task.CompletedTask;
+                },
+                $"⏱️ {Name} 工作状态超时恢复");
+        }
+    }
+
+    /// <summary>退出工作状态，恢复待机动画</summary>
+    protected void StopWorking()
+    {
+        var host = _host;
+
+        lock (_workingLock)
+        {
+            if (!_isWorking) return;
+            _isWorking = false;
+        }
+
+        Scheduler?.Unregister(WorkingIdleJobId);
+        host?.StopAnimation();
     }
 
     public virtual void Dispose() { Stop(); }

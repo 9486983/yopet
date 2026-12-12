@@ -1,7 +1,7 @@
-using System.Diagnostics;
-using Lang.Avalonia;
+﻿using System.Diagnostics;
 using yopet.Core.Models;
 using yopet.Sdk;
+using yopet.UI.Views;
 
 namespace SettingPlugin;
 
@@ -9,16 +9,17 @@ namespace SettingPlugin;
     Description = "开机自启、动画速度、深色模式与插件列表管理")]
 public class SettingPlugin : PluginBase
 {
+    public SettingPlugin(PluginContext context) : base(context)
+    {
+    }
+
     private const string KeyAutoStart = "st_auto_start";
     private const string KeyAnimSpeed = "st_anim_speed";
-    private const string KeyDarkTheme = "st_dark_theme";
+    private const string KeyTheme = "st_theme";
     private const string KeyLanguage = "st_language";
 
     private IPluginHost? _host;
-
-    /// <summary>取当前语言的插件词条</summary>
-    private static string T(string key) =>
-        I18nManager.Instance.GetResource($"Localization.SettingPlugin.{key}");
+    private PluginConfigSection? _section;
 
     public override string Name => T("Name");
 
@@ -30,7 +31,7 @@ public class SettingPlugin : PluginBase
         await base.InitializeAsync(host);
 
         // ── 配置表单 ──
-        host.RegisterConfig(new PluginConfigSection
+        _section = new PluginConfigSection
         {
             Key = "setting",
             Title = T("Name"),
@@ -56,14 +57,6 @@ public class SettingPlugin : PluginBase
                 },
                 new()
                 {
-                    Key = KeyDarkTheme,
-                    Label = T("DarkThemeLabel"),
-                    Type = PluginConfigFieldType.Boolean,
-                    DefaultValue = host.GetDarkTheme() ? "true" : "false",
-                    Description = T("DarkThemeDesc"),
-                },
-                new()
-                {
                     Key = KeyLanguage,
                     Label = T("LanguageLabel"),
                     Type = PluginConfigFieldType.Dropdown,
@@ -76,27 +69,32 @@ public class SettingPlugin : PluginBase
                     Description = T("LanguageDesc"),
                 },
             },
-        }, Name);
+        };
+        host.RegisterConfig(_section, Name);
 
         // ── 首次同步主程序当前值到插件配置（未设置过时） ──
         if (host.GetConfig(KeyAutoStart) == null)
             host.SetConfig(KeyAutoStart, AutoStartHelper.IsEnabled() ? "true" : "false");
         if (host.GetConfig(KeyAnimSpeed) == null)
             host.SetConfig(KeyAnimSpeed, host.GetAnimationSpeedMs().ToString("0"));
-        if (host.GetConfig(KeyDarkTheme) == null)
-            host.SetConfig(KeyDarkTheme, host.GetDarkTheme() ? "true" : "false");
+        if (host.GetConfig(KeyTheme) == null)
+            host.SetConfig(KeyTheme, host.GetDarkTheme() ? "dark" : "light");
         if (host.GetConfig(KeyLanguage) == null)
             host.SetConfig(KeyLanguage, host.GetLanguage());
 
         // ── 右键菜单入口 ──
         host.RegisterAction(new PluginAction
         {
-            Name = T("Name"),
+            Name = T("SettingsCenter"),
             Emoji = "⚙️",
             Group = T("Group"),
-            Display = LocalizedDisplay.Of(name: () => T("Name"), group: () => T("Group")),
+            Description = T("SettingsCenterDesc"),
+            Display = LocalizedDisplay.Of(
+                name: () => T("SettingsCenter"),
+                group: () => T("Group"),
+                description: () => T("SettingsCenterDesc")),
             Target = ActionTarget.ContextMenu,
-            Callback = () => { host.ShowConfigDialog("setting"); return Task.CompletedTask; },
+            Callback = async () => await ShowUnifiedSettingsAsync(host),
         });
 
         host.RegisterAction(new PluginAction
@@ -111,8 +109,14 @@ public class SettingPlugin : PluginBase
 
         // ── 配置变更即时生效 ──
         host.ConfigValueChanged += OnConfigChanged;
+        host.LanguageChanged += OnLanguageChanged;
 
-        host.Log("设置插件已加载");
+        Logger.Info("设置插件已加载");
+    }
+
+    private async Task ShowUnifiedSettingsAsync(IPluginHost host)
+    {
+        await host.ShowCustomViewAsync(new UnifiedSettingsView(host), T("SettingsCenter"));
     }
 
     private async Task ShowPluginListAsync(IPluginHost host)
@@ -136,6 +140,40 @@ public class SettingPlugin : PluginBase
         await host.ShowListDialog(config);
     }
 
+    private void OnLanguageChanged(object? sender, string cultureName)
+    {
+        RefreshSectionLabels();
+    }
+
+    private void RefreshSectionLabels()
+    {
+        var section = _section;
+        if (section == null) return;
+
+        var name = T("Name");
+        section.Title = name;
+        section.PluginName = name;
+
+        foreach (var field in section.Fields)
+        {
+            switch (field.Key)
+            {
+                case KeyAutoStart:
+                    field.Label = T("AutoStartLabel");
+                    field.Description = T("AutoStartDesc");
+                    break;
+                case KeyAnimSpeed:
+                    field.Label = T("AnimSpeedLabel");
+                    field.Description = T("AnimSpeedDesc");
+                    break;
+                case KeyLanguage:
+                    field.Label = T("LanguageLabel");
+                    field.Description = T("LanguageDesc");
+                    break;
+            }
+        }
+    }
+
     private void OnConfigChanged(object? sender, string key)
     {
         var host = _host;
@@ -155,13 +193,10 @@ public class SettingPlugin : PluginBase
                     host.SetAnimationSpeedMs(ms);
                 break;
 
-            case KeyDarkTheme:
-                host.SetDarkTheme(host.GetConfig(KeyDarkTheme) == "true");
-                break;
-
             case KeyLanguage:
                 var lang = host.GetConfig(KeyLanguage);
-                if (!string.IsNullOrWhiteSpace(lang))
+                if (!string.IsNullOrWhiteSpace(lang)
+                    && !string.Equals(lang, host.GetLanguage(), StringComparison.OrdinalIgnoreCase))
                     host.SetLanguage(lang);
                 break;
         }
@@ -169,7 +204,11 @@ public class SettingPlugin : PluginBase
 
     public override Task CleanupAsync()
     {
-        if (_host != null) _host.ConfigValueChanged -= OnConfigChanged;
+        if (_host != null)
+        {
+            _host.ConfigValueChanged -= OnConfigChanged;
+            _host.LanguageChanged -= OnLanguageChanged;
+        }
         return base.CleanupAsync();
     }
 }

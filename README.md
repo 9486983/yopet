@@ -46,13 +46,24 @@ Hot-loadable plugin system with a rich SDK. Plugins are loaded from `plugins/` d
 | Plugin | Description |
 |--------|-------------|
 | 📌 **PinTopPlugin** | Ctrl+Alt+T to toggle window always-on-top with customizable overlay borders |
-| 👾 **AgentHooksPlugin** | Unified monitoring for AI assistants (Reasonix, Claude Code) — tracks responses, commands, file changes |
-| 🔑 **DeepSeekPlugin** | Query DeepSeek API balance, usage stats, and cache hit rate; supports scheduled auto-query |
+| 👾 **AgentHooksPlugin** | Unified monitoring for AI assistants (Reasonix, Claude Code, opencode) — tracks responses, commands, file changes |
+| 🔑 **AiQuotaPlugin** | Quota dashboard: DeepSeek balance + OpenCode Go subscription usage (rolling/weekly/monthly), pluggable providers, scheduled auto-query |
 | 📁 **FileUtilityPlugin** | File details, MD5 hash, ZIP compression, open in explorer/notepad, copy path |
 | 🧘 **HealthReminder** | Sitting/eye/drink reminders with configurable intervals (now implemented as a plugin) |
-| 🐍 **PythonScriptPlugin** | Mount `.py` scripts by drag-and-drop, run/edit/delete/cron-schedule them |
+| 🤖 **AutomationPlugin** | Automation: start/stop external programs on a daily window, plus drag-and-drop `.py/.bat/.cmd/.ps1/.sh/.js/.vbs` scripts with run/edit/delete, cron scheduling and pet-click binding |
 | 🖼️ **SessionDemoPlugin** | Demo of session workflow — drag a folder, then drag images for auto-collection |
 | ⚙️ **SettingPlugin** | Settings hub — auto-start (cross-platform), pet animation speed, dark mode, plugin list |
+
+### ⏱️ Unified Scheduling (Quartz.NET)
+- A single in-memory **Quartz.NET 4.x** scheduler (`SchedulerService`) is registered in DI and injected through constructors; the main app and every plugin share it via `host.Scheduler`.
+- Supports cron (5-field Unix and 6/7-field Quartz), fixed intervals, and one-shot delays, with pause/resume/remove.
+- Plugins must not create their own timers; auto-query, reminders, hover refresh, timeouts, and cleanup jobs all run through this global scheduler.
+
+### 🧩 Plugin Dependency Injection
+- Plugins are constructed through the host DI container (`ActivatorUtilities`) and receive a single **`PluginContext`** that aggregates `Logger`, `Localizer`, an isolated `Scheduler`, `Config`, `Dispatcher`, plugin-scoped `Events`, and `Host`.
+- Adding a future shared service only requires extending `PluginContext`; plugin constructors stay unchanged.
+- Job IDs are automatically prefixed per plugin and cleaned up on unload, so hot reload no longer leaks scheduled tasks.
+- Plugin-scoped events are bound to the plugin name and unregistered automatically on cleanup; config keys keep their existing names for backward compatibility.
 
 ### ⚙️ Settings (SettingPlugin)
 The legacy settings window was removed — settings now live in the **SettingPlugin** (right-click pet → ⚙️ Settings):
@@ -87,14 +98,22 @@ yopet.sln
 ├── yopet.Core/           Domain models + interfaces (zero UI dependency)
 │   ├── Models/           PetDefinition, AppConfig, events
 │   └── Interfaces/       IConfigService, IPetdexService, etc.
-├── yopet.Sdk/            Plugin SDK (IPlugin, PluginBase, host interfaces)
+├── yopet.Sdk/            Plugin SDK (namespace stays `yopet.Sdk`)
+│   ├── Interfaces/       IPlugin, IPluginHost, logger/localizer/scheduler/config/events
+│   ├── Hosting/          PluginBase, PluginContext, PluginAttribute
+│   ├── Configuration/    PluginConfig* models + config fallbacks
+│   ├── Events/           Event pool, plugin-scoped events
+│   ├── Scheduling/       Scheduler fallbacks
+│   ├── Logging/          Logger fallbacks
+│   ├── Localization/     Localizer + fallbacks
+│   └── UI/               Actions, bubble/list models, animation, dispatcher fallback
 ├── yopet.Services/       Service implementations
 │   ├── ConfigService.cs          JSON config persistence
 │   ├── PetdexService.cs          Petdex scanning/loading
 │   ├── ActivityMonitor.cs        AI event monitoring
 │   ├── PluginLoader.cs           Plugin discovery & loading
 │   ├── PluginHostImpl.cs         Plugin host implementation (incl. host settings API)
-│   └── CronSchedulerService.cs   Cron/scheduled task engine
+│   └── SchedulerService.cs       Global Quartz.NET scheduler (DI singleton, shared by plugins)
 ├── yopet.ViewModels/     MVVM ViewModels
 │   └── PetViewModel.cs           Pet logic + interaction
 └── yopet/                Avalonia UI layer
@@ -113,10 +132,11 @@ yopet.sln
 
 | Component | Version |
 |-----------|---------|
-| .NET | 9.0 |
-| Avalonia | 12.0.3 (FluentTheme) |
+| .NET | 10.0 |
+| Avalonia | 12.1.4 (FluentTheme) |
 | CommunityToolkit.Mvvm | 8.4.0 (source generators) |
 | SkiaSharp | 3.119.4-preview.1.1 |
+| Quartz.NET | 4.7.1 (in-memory global scheduler) |
 | Target Platform | Windows (x64) · macOS (osx-x64/osx-arm64) · Linux |
 
 ---
