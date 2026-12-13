@@ -52,6 +52,15 @@ public class SettingPlugin : PluginBase
                 },
                 new()
                 {
+                    Key = KeyFontFamily,
+                    Label = T("FontFamilyLabel"),
+                    Type = PluginConfigFieldType.Dropdown,
+                    DefaultValue = host.GetFontFamily(),
+                    Options = BuildFontOptions(host.GetFontFamily()),
+                    Description = T("FontFamilyDesc"),
+                },
+                new()
+                {
                     Key = KeyAnimSpeed,
                     Label = T("AnimSpeedLabel"),
                     Type = PluginConfigFieldType.Number,
@@ -71,15 +80,6 @@ public class SettingPlugin : PluginBase
                         new() { Label = "English", Value = "en-US" },
                     },
                     Description = T("LanguageDesc"),
-                },
-                new()
-                {
-                    Key = KeyFontFamily,
-                    Label = T("FontFamilyLabel"),
-                    Type = PluginConfigFieldType.Dropdown,
-                    DefaultValue = host.GetFontFamily(),
-                    Options = BuildFontOptions(host.GetFontFamily()),
-                    Description = T("FontFamilyDesc"),
                 },
                 new()
                 {
