@@ -1,4 +1,5 @@
-using Avalonia.Controls;
+﻿using Avalonia.Controls;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 
 namespace yopet.UI.Components;
@@ -19,8 +20,11 @@ public static class DialogPageHost
         // UserControl 的 Content 就是卡片时也认为页面已经自带外壳
         if (view is ContentControl { Content: YopetDialogCard }) return view;
 
-        // 内容树里已经有一张铺满的卡片（例如页面根是 Grid 再套卡片）时不再包
-        if (view.GetVisualDescendants().OfType<YopetDialogCard>().Any()) return view;
+        // 内容树里已经有一张卡片（例如页面根是 UserControl 再套卡片）时不再包。
+        // 注意必须走**逻辑树**：新构造的页面还没进可视树，GetVisualDescendants() 是空的，
+        // 用可视树判断会把已经带外壳的页面再包一层，结果套娃——多一层内边距 + 双层 MaxHeight，
+        // 实测表现为窗口很窄、内容被裁、布局卡住。
+        if (view.GetLogicalDescendants().OfType<YopetDialogCard>().Any()) return view;
 
         var card = new YopetDialogCard
         {

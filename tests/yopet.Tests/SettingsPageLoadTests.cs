@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using yopet.Core.Interfaces;
@@ -84,6 +85,23 @@ public class SettingsPageLoadTests
         Assert.True(window.Width >= 460, $"窗口宽度 {window.Width} 小于卡片最小宽度 460，两侧会被裁掉");
 
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Page_with_its_own_card_is_not_wrapped_again()
+    {
+        var host = CreateHost(1);
+        var page = new yopet.UI.Views.UnifiedSettingsView(host);
+
+        var prepared = yopet.UI.Components.DialogPageHost.Prepare(page, "设置中心");
+
+        // 再包一层会出现「双层卡片」：内边距叠加、MaxHeight 打架，表现就是窗口很窄且内容被裁
+        Assert.Same(page, prepared);
+
+        var cards = prepared.GetLogicalDescendants()
+            .OfType<yopet.UI.Components.YopetDialogCard>()
+            .Count();
+        Assert.Equal(1, cards);
     }
 
     [AvaloniaFact]
