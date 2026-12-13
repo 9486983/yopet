@@ -130,11 +130,14 @@ public sealed class TodoBoardPlugin : PluginBase
             return;
         }
 
+        var options = TodoOptions.FromConfig(GetConfig);
         var config = new ListDialogConfig
         {
             Title = T("BoardTitle"),
             Emoji = "📋",
             Width = 360,
+            EmptyTitle = T("BoardEmptyTitle"),
+            EmptyDescription = string.Format(T("BoardEmptyDesc"), options.InboxDirectory),
             DataSource = () => Task.FromResult(BuildRows()),
             Columns = new List<ListColumn>
             {
@@ -565,9 +568,16 @@ public sealed class TodoBoardPlugin : PluginBase
 
         try
         {
+            var items = GetStore().All;
+            if (items.Count == 0)
+            {
+                host.ShowThought(T("NothingToExportTitle"), T("NothingToExportMsg"));
+                return Task.CompletedTask;
+            }
+
             var options = TodoOptions.FromConfig(GetConfig);
             var path = options.GetReportPath(Now);
-            TodoDigestRenderer.Write(GetStore().All, Now, path);
+            TodoDigestRenderer.Write(items, Now, path);
 
             host.ShowThought(T("ExportDoneTitle"), string.Format(T("ExportDoneMsg"), path));
             host.ShowReaction("📄");

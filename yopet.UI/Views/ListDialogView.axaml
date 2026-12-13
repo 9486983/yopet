@@ -47,8 +47,8 @@
         </ItemsControl>
 
         <arc:EmptyState IsVisible="{Binding IsEmpty}"
-                        Title="No items"
-                        Description="There is nothing to show yet." />
+                        Title="{Binding EmptyTitle}"
+                        Description="{Binding EmptyDescription}" />
       </Panel>
     </ScrollViewer>
   </c:YopetDialogCard.Body>

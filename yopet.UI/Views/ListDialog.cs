@@ -35,6 +35,10 @@ public static class ListDialog
                 isCardGrid ? LucideIconKind.LayoutGrid : LucideIconKind.List),
             Width = config.Width,
             IsCardGrid = isCardGrid,
+            EmptyTitle = string.IsNullOrWhiteSpace(config.EmptyTitle) ? "No items" : config.EmptyTitle,
+            EmptyDescription = string.IsNullOrWhiteSpace(config.EmptyDescription)
+                ? "There is nothing to show yet."
+                : config.EmptyDescription,
             HeaderActions = BuildHeaderActions(config),
         };
 

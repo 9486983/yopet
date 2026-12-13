@@ -40,6 +40,10 @@ public sealed class ListDialogViewModel : INotifyPropertyChanged
     public required double Width { get; init; }
     public required bool IsCardGrid { get; init; }
 
+    public string EmptyTitle { get; init; } = "No items";
+
+    public string EmptyDescription { get; init; } = "There is nothing to show yet.";
+
     /// <summary>标题行右侧操作（工具栏），为 null 时不显示。</summary>
     public Control? HeaderActions { get; init; }
 
