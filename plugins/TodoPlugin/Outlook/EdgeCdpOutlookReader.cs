@@ -34,10 +34,11 @@ public sealed class EdgeCdpOutlookReader : IOutlookReader
             "yopet", "edge-outlook");
         Directory.CreateDirectory(profile);
 
+        Process? launched = null;
         if (!await IsPortOpenAsync(DebugPort, cancellationToken))
         {
-            var process = StartEdge(edge, profile);
-            if (process is null) return OutlookReadResult.Unavailable("无法启动 Microsoft Edge");
+            launched = StartEdge(edge, profile);
+            if (launched is null) return OutlookReadResult.Unavailable("无法启动 Microsoft Edge");
         }
 
         CdpClient? cdp = null;
@@ -139,6 +140,20 @@ public sealed class EdgeCdpOutlookReader : IOutlookReader
 
                 await cdp.DisposeAsync();
             }
+
+            if (!keepOpen && launched is { HasExited: false })
+            {
+                try
+                {
+                    launched.Kill(entireProcessTree: true);
+                }
+                catch (Exception)
+                {
+                    // ignored
+                }
+            }
+
+            launched?.Dispose();
         }
     }
 
@@ -354,7 +369,8 @@ public sealed class EdgeCdpOutlookReader : IOutlookReader
         {
             try
             {
-                await SendAsync("Browser.close", new { }, ct);
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                await SendAsync("Browser.close", new { }, timeout.Token);
             }
             catch (Exception)
             {
