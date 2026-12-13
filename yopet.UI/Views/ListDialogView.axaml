@@ -1,0 +1,60 @@
+<c:YopetDialogCard xmlns="https://github.com/avaloniaui"
+                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                   xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+                   xmlns:c="clr-namespace:yopet.UI.Components"
+                   xmlns:v="clr-namespace:yopet.Views"
+                   x:Class="yopet.Views.ListDialogView"
+                   x:DataType="v:ListDialogViewModel"
+                   x:CompileBindings="True"
+                   Title="{Binding Title}"
+                   Icon="{Binding Icon}"
+                   Width="{Binding Width}"
+                   Compact="True">
+
+  <!-- 动态渲染层在 XAML：行 / 卡片 / 空状态 / 骨架屏 四层叠放，靠绑定切换 -->
+  <c:YopetDialogCard.Body>
+    <ScrollViewer MaxHeight="300" HorizontalScrollBarVisibility="Disabled">
+      <Panel>
+        <StackPanel Name="SkeletonHost" IsVisible="{Binding ShowSkeleton}" />
+
+        <!-- 紧凑行模式 -->
+        <ItemsControl ItemsSource="{Binding Rows}" IsVisible="{Binding !IsCardGrid}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="v:ListRowViewModel">
+              <v:ListRowView Title="{Binding Title}"
+                             Subtitle="{Binding Subtitle}"
+                             Actions="{Binding Actions}"
+                             OnSelect="{Binding Select}"
+                             Margin="0,0,0,6" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- 卡片网格模式 -->
+        <ItemsControl ItemsSource="{Binding Cards}" IsVisible="{Binding IsCardGrid}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <UniformGrid Columns="3" ColumnSpacing="10" RowSpacing="10" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="v:ListCardViewModel">
+              <v:ListCardView Title="{Binding Title}"
+                              Media="{Binding Media}"
+                              OnOpen="{Binding Open}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <arc:EmptyState IsVisible="{Binding IsEmpty}"
+                        Title="No items"
+                        Description="There is nothing to show yet." />
+      </Panel>
+    </ScrollViewer>
+  </c:YopetDialogCard.Body>
+
+  <c:YopetDialogCard.HeaderActions>
+    <ContentControl Name="HeaderHost" />
+  </c:YopetDialogCard.HeaderActions>
+
+</c:YopetDialogCard>

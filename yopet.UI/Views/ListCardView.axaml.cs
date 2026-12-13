@@ -1,34 +1,57 @@
+using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Input;
 
 namespace yopet.Views;
 
 /// <summary>
-/// 列表的卡片单元（XAML 版）：封面/兜底图标 + 标题。
-/// 点击由调用方决定（`OnCardClick` 返回 false 时不关闭弹窗）。
+/// 列表的卡片单元（XAML 版）：封面/兜底图标 + 标题，由 DataTemplate 绑定。
+/// 点击交给 <see cref="OnOpen"/>（`OnCardClick` 返回 false 时不关闭弹窗，这个判断在调用方）。
 /// </summary>
 public partial class ListCardView : UserControl
 {
+    public static readonly StyledProperty<string?> TitleProperty =
+        AvaloniaProperty.Register<ListCardView, string?>(nameof(Title));
+
+    public static readonly StyledProperty<Control?> MediaProperty =
+        AvaloniaProperty.Register<ListCardView, Control?>(nameof(Media));
+
+    public static readonly StyledProperty<Action?> OnOpenProperty =
+        AvaloniaProperty.Register<ListCardView, Action?>(nameof(OnOpen));
+
     public ListCardView()
     {
         InitializeComponent();
 
         // 整张卡片都可点（和原来一致：点图片区/标题都算）
-        PointerPressed += (_, e) => Clicked?.Invoke();
+        PointerPressed += (_, _) => OnOpen?.Invoke();
     }
 
-    public event Action? Clicked;
-
-    public string Title
+    public string? Title
     {
-        get => Card.Title ?? "";
-        set => Card.Title = value;
+        get => GetValue(TitleProperty);
+        set => SetValue(TitleProperty, value);
     }
 
     /// <summary>封面（<c>Image</c>）或兜底图标（<c>LucideIcon</c>）。</summary>
     public Control? Media
     {
-        get => MediaHost.Content as Control;
-        set => MediaHost.Content = value;
+        get => GetValue(MediaProperty);
+        set => SetValue(MediaProperty, value);
+    }
+
+    public Action? OnOpen
+    {
+        get => GetValue(OnOpenProperty);
+        set => SetValue(OnOpenProperty, value);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+
+        if (change.Property == TitleProperty)
+            Card.Title = change.GetNewValue<string?>() ?? "";
+        else if (change.Property == MediaProperty)
+            MediaHost.Content = change.GetNewValue<Control?>();
     }
 }

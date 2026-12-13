@@ -37,8 +37,8 @@
 | 插件权限**准入闸门**（Off / Warn / Block） | ✅ | `PermissionPolicy=Block` 时未声明即拒绝加载；实测额度插件被拦、动作数 7→6 |
 | UI 归一：弹窗外壳属性改 `StyledProperty` | ✅ | XAML 里赋 `Title/Body/Actions/Compact` 现在真的生效（之前是 CLR 属性会被静默忽略） |
 | UI 归一：弹窗 XAML 化（确认框 / 输入框） | ✅ | `ConfirmDialogView.axaml`、`InputDialogView.axaml`（ViewModel + 编译绑定），3 项 headless 测试 |
-| UI 归一：`ListDialog` XAML 化 | ✅ | 页面骨架 `ListDialogPage.axaml`（卡片+滚动内容区）+ 行 `ListRowView.axaml` + 卡片 `ListCardView.axaml` |
-| UI 归一：`UnifiedSettingsView` 外壳 XAML 化 | ✅ | `UnifiedSettingsView.axaml`（选择器/内容区/状态行/保存），1 项 headless 测试 |
+| UI 归一：`ListDialog` 全 MVVM | ✅ | `ListDialogView.axaml`：`ItemsControl` + `DataTemplate` 渲染行/卡片，空状态与骨架屏靠绑定切换；VM 在 `ListDialogModels.cs` |
+| UI 归一：`UnifiedSettingsView` 外壳 + 分组标题 XAML 化 | ✅ | `UnifiedSettingsView.axaml` + `SettingsGroupHeader.axaml`，1 项 headless 测试 |
 | 日志健壮性 | ✅ | 写入改用 `FileShare.ReadWrite`；主文件被独占时退到 `%TEMP%/yopet/logs`（原来静默丢日志） |
 | 工程清单与插件目录对齐 | ✅ | `SystemUsagePlugin` 已入 sln；删除无源码的 `plugins/JoyConMouse`、`plugins/PythonScriptPlugin` 残留产物（20MB）；输出插件 12 个，不再加载无本地化名的旧 dll |
 
@@ -103,9 +103,9 @@ Quartz 的线程池在这个量级上并不吃内存，真正的开销是它的�
 （`ListRowView.axaml` / `ListCardView.axaml` / `UnifiedSettingsView.axaml`），
 排版在 XAML、数据与回调仍在代码，行为与原来逐项对齐，并有 4 项 headless 断言。
 
-**剩余的取舍**：字段级控件没有再拆分——`PluginConfigField` 的每种类型最终都落到
-Arc 的 `Input` / `NumberField` / `Switch` / `Select` / `Textarea`，label 与 description 是
-这几个组件的自带属性，再包一层 XAML 只会多一层嵌套。
+**剩余的取舍**：字段级输入控件没有再包一层 XAML——`PluginConfigField` 每种类型最终落到
+Arc 的 `Input` / `NumberField` / `Switch` / `Select` / `Textarea`，label 与 description 是这些
+组件自带的属性；再包一层只会多一层嵌套。分组标题已经拆到 `SettingsGroupHeader.axaml`。
 
 ### FluentTheme：先误判，后实测删掉（含更正）
 

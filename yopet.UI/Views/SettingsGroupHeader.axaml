@@ -1,0 +1,15 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="yopet.Views.SettingsGroupHeader"
+             x:CompileBindings="False">
+
+  <!-- 设置分组标题：图标 + 标题 +（可选）说明。排版在 XAML，图标由代码注入。 -->
+  <StackPanel Spacing="2">
+    <StackPanel Orientation="Horizontal" Spacing="6">
+      <ContentControl Name="IconHost" VerticalAlignment="Center" />
+      <TextBlock Name="TitleBlock" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+    </StackPanel>
+    <TextBlock Name="DescriptionBlock" IsVisible="False" TextWrapping="Wrap" />
+  </StackPanel>
+
+</UserControl>

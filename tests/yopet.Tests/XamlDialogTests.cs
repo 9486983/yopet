@@ -70,23 +70,63 @@ public class XamlDialogTests
     }
 
     [AvaloniaFact]
-    public void List_dialog_page_loads_card_and_content_host()
+    public void List_dialog_view_renders_rows_from_view_model()
     {
-        var page = (Control)Avalonia.Markup.Xaml.AvaloniaXamlLoader.Load(
-            new Uri("avares://yopet.UI/Views/ListDialogPage.axaml"));
+        var selected = "";
+        var viewModel = new yopet.Views.ListDialogViewModel
+        {
+            Title = "选择项目",
+            Icon = TKCode.Arc.Icons.Lucide.LucideIconKind.List,
+            Width = 320,
+            IsCardGrid = false,
+        };
+        viewModel.Rows.Add(new yopet.Views.ListRowViewModel("开工环境", "每天 09:00", () => selected = "开工环境"));
+        viewModel.Rows.Add(new yopet.Views.ListRowViewModel("收工", "每天 21:00", () => selected = "收工"));
 
-        var window = new Window { Width = 340, Height = 320, Content = page };
+        var view = new yopet.Views.ListDialogView(viewModel);
+        var window = new Window { Width = 360, Height = 420, Content = view };
         window.Show();
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
 
-        var card = page.FindControl<yopet.UI.Components.YopetDialogCard>("Card");
-        Assert.NotNull(card);
-        Assert.True(card!.Compact);
+        Assert.Equal("选择项目", view.Title);
 
-        var content = page.FindControl<StackPanel>("ContentPanel");
-        Assert.NotNull(content);
-        Assert.NotNull(page.FindControl<ScrollViewer>("ContentScroll"));
+        var texts = view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
+        Assert.Contains("开工环境", texts);
+        Assert.Contains("每天 21:00", texts);
+        Assert.Equal(2, view.GetVisualDescendants().OfType<yopet.Views.ListRowView>().Count());
+
+        // 有数据时不能还盖着空状态
+        var emptyState = view.GetVisualDescendants().OfType<TKCode.Arc.EmptyState>().FirstOrDefault();
+        Assert.True(emptyState is null || !emptyState.IsVisible, "有数据时空状态不应可见");
+
+        // 行绑定真的接上了回调
+        view.GetVisualDescendants().OfType<yopet.Views.ListRowView>().First().OnSelect!.Invoke();
+        Assert.Equal("开工环境", selected);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void List_dialog_view_shows_empty_state_when_there_are_no_rows()
+    {
+        var viewModel = new yopet.Views.ListDialogViewModel
+        {
+            Title = "空",
+            Icon = TKCode.Arc.Icons.Lucide.LucideIconKind.List,
+            Width = 320,
+            IsCardGrid = false,
+        };
+
+        var view = new yopet.Views.ListDialogView(viewModel);
+        var window = new Window { Width = 360, Height = 420, Content = view };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        var empty = view.GetVisualDescendants().OfType<TKCode.Arc.EmptyState>().FirstOrDefault();
+        Assert.NotNull(empty);
+        Assert.True(empty!.IsVisible, "没有数据时应当显示空状态");
 
         window.Close();
     }
@@ -94,8 +134,14 @@ public class XamlDialogTests
     [AvaloniaFact]
     public void List_row_view_renders_title_subtitle_and_actions()
     {
-        var row = new ListRowView { Title = "开工环境", Subtitle = "每天 09:00" };
-        row.AddAction(new TKCode.Arc.Button { Content = "停止" });
+        var selected = 0;
+        var row = new ListRowView
+        {
+            Title = "开工环境",
+            Subtitle = "每天 09:00",
+            Actions = new TKCode.Arc.Button { Content = "停止" },
+            OnSelect = () => selected++,
+        };
 
         var window = new Window { Width = 320, Height = 120, Content = row };
         window.Show();
@@ -106,6 +152,9 @@ public class XamlDialogTests
         Assert.Contains("开工环境", texts);
         Assert.Contains("每天 09:00", texts);
         Assert.Single(row.GetVisualDescendants().OfType<TKCode.Arc.Button>());
+
+        row.OnSelect!.Invoke();
+        Assert.Equal(1, selected);
 
         window.Close();
     }

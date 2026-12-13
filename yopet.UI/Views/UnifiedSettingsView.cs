@@ -11,6 +11,7 @@ using TKCode.Arc.Icons.Lucide;
 using yopet.Sdk;
 using yopet.UI.Animation;
 using yopet.UI.Components;
+using yopet.Views;
 
 namespace yopet.UI.Views;
 
@@ -468,44 +469,9 @@ public sealed class UnifiedSettingsView : UserControl
         return true;
     }
 
-    private static Control Heading(
-        string title,
-        string? description,
-        LucideIconKind icon)
-    {
-        var heading = new TextBlock
-        {
-            Text = YopetIcons.DisplayText(title),
-            FontWeight = FontWeight.SemiBold,
-            TextWrapping = TextWrapping.Wrap,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        TKCode.Arc.ArcTokens.Bind(heading, TextBlock.ForegroundProperty,
-            TKCode.Arc.DesignTokens.ArcDesignTokenKind.Foreground);
-        TKCode.Arc.ArcTokens.Bind(heading, TextBlock.FontSizeProperty,
-            TKCode.Arc.DesignTokens.ArcDesignTokenKind.TypeSM);
-
-        var iconView = YopetIcons.Create(icon, 14);
-
-        var row = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
-            Children = { iconView, heading },
-        };
-
-        if (string.IsNullOrWhiteSpace(description))
-            return row;
-
-        var stack = new StackPanel { Spacing = 2, Children = { row } };
-        var detail = new TextBlock { Text = description, TextWrapping = TextWrapping.Wrap };
-        TKCode.Arc.ArcTokens.Bind(detail, TextBlock.ForegroundProperty,
-            TKCode.Arc.DesignTokens.ArcDesignTokenKind.TextMuted);
-        TKCode.Arc.ArcTokens.Bind(detail, TextBlock.FontSizeProperty,
-            TKCode.Arc.DesignTokens.ArcDesignTokenKind.TypeXS);
-        stack.Children.Add(detail);
-        return stack;
-    }
+    /// <summary>分组标题：排版在 SettingsGroupHeader.axaml。</summary>
+    private static Control Heading(string title, string? description, LucideIconKind icon) =>
+        new SettingsGroupHeader(title, description, icon);
 
     private static List<PluginConfigOption> DefaultCronPresets() =>
     [

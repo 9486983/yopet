@@ -10,6 +10,7 @@ using TKCode.Arc.DesignTokens;
 using TKCode.Arc.Icons.Lucide;
 using yopet.Sdk;
 using yopet.UI;
+using Avalonia.VisualTree;
 using yopet.UI.Animation;
 using yopet.UI.Components;
 
@@ -24,22 +25,21 @@ public static class ListDialog
         if (config.DataSource is not null)
             items = await config.DataSource();
 
-        // 页面骨架在 ListDialogPage.axaml；这里只注入配置相关的东西。
-        var page = (Control)Avalonia.Markup.Xaml.AvaloniaXamlLoader.Load(
-            new Uri("avares://yopet.UI/Views/ListDialogPage.axaml"));
-        var card = page.FindControl<YopetDialogCard>("Card")!;
-        var content = page.FindControl<StackPanel>("ContentPanel")!;
+        var isCardGrid = config.LayoutMode == ListDialogLayoutMode.CardGrid;
 
-        card.Title = BuildTitle(config);
-        card.Icon = YopetIcons.Resolve(
-            config.Emoji,
-            config.LayoutMode == ListDialogLayoutMode.CardGrid
-                ? LucideIconKind.LayoutGrid
-                : LucideIconKind.List);
-        card.Width = config.Width;
-        card.HeaderActions = BuildHeaderActions(config);
+        var viewModel = new ListDialogViewModel
+        {
+            Title = BuildTitle(config),
+            Icon = YopetIcons.Resolve(
+                config.Emoji,
+                isCardGrid ? LucideIconKind.LayoutGrid : LucideIconKind.List),
+            Width = config.Width,
+            IsCardGrid = isCardGrid,
+            HeaderActions = BuildHeaderActions(config),
+        };
 
-        var popup = PetWindow.ShowDialogOn(owner, page);
+        var view = new ListDialogView(viewModel);
+        var popup = PetWindow.ShowDialogOn(owner, view);
         var result = new TaskCompletionSource<Dictionary<string, string>?>();
         popup.Closed += (_, _) => result.TrySetResult(null);
 
@@ -52,35 +52,43 @@ public static class ListDialog
         async Task RebuildAsync()
         {
             // 首次加载：先铺骨架，占位高度和真实行一致，数据回来时窗口不跳
-            if (config.ShowSkeleton && content.Children.Count == 0 && config.DataSource is not null)
-                content.Children.Add(SkeletonPlaceholder.Rows(5, 34));
+            if (config.ShowSkeleton && viewModel.Rows.Count == 0 && viewModel.Cards.Count == 0
+                && config.DataSource is not null && view.Skeleton.Children.Count == 0)
+            {
+                viewModel.ShowSkeleton = true;
+                view.Skeleton.Children.Add(SkeletonPlaceholder.Rows(5, 34));
+            }
 
             if (config.DataSource is not null)
                 items = await config.DataSource();
 
-            content.Children.Clear();
+            viewModel.ShowSkeleton = false;
+            viewModel.Clear();
 
             if (items.Count == 0)
             {
-                content.Children.Add(new TKCode.Arc.EmptyState
-                {
-                    Title = "No items",
-                    Description = "There is nothing to show yet.",
-                });
+                viewModel.NotifyEmpty();   // 空状态由 XAML 的 EmptyState 层负责显示
                 return;
             }
 
-            var listView = config.LayoutMode == ListDialogLayoutMode.CardGrid
-                ? BuildCardGrid(config, items, Close)
-                : BuildRows(config, items, Close);
-            content.Children.Add(listView);
-
-            if (config.LayoutMode == ListDialogLayoutMode.CardGrid && listView is Panel panel)
+            if (isCardGrid)
             {
+                foreach (var card in BuildCards(config, items, Close))
+                    viewModel.Cards.Add(card);
+
                 Dispatcher.UIThread.Post(
-                    () => MotionKit.StaggerReveal(panel.Children.OfType<Control>(), 8, 0, 14),
+                    () => MotionKit.StaggerReveal(
+                        view.GetVisualDescendants().OfType<ListCardView>().Cast<Control>(), 8, 0, 14),
                     DispatcherPriority.Loaded);
             }
+            else
+            {
+                foreach (var row in BuildRows(config, items, Close))
+                    viewModel.Rows.Add(row);
+            }
+
+            // 集合变了要重新算一次「是否为空」，否则空状态会一直盖在列表上
+            viewModel.NotifyEmpty();
         }
 
         config.DataChanged += OnDataChanged;
@@ -166,13 +174,11 @@ public static class ListDialog
     /// 紧凑行：主标题 + 次要说明 + 右侧操作，宽度和额度看板一致（默认 320）。
     /// 300 多像素宽放表格只会挤成一团，所以不再画表头。
     /// </summary>
-    private static Control BuildRows(
+    private static IEnumerable<ListRowViewModel> BuildRows(
         ListDialogConfig config,
         List<Dictionary<string, string>> items,
         Action<Dictionary<string, string>?> close)
     {
-        var rows = new StackPanel { Spacing = 6 };
-
         var textColumns = config.Columns.Where(c => c.Type != ListColumnType.Action).ToList();
         var actionColumns = config.Columns.Where(c => c.Type == ListColumnType.Action).ToList();
 
@@ -188,22 +194,29 @@ public static class ListDialog
                 .Select(column => row.GetValueOrDefault(column.Key, ""))
                 .Where(value => !string.IsNullOrWhiteSpace(value)));
 
-            var rowView = new ListRowView
+            Control? actions = null;
+            var actionButtons = actionColumns
+                .SelectMany(column => column.RowActions ?? [])
+                .Select(action => BuildRowAction(action, row))
+                .ToList();
+
+            if (actionButtons.Count > 0)
             {
-                Title = title,
-                Subtitle = subtitle,
+                var panel = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 2,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                foreach (var button in actionButtons) panel.Children.Add(button);
+                actions = panel;
+            }
+
+            yield return new ListRowViewModel(title, subtitle, () => close(row))
+            {
+                Actions = actions,
             };
-
-            foreach (var column in actionColumns)
-                foreach (var action in column.RowActions ?? [])
-                    rowView.AddAction(BuildRowAction(action, row));
-
-            rowView.Clicked += () => close(row);
-
-            rows.Children.Add(rowView);
         }
-
-        return rows;
     }
 
     private static Control BuildRowAction(ListRowAction action, Dictionary<string, string> row)
@@ -254,34 +267,24 @@ public static class ListDialog
         return row.GetValueOrDefault(key, text);
     }
 
-    private static Control BuildCardGrid(
+    private static IEnumerable<ListCardViewModel> BuildCards(
         ListDialogConfig config,
         List<Dictionary<string, string>> items,
         Action<Dictionary<string, string>?> close)
     {
-        var grid = new Avalonia.Controls.Primitives.UniformGrid
-        {
-            Columns = 3,
-            ColumnSpacing = 10,
-            RowSpacing = 10,
-        };
         var textKey = string.IsNullOrWhiteSpace(config.CardTextKey)
             ? config.Columns.FirstOrDefault()?.Key ?? "name"
             : config.CardTextKey;
 
         foreach (var row in items)
         {
-            var card = new ListCardView
-            {
-                Title = row.GetValueOrDefault(textKey, ""),
-            };
-
+            Control? media = null;
             var imagePath = config.CardImageProvider?.Invoke(row);
             if (!string.IsNullOrWhiteSpace(imagePath) && File.Exists(imagePath))
             {
                 try
                 {
-                    card.Media = new Image
+                    media = new Image
                     {
                         Source = new Bitmap(imagePath),
                         Height = 110,
@@ -290,25 +293,34 @@ public static class ListDialog
                 }
                 catch { }
             }
-            else
+
+            if (media is null)
             {
                 var fallbackIcon = YopetIcons.Create(
                     config.CardFallbackEmoji,
                     42,
                     LucideIconKind.Image);
                 fallbackIcon.HorizontalAlignment = HorizontalAlignment.Center;
-                card.Media = fallbackIcon;
+                media = fallbackIcon;
             }
 
-            card.Clicked += async () =>
+            yield return new ListCardViewModel(row.GetValueOrDefault(textKey, ""), () =>
             {
-                if (config.OnCardClick is not null && !await config.OnCardClick(row))
-                    return;
-                close(row);
+                _ = OpenCardAsync(config, row, close);
+            })
+            {
+                Media = media,
             };
-            grid.Children.Add(card);
         }
+    }
 
-        return grid;
+    private static async Task OpenCardAsync(
+        ListDialogConfig config,
+        Dictionary<string, string> row,
+        Action<Dictionary<string, string>?> close)
+    {
+        if (config.OnCardClick is not null && !await config.OnCardClick(row))
+            return;
+        close(row);
     }
 }
