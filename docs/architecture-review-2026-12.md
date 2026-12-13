@@ -86,12 +86,12 @@ Quartz 的线程池在这个量级上并不吃内存，真正的开销是它的�
 
 ### UI 归一的剩余计划（需要人眼确认，未盲改）
 
-1. `ListDialog` / `PluginConfigDialog` / `PromptDialog` / `InputDialog` / `ConfirmDialog` 五套外壳里，
-   重复的是「标题行 + 右上角关闭 + 圆角 + 内边距」。`ArcDialogCard` 已经具备这三件事，
-   收敛方式是把各弹窗的 body 交给 `DialogPageHost.Prepare(...)`，删掉各自画的标题行。
-2. 每个弹窗改完后需要截图对比一次（当前无法自动化：headless 只验证结构，不验证像素）。
-3. 自建的 `Arc*` 组件建议改名 `YopetDialogCard` / `YopetSurface` / `YopetActions`，
-   避免与 TKCode.Arc 的真组件同名（纯重命名，编译期可验证）。
+**已完成的**：FluentTheme 删除、字号 token 化（7→0）、自建 `Arc*` 改名 `Yopet*`、弹窗外壳核实为 1 套。
+
+**真正剩余的**：主要页面 XAML 化（`UnifiedSettingsView` 548 行 / `ListDialog` 371 行目前是 C# 构建）。
+前置条件：`YopetDialogCard` 的 `Title/Body/Actions/Compact` 目前是**普通 CLR 属性**，
+XAML 绑定不生效；要先改成 `StyledProperty` 或给每个弹窗建 ViewModel —— 这会动到全部 5 个弹窗，
+属于组件改版而非纯搬家，且必须逐屏截图比对（headless 只验证结构，不验证像素）。
 
 ### FluentTheme：先误判，后实测删掉（含更正）
 
@@ -275,7 +275,7 @@ Arc 包自述 112 个组件 / 22 组。项目**已经在用**其中相当一部�
 | 1 | 支持插件扩展，扩展方便、代价小 | ALC 隔离 + PluginContext 是好的；但扩展点只有菜单动作，csproj 模板靠手抄，无 manifest、无脚手架、无单插件热重载 | ⚠️ 半成品 | 新增一个"Hello World"插件 ≤ 5 分钟、≤ 20 行；插件包 < 200 KB；SDK 一行 import |
 | 2 | 使用适合的设计模式 | 分层与 DI 正确；缺 CoR / Registry / State / Mediator，且有 ISP、DIP、SRP 违规 | ⚠️ 半成品 | 每个扩展点一个接口；Core 层零回调、零 static event、可纯单测 |
 | 3 | .NET 高级范式、高性能、极低占用 | 0 处 Span/ArrayPool/源生成/Frozen；Quartz 偏重；同步阻塞调度；配置全量写盘；PNG 二次编解码 | ❌ 基本未做 | 空载内存 ≤ 80 MB、空闲 CPU ≈ 0%、冷启动 ≤ 800 ms、每帧 0 分配 |
-| 4 | UI 高度适配 TKCode.Arc 规范 | Arc 组件已大量使用（XAML 36 个 Button、代码 ~70 实例、token 覆盖 11 个文件）；弹窗外壳本就 1 套、自建组件已改名、字号已全部 token 化。**仍差**：`FluentTheme` 不能删（实测原生控件会失去模板）、主要页面仍是 C# 构建 | ⚠️ 大部分到位 | 原生控件换 Arc 组件后删 FluentTheme；主要页面 XAML 化 |
+| 4 | UI 高度适配 TKCode.Arc 规范 | Arc 组件已大量使用（XAML 36 个 Button、代码 ~70 实例、token 覆盖 11 个文件）；弹窗外壳本就 1 套、自建组件已改名、字号已全部 token 化。已删 `FluentTheme`（唯一原生模板化控件 ScrollViewer 由 Arc 覆盖，有守卫测试）、字号全 token、外壳 1 套 | ✅ 组件与主题到位 | 主要页面 XAML 化（需先把外壳属性改 StyledProperty） |
 
 ---
 
@@ -448,7 +448,7 @@ public interface IEventBus
 | **P1 瘦身**（无行为变化，3–5 天） | Quartz → 内置调度；配置原子写 + 防抖；日志改 `%LocalAppData%`；`Channel` 替换忙等队列；精灵图去掉 PNG 二次编码 + 帧表缓存；进度环改 `RenderTransform`；topmost 定时器按需启停 | 每项前后基准对比（内存/CPU/启动）；功能回归全绿 |
 | **P2 扩展模型 v2**（1–2 周） | `IPluginModule` + `IContributionRegistry`；`PetCommand` 统一动作；`IFileHandler` 管线；强类型 `IEventBus`；旧 `RegisterAction` 保留为 shim | 3 个现有插件迁移到新 API（`HealthReminder` / `SettingPlugin` / `FileUtilityPlugin`）；旧插件不改代码仍能跑 |
 | **P3 开发成本**（1 周） | `plugin.json` + `Yopet.Plugin.Sdk` MSBuild SDK + `dotnet new yopet-plugin`；宿主程序集共享；单插件 load/unload/reload | 用模板新建插件 ≤ 5 分钟跑通；插件包 < 200 KB；单个作业可单独重载 |
-| **P4 UI 归一**（1–2 周） | 删 Fluent；6 套弹窗外壳收成 1 套；`UnifiedSettingsView` / `ListDialog` XAML 化；Arc 组件替换手搓控件；BannedApi analyzer 禁硬编码 | 硬编码颜色/字号 = 0；主要页面 XAML 化；全量视觉回归截图对比 |
+| **P4 UI 归一**（剩余部分） | 删 Fluent ✅、字号 token ✅、外壳核实 ✅、改名 ✅ → 剩：外壳属性改 StyledProperty + `UnifiedSettingsView` / `ListDialog` XAML 化 + BannedApi analyzer | 主要页面 XAML 化；全量视觉回归截图对比 |
 | **P5 稳健与发布**（1 周） | 失败隔离 + 熔断；插件健康页；权限声明；配置 schema 版本 + 迁移器；单 RID `PublishTrimmed` + R2R | 拔掉任一插件不崩；健康页可启停/重载；安装包 ≤ 60 MB 且免装运行时；中途 kill 不损坏配置 |
 
 ---
