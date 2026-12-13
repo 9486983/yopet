@@ -139,6 +139,17 @@ public sealed class PluginLifecycleManager
 
                 await loaded.Plugin.InitializeAsync(host);
             }
+            catch (MissingMethodException ex)
+            {
+                // 插件编译时用的 SDK 和当前宿主不一致：报清楚，别让用户只看到 "Method not found"
+                _logger?.Error(
+                    $"初始化插件失败 [{loaded.Name}]：插件与宿主 SDK 版本不匹配，请用当前 SDK 重新编译插件（{ex.Message}）", ex);
+            }
+            catch (TypeLoadException ex)
+            {
+                _logger?.Error(
+                    $"初始化插件失败 [{loaded.Name}]：插件依赖的类型/程序集与宿主不一致（{ex.Message}）", ex);
+            }
             catch (Exception ex)
             {
                 _logger?.Error($"初始化插件失败 [{loaded.Name}]: {ex.Message}");

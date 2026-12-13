@@ -276,6 +276,21 @@ public partial class App : Application
             desktop.MainWindow = petWindow;
             petWindow.Show();
 
+            // 冷启动指标写独立文件（不走缓冲日志，进程被强杀也不丢），便于回归对比
+            var startupMs = System.Diagnostics.Stopwatch
+                .GetElapsedTime(Program.StartTimestamp).TotalMilliseconds;
+            pluginHost.Logger.Info(
+                $"冷启动完成：{startupMs:F0} ms（插件 {pluginHost.LoadedPlugins.Count} 个，动作 {pluginHost.PluginActions.Count} 个）");
+            try
+            {
+                var dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "yopet");
+                Directory.CreateDirectory(dir);
+                File.AppendAllText(Path.Combine(dir, "startup.log"),
+                    $"{DateTime.Now:O}\t{startupMs:F0}ms\tplugins={pluginHost.LoadedPlugins.Count}" +
+                    $"\tactions={pluginHost.PluginActions.Count}{Environment.NewLine}");
+            }
+            catch { /* 指标写不进去不影响启动 */ }
         }
 
         base.OnFrameworkInitializationCompleted();

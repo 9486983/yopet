@@ -10,7 +10,10 @@ using yopet.Services.PluginHosting;
 namespace yopet.Services;
 
 /// <summary>插件宿主实现 —— 插件通过此对象与主程序交互</summary>
-public class PluginHostImpl : IPluginHost, IPluginStateResetter
+public class PluginHostImpl : IPluginHost,
+    IPluginServices, IPluginActionRegistry, IPluginConfigHost,
+    IPetSurface, IPluginDialogHost, IPluginSessionHost, IHostSettings,
+    IPluginStateResetter
 {
     private readonly IConfigService _config;
 

@@ -11,6 +11,18 @@ class Program
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         ".petdex", "crash.log");
 
+    /// <summary>
+    /// 进程启动时刻（用于记录冷启动到首窗口的耗时）。
+    /// 必须放在显式静态构造函数里：没有它类型是 beforefieldinit，
+    /// 字段初始化会被推迟到「首次访问」那一刻，测出来永远是 0 ms。
+    /// </summary>
+    public static readonly long StartTimestamp;
+
+    static Program()
+    {
+        StartTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+    }
+
     [STAThread]
     public static void Main(string[] args)
     {
