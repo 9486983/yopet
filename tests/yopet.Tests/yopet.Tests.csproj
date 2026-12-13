@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\yopet.Services\yopet.Services.csproj" />
     <ProjectReference Include="..\..\yopet.UI\yopet.UI.csproj" />
+    <ProjectReference Include="..\..\plugins\TodoPlugin\TodoPlugin.csproj" />
   </ItemGroup>
 
 </Project>

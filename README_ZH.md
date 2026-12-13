@@ -48,6 +48,7 @@
 | 📌 **PinTopPlugin** | Ctrl+Alt+T 置顶/取消置顶窗口，带可定制的半透明边框指示 |
 | 👾 **AgentHooksPlugin** | 统一管理 AI 助手监测（Reasonix、Claude Code、opencode 等），追踪响应/命令/文件变更 |
 | 🔑 **AiQuotaPlugin** | 额度看板：DeepSeek 余额 + OpenCode Go 订阅用量（滚动/本周/本月），来源可插拔，支持定时查询 |
+| 📋 **TodoPlugin** | 个人待办：从邮件提取待办，支持列表展示、编辑描述、完成/删除、导出 Markdown 日报；输入统一为 TodoDraft，来源可插拔 |
 | 📁 **FileUtilityPlugin** | 文件详情、MD5 哈希、ZIP 压缩、资源管理器定位、记事本打开、复制路径 |
 | 🧘 **HealthReminder** | 久坐/用眼/喝水定时提醒（现已实现为插件） |
 | 🤖 **AutomationPlugin** | 自动化：固定时段启停外部程序 + 拖入 .py/.bat/.cmd/.ps1/.sh/.js/.vbs 脚本挂载，支持运行/编辑/删除/Cron 定时执行，并可绑定宠物单击/双击事件 |
