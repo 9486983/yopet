@@ -270,8 +270,16 @@ public partial class App : Application
             {
                 // 所有插件页面统一走同一个卡片外壳：页面没自带 YopetDialogCard 就由宿主包一层，
                 // 标题、右上角操作区、关闭按钮对齐都交给它，页面不用各写一套。
+                var prepareWatch = System.Diagnostics.Stopwatch.StartNew();
                 var content = yopet.UI.Components.DialogPageHost.Prepare(view, title);
+                prepareWatch.Stop();
+                pluginHost.Logger.Info(
+                    $"[宿主] 打开自定义页「{title}」：Prepared={!ReferenceEquals(content, view)}，" +
+                    $"宽度={content.Width}，外壳准备 {prepareWatch.ElapsedMilliseconds} ms");
+
                 var popup = PetWindow.ShowDialogOn(petWindow, content);
+                popup.Opened += (_, _) => pluginHost.Logger.Info(
+                    $"[宿主] 自定义页已显示：窗口 {popup.Width:0}×{popup.Height:0}");
                 popup.Closed += (_, _) =>
                 {
                     // 关闭后释放插件页面引用，避免插件 ALC / 图片资源长期驻留

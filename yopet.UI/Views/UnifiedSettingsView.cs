@@ -48,6 +48,7 @@ public sealed class UnifiedSettingsView : UserControl
         Content = root;
 
         _host = host;
+        var openWatch = System.Diagnostics.Stopwatch.StartNew();
 
         var themeId = _host.GetConfig("st_theme") ?? (_host.GetDarkTheme() ? "dark" : "light");
         _themePicker = new ThemePicker(ArcUi.ThemeChoices, themeId, OnThemeSelected);
@@ -87,6 +88,10 @@ public sealed class UnifiedSettingsView : UserControl
         };
 
         ReloadSections();
+
+        openWatch.Stop();
+        _host.Logger.Info($"[设置中心] 构造完成：{openWatch.ElapsedMilliseconds} ms，" +
+                          $"配置页 {_sections.Count} 个");
     }
 
     private void ReloadSections(bool preserveSelection = false)
@@ -156,9 +161,14 @@ public sealed class UnifiedSettingsView : UserControl
 
     private void OnThemeSelected(ArcUi.ThemeChoice choice)
     {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         _host.SetConfig("st_theme", choice.Id);
         ArcUi.ApplyTheme(choice.Id);
+        var applyMs = watch.ElapsedMilliseconds;
+
         YopetActions.ApplyPrimary(_saveButton);
+        watch.Stop();
+        _host.Logger.Info($"[设置中心] 切换主题 {choice.Id}：应用 {applyMs} ms，总计 {watch.ElapsedMilliseconds} ms");
     }
 
     private void OnSectionChanged()
@@ -185,6 +195,7 @@ public sealed class UnifiedSettingsView : UserControl
 
     private void RenderSection(PluginConfigSection section, bool animate = false)
     {
+        var renderWatch = System.Diagnostics.Stopwatch.StartNew();
         _currentSection = section;
         _fields.Clear();
         _groups.Clear();
@@ -254,6 +265,10 @@ public sealed class UnifiedSettingsView : UserControl
 
         if (animate)
             MotionKit.Reveal(_groupsHost, 6, 0);
+
+        renderWatch.Stop();
+        _host.Logger.Info($"[设置中心] 渲染 {section.Key}：字段 {section.Fields.Count} 个，" +
+                          $"分组 {_groups.Count} 个，{renderWatch.ElapsedMilliseconds} ms");
     }
 
     private SettingsFieldBase AddField(PluginConfigField field)

@@ -44,12 +44,13 @@ public class SettingsPageLoadTests
         {
             host.RegisterConfig(new PluginConfigSection
             {
-                Key = $"plugin{i}",
+                // 第一个用真实设置页的 key，让主题选择器参与渲染（它是跨 section 复用的同一实例）
+                Key = i == 0 ? "setting" : $"plugin{i}",
                 Title = $"插件 {i}",
                 Emoji = "⚙️",
                 Fields =
                 [
-                    new() { Key = $"text{i}", Label = "文本", Type = PluginConfigFieldType.String, DefaultValue = "abc" },
+                    new() { Key = i == 0 ? "st_anim_speed" : $"text{i}", Label = "动画速度", Type = PluginConfigFieldType.Number, DefaultValue = "120" },
                     new() { Key = $"num{i}", Label = "数字", Type = PluginConfigFieldType.Number, DefaultValue = "10" },
                     new() { Key = $"bool{i}", Label = "开关", Type = PluginConfigFieldType.Boolean, DefaultValue = "false" },
                 ],
@@ -85,6 +86,46 @@ public class SettingsPageLoadTests
         Assert.True(window.Width >= 460, $"窗口宽度 {window.Width} 小于卡片最小宽度 460，两侧会被裁掉");
 
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Switching_all_sections_does_not_throw_or_stall()
+    {
+        var host = CreateHost(12);
+        var page = new yopet.UI.Views.UnifiedSettingsView(host);
+
+        var owner = new Window { Width = 400, Height = 400 };
+        owner.Show();
+
+        var dialog = yopet.PetWindow.ShowDialogOn(owner, yopet.UI.Components.DialogPageHost.Prepare(page, "设置中心"));
+        dialog.Show();
+        Dispatcher.UIThread.RunJobs();
+        dialog.UpdateLayout();
+
+        var selector = (TKCode.Arc.Select)typeof(yopet.UI.Views.UnifiedSettingsView)
+            .GetField("_selector", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(page)!;
+
+        var watch = Stopwatch.StartNew();
+        for (var i = 0; i < 12; i++)
+        {
+            selector.SelectedIndex = i % 12;
+            Dispatcher.UIThread.RunJobs();
+            dialog.UpdateLayout();
+        }
+        // 切回设置页：主题选择器是同一个实例，反复复用不能出现「已经挂在别处」
+        selector.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs();
+        dialog.UpdateLayout();
+        watch.Stop();
+
+        var pickers = page.GetLogicalDescendants().OfType<yopet.UI.Components.ThemePicker>().ToList();
+
+        dialog.Close();
+        owner.Close();
+
+        Assert.Single(pickers);
+        Assert.True(watch.ElapsedMilliseconds < 5000, $"切换 12 个 section 用了 {watch.ElapsedMilliseconds} ms");
     }
 
     [AvaloniaFact]

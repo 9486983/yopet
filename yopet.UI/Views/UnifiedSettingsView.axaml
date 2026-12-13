@@ -4,8 +4,11 @@
                    xmlns:v="clr-namespace:yopet.Views"
                    xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              x:CompileBindings="False">
+  <!-- Compact 与宿主 DialogPageHost 给其它插件页的默认值保持一致，
+       否则这页的内边距/标题行比别的页面更松，看起来像另一套风格 -->
   <c:YopetDialogCard Name="Card"
                      Icon="Settings"
+                     Compact="True"
                      MinWidth="460"
                      MaxWidth="720"
                      MaxHeight="720"
