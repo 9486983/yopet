@@ -1,10 +1,11 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <PackageReference Include="Quartz" Version="4.7.1" />
     <ProjectReference Include="..\yopet.Core\yopet.Core.csproj" />
     <ProjectReference Include="..\yopet.Sdk\yopet.Sdk.csproj" />
     <PackageReference Include="Lang.Avalonia" Version="12.1.1.2" />
+    <!-- 插件容器需要 ActivatorUtilities；此前是经 Quartz 传递引用的，移除 Quartz 后必须显式声明 -->
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
   </ItemGroup>
 
   <PropertyGroup>
