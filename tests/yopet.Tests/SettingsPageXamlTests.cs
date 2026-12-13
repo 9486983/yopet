@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using yopet.Core.Interfaces;
@@ -49,13 +50,14 @@ public class SettingsPageXamlTests
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
 
-        var card = view.GetVisualDescendants().OfType<YopetDialogCard>().FirstOrDefault();
-        Assert.NotNull(card);
-        Assert.False(string.IsNullOrWhiteSpace(card!.Title));
+        // 页面本身不再带卡片（外壳由宿主统一提供），这里校验页面内容宿主都就位
+        Assert.NotNull(view.Content);
+        Assert.IsAssignableFrom<yopet.UI.Components.IDialogPage>(view);
+        Assert.NotNull(((yopet.UI.Components.IDialogPage)view).Actions);
 
-        // 内容区与操作区都挂上了（否则页面会是空的）
+        // 内容区在页面上；保存按钮通过 IDialogPage 交给宿主外壳（不再自己搭操作条）
         Assert.NotNull(view.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault());
-        Assert.NotEmpty(view.GetVisualDescendants().OfType<TKCode.Arc.Button>());
+        Assert.IsType<TKCode.Arc.Button>(((yopet.UI.Components.IDialogPage)view).Actions);
 
         window.Close();
     }

@@ -129,20 +129,19 @@ public class SettingsPageLoadTests
     }
 
     [AvaloniaFact]
-    public void Page_with_its_own_card_is_not_wrapped_again()
+    public void Page_uses_the_shared_dialog_shell()
     {
         var host = CreateHost(1);
         var page = new yopet.UI.Views.UnifiedSettingsView(host);
 
         var prepared = yopet.UI.Components.DialogPageHost.Prepare(page, "设置中心");
+        var card = Assert.IsType<yopet.UI.Components.YopetDialogCard>(prepared);
 
-        // 再包一层会出现「双层卡片」：内边距叠加、MaxHeight 打架，表现就是窗口很窄且内容被裁
-        Assert.Same(page, prepared);
-
-        var cards = prepared.GetLogicalDescendants()
-            .OfType<yopet.UI.Components.YopetDialogCard>()
-            .Count();
-        Assert.Equal(1, cards);
+        // 外壳和其它插件页是同一个类型（圆角/内边距/标题行都由它统一提供）
+        Assert.Same(page, card.Body);
+        Assert.True(card.Compact);
+        Assert.NotNull(card.Actions);   // 保存按钮来自页面，通过 IDialogPage 交回外壳
+        Assert.Equal(TKCode.Arc.Icons.Lucide.LucideIconKind.Settings, card.Icon);
     }
 
     [AvaloniaFact]

@@ -1,8 +1,22 @@
 ﻿using Avalonia.Controls;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
+using TKCode.Arc.Icons.Lucide;
 
 namespace yopet.UI.Components;
+
+/// <summary>
+/// 页面想复用宿主外壳、但仍需要贡献「标题行图标 / 底部操作」时实现它。
+/// 这样外壳（圆角、内边距、关闭按钮、标题排版）全局只有一份实现，页面不再各自搭卡片。
+/// </summary>
+public interface IDialogPage
+{
+    /// <summary>底部操作区（保存/取消等）；null 表示不需要。</summary>
+    Control? Actions { get; }
+
+    /// <summary>标题行左侧图标；null 表示不显示。</summary>
+    LucideIconKind? Icon { get; }
+}
 
 /// <summary>
 /// 插件页面的统一外壳。
@@ -32,6 +46,13 @@ public static class DialogPageHost
             Title = string.IsNullOrWhiteSpace(title) ? "" : title,
             Body = view,
         };
+
+        // 页面自带的底部操作/标题图标交回给外壳，避免每个页面各搭一套卡片
+        if (view is IDialogPage page)
+        {
+            if (page.Actions is { } actions) card.Actions = actions;
+            if (page.Icon is { } icon) card.Icon = icon;
+        }
 
         if (view is Control { Width: > 0 and var width }) card.Width = width;
         return card;

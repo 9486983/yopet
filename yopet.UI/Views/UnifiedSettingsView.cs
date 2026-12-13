@@ -16,13 +16,12 @@ using yopet.Views;
 namespace yopet.UI.Views;
 
 /// <summary>统一设置中心，交互控件全部使用 Arc。</summary>
-public sealed class UnifiedSettingsView : UserControl
+public sealed class UnifiedSettingsView : UserControl, yopet.UI.Components.IDialogPage
 {
     private string T(string key) =>
         _host.Localizer.Get($"Localization.SettingPlugin.{key}");
 
     private readonly IPluginHost _host;
-    private readonly YopetDialogCard _card;
     private readonly ThemePicker _themePicker;
     private readonly TKCode.Arc.Select _selector;
     private readonly ScrollViewer _contentScroll;
@@ -66,18 +65,14 @@ public sealed class UnifiedSettingsView : UserControl
         _empty = root.FindControl<TKCode.Arc.EmptyState>("EmptyHost")!;
         _contentScroll = root.FindControl<ScrollViewer>("ContentScroll")!;
         _status = root.FindControl<TextBlock>("StatusText")!;
-        _card = root.FindControl<YopetDialogCard>("Card")!;
         var selectorHost = root.FindControl<ContentControl>("SelectorHost")!;
-        var actionsHost = root.FindControl<ContentControl>("ActionsHost")!;
         TKCode.Arc.ArcTokens.Bind(_status, TextBlock.ForegroundProperty,
             TKCode.Arc.DesignTokens.ArcDesignTokenKind.Danger);
         TKCode.Arc.ArcTokens.Bind(_status, TextBlock.FontSizeProperty,
             TKCode.Arc.DesignTokens.ArcDesignTokenKind.TypeSM);
 
         _saveButton = YopetActions.Primary(T("Save"));
-        _card.Title = T("SettingsCenter");
         selectorHost.Content = _selector;
-        actionsHost.Content = _saveButton;
 
         _saveButton.Click += (_, _) => SaveCurrentSection(showStatus: true);
         _host.LanguageChanged += OnLanguageChanged;
@@ -151,7 +146,7 @@ public sealed class UnifiedSettingsView : UserControl
         Dispatcher.UIThread.Post(() =>
         {
             if (VisualRoot == null) return;
-            _card.Title = T("SettingsCenter");
+            // 标题由宿主外壳负责（ShowCustomViewAsync 传入），这里只重建内容
             _themePicker.RefreshLabels();
             _selector.Label = T("SelectPlugin");
             _saveButton.Content = T("Save");
@@ -170,6 +165,11 @@ public sealed class UnifiedSettingsView : UserControl
         watch.Stop();
         _host.Logger.Info($"[设置中心] 切换主题 {choice.Id}：应用 {applyMs} ms，总计 {watch.ElapsedMilliseconds} ms");
     }
+
+    // ── IDialogPage：把底部操作与图标交给宿主外壳 ──
+    public Control? Actions => _saveButton;
+
+    public TKCode.Arc.Icons.Lucide.LucideIconKind? Icon => TKCode.Arc.Icons.Lucide.LucideIconKind.Settings;
 
     private void OnSectionChanged()
     {
