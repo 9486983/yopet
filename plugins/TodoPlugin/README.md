@@ -56,7 +56,7 @@ TodoPlugin ──IAiChatService──> Quota Board
 
 ## 邮件输入
 
-- 目录：设置里的「邮件文件夹」，默认 `文档/email_inbox`
+- 目录：默认 `文档/email_inbox`，可在清单页「更多 → 打开邮件文件夹」打开
 - 支持：`.eml`、`.md`、`.txt`
   - `.eml`：内置轻量 MIME 解析（multipart / base64 / quoted-printable / UTF-8 / GBK）
   - `.md` / `.txt`：兼容「邮件转 Markdown」插件的输出格式
@@ -94,15 +94,16 @@ TodoPlugin ──IAiChatService──> Quota Board
 
 写入采用临时文件 + 原子替换；文件损坏时会先改名为 `.bad-时间戳` 再重新开始，不静默覆盖。
 
-## 设置页（只保留 4 项）
+## 设置页（只保留 3 项）
 
 面向不懂技术的用户，设置页只显示：
 
-1. **邮件文件夹**（默认 `文档/email_inbox`）
-2. **每天自动导入**（开关）
-3. **导入时间**（常用预设）
-4. **你主要负责什么？**（可选，一句话）
+1. **每天自动导入**（开关）
+2. **导入时间**（常用预设）
+3. **你主要负责什么？**（可选，一句话）
 
+邮件文件夹不在设置里出现：默认使用 `文档/email_inbox`，需要时从待办清单页的
+「更多 → 打开邮件文件夹」直接打开，或把邮件文件拖到宠物上。
 其余全部使用默认值，高级用户可以直接改 `config.json` 里的
 `todo_store_file` / `todo_report_dir` / `todo_focus_keywords` / `todo_window_hours` /
 `todo_max_mails` / `todo_ai_provider` / `todo_ai_model`。

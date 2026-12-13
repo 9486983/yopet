@@ -3,8 +3,9 @@ using yopet.Sdk;
 namespace TodoPlugin.Core;
 
 /// <summary>
-/// 待办设置页的唯一声明 —— 面向非技术用户，只保留 4 项。
-/// 单测会守住「可见字段不超过 5 个、没有密钥字段」这两条产品原则。
+/// 待办设置页的唯一声明 —— 面向非技术用户，只保留 3 项。
+/// 邮件文件夹不在这里配置：默认使用「文档/email_inbox」，需要时从待办清单的
+/// 「更多 → 打开邮件文件夹」直接打开。单测会守住「可见字段不超过 5 个、没有密钥字段」。
 /// </summary>
 public static class TodoConfigSchema
 {
@@ -22,7 +23,6 @@ public static class TodoConfigSchema
                 Description = t("GroupBasicDesc"),
                 FieldKeys = new List<string>
                 {
-                    TodoKeys.InboxDirectory,
                     TodoKeys.AutoImport,
                     TodoKeys.Cron,
                 },
@@ -37,13 +37,6 @@ public static class TodoConfigSchema
         },
         Fields = new List<PluginConfigField>
         {
-            new()
-            {
-                Key = TodoKeys.InboxDirectory,
-                Label = t("InboxLabel"),
-                Type = PluginConfigFieldType.FolderPath,
-                Description = t("InboxDesc"),
-            },
             new()
             {
                 Key = TodoKeys.AutoImport,

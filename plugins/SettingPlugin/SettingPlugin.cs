@@ -7,7 +7,7 @@ using yopet.UI.Views;
 namespace SettingPlugin;
 
 [Plugin("设置", Version = "1.0.0",
-    Description = "开机自启、动画速度、深色模式与插件列表管理",
+    Description = "开机自启、动画速度、字体、主题与插件列表管理",
     Permissions = PluginPermissions.Filesystem | PluginPermissions.Process | PluginPermissions.Ui)]
 public class SettingPlugin : PluginBase
 {

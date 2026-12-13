@@ -90,65 +90,7 @@ public sealed class TodoBoardPlugin : PluginBase
             Callback = ShowBoardAsync,
         });
 
-        host.RegisterAction(new PluginAction
-        {
-            Name = T("ActionAdd"),
-            Emoji = "➕",
-            Description = T("ActionAddDesc"),
-            Group = T("Group"),
-            Target = ActionTarget.ContextMenu,
-            Display = LocalizedDisplay.Of(
-                name: () => T("ActionAdd"),
-                group: () => T("Group"),
-                description: () => T("ActionAddDesc")),
-            Callback = () => ShowEditorAsync(null),
-        });
-
-        host.RegisterAction(new PluginAction
-        {
-            Name = T("ActionImport"),
-            Emoji = "📥",
-            Description = T("ActionImportDesc"),
-            Group = T("Group"),
-            Target = ActionTarget.ContextMenu,
-            Display = LocalizedDisplay.Of(
-                name: () => T("ActionImport"),
-                group: () => T("Group"),
-                description: () => T("ActionImportDesc")),
-            Callback = () => ImportAsync(manual: true, files: null),
-        });
-
-        host.RegisterAction(new PluginAction
-        {
-            Name = T("ActionExport"),
-            Emoji = "📄",
-            Description = T("ActionExportDesc"),
-            Group = T("Group"),
-            Target = ActionTarget.ContextMenu,
-            Display = LocalizedDisplay.Of(
-                name: () => T("ActionExport"),
-                group: () => T("Group"),
-                description: () => T("ActionExportDesc")),
-            Callback = ExportDigestAsync,
-        });
-
-        host.RegisterAction(new PluginAction
-        {
-            Name = T("ActionSettings"),
-            Emoji = "⚙️",
-            Description = T("ActionSettingsDesc"),
-            Group = T("Group"),
-            Target = ActionTarget.ContextMenu,
-            Display = LocalizedDisplay.Of(
-                name: () => T("ActionSettings"),
-                group: () => T("Group"),
-                description: () => T("ActionSettingsDesc")),
-            Callback = () =>
-            {
-                host.ShowConfigDialog("todo");
-                return Task.CompletedTask;
-            },
-        });
+        // 右键只保留一个入口，其余动作收进清单页的工具栏
 
         // 拖入 .eml / .md / .txt，直接从这些文件提取待办
         host.RegisterAction(new PluginAction
@@ -270,13 +212,44 @@ public sealed class TodoBoardPlugin : PluginBase
                 },
                 new()
                 {
-                    Label = T("Refresh"),
-                    Emoji = "🔄",
-                    Callback = () =>
+                    Label = T("More"),
+                    Emoji = "⋯",
+                    Type = ListToolbarActionType.Dropdown,
+                    Children = new List<ListToolbarAction>
                     {
-                        GetStore().Reload();
-                        _listConfig?.NotifyDataChanged();
-                        return Task.CompletedTask;
+                        new()
+                        {
+                            Label = T("Refresh"),
+                            Emoji = "🔄",
+                            Callback = () =>
+                            {
+                                GetStore().Reload();
+                                _listConfig?.NotifyDataChanged();
+                                return Task.CompletedTask;
+                            },
+                        },
+                        new()
+                        {
+                            Label = T("BoardExport"),
+                            Emoji = "📄",
+                            Callback = ExportDigestAsync,
+                        },
+                        new()
+                        {
+                            Label = T("BoardInbox"),
+                            Emoji = "📂",
+                            Callback = OpenInboxAsync,
+                        },
+                        new()
+                        {
+                            Label = T("BoardSettings"),
+                            Emoji = "⚙️",
+                            Callback = () =>
+                            {
+                                host.ShowConfigDialog("todo");
+                                return Task.CompletedTask;
+                            },
+                        },
                     },
                 },
             },
@@ -291,6 +264,27 @@ public sealed class TodoBoardPlugin : PluginBase
     {
         _filter = filter;
         _listConfig?.NotifyDataChanged();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>打开默认邮件文件夹；目录不存在时先创建，避免用户看到“路径不存在”。</summary>
+    private Task OpenInboxAsync()
+    {
+        var host = _host;
+        if (host is null) return Task.CompletedTask;
+
+        var options = TodoOptions.FromConfig(GetConfig);
+
+        try
+        {
+            Directory.CreateDirectory(options.InboxDirectory);
+            Process.Start(new ProcessStartInfo(options.InboxDirectory) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            host.ShowThought(T("FailedTitle"), ex.Message);
+        }
+
         return Task.CompletedTask;
     }
 
