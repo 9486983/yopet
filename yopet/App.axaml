@@ -9,9 +9,10 @@
     <conv:ScaleConverter x:Key="ScrollBarSizeConverter" Ratio="0.9" />
   </Application.Resources>
   <Application.Styles>
-    <!-- 只注册 Arc 主题：全项目的原生可模板化控件只有 ScrollViewer（Arc 提供模板，见
-         tests/yopet.Tests/ScrollViewerThemeTests.cs 的守卫断言）；TextBox/ComboBox/Button 用量为 0。
-         新增原生控件前先确认 Arc 有对应模板，否则它会「存在但不可见」且不报错。 -->
+    <!-- 只注册 Arc 主题。Arc 覆盖 ScrollViewer/Window/Arc 组件，但**不覆盖** ToolTip、
+         ScrollBar、Thumb、Separator —— 这些由 yopet.UI/Theme/ArcFallbackThemes.cs 用 Arc token 补齐，
+         否则它们会「存在但不可见」而且不报错（提示框只剩裸文字、滚动条消失）。
+         新增原生控件前先确认有模板，并补一条守卫测试。 -->
     <!-- 所有 Arc 弹出层（含 MenuSurfacePopup 等派生类型）统一去掉阴影：
          弹层走宿主窗口的 overlay 层，阴影会在窗口边界被裁成残缺的角 -->
     <Style Selector=":is(arcp|ArcPopup)">
@@ -27,6 +28,13 @@
       <Setter Property="Margin" Value="0" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <!-- 滑块的最小长度：竖向 ≥24 高、横向 ≥24 宽，避免内容很长时滑块缩成一条线 -->
+    <Style Selector="ScrollBar:vertical /template/ Thumb">
+      <Setter Property="MinHeight" Value="24" />
+    </Style>
+    <Style Selector="ScrollBar:horizontal /template/ Thumb">
+      <Setter Property="MinWidth" Value="24" />
     </Style>
     <Style Selector="ScrollBar:vertical">
       <Setter Property="Width" Value="3" />

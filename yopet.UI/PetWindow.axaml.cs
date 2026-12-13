@@ -129,7 +129,21 @@ public partial class PetWindow : Window
         var scaling = screen?.Scaling ?? 1.0;
         var maxWidth = (workArea is { } areaW ? areaW.Width - 16 : 1200) / scaling;
         var maxHeight = (workArea is { } areaH ? areaH.Height - 16 : 900) / scaling;
-        var width = double.IsNaN(content.Width) ? 420 : Math.Min(content.Width, maxWidth);
+        double width;
+        if (!double.IsNaN(content.Width))
+        {
+            width = Math.Min(content.Width, maxWidth);
+        }
+        else
+        {
+            // 内容没写死宽度（页面型弹窗）：按它自己的期望宽度开窗，
+            // 否则固定 420 会把「卡片写了 MinWidth」的页面从两侧裁掉
+            content.Measure(new Size(maxWidth, maxHeight));
+            var desiredWidth = content.DesiredSize.Width;
+            width = double.IsNaN(desiredWidth) || desiredWidth <= 0
+                ? 420
+                : Math.Min(desiredWidth, maxWidth);
+        }
         var chromeInset = DialogChrome.GetInset(content);
         var showHostDragBar = DialogChrome.GetHostDragBar(content);
         var buttonInset = DialogChrome.GetButtonInset(content);

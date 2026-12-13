@@ -48,7 +48,14 @@ public static class ArcUi
                     [LanguageTags.EnUS, LanguageTags.ZhCN, LanguageTags.ZhTW])
                 .WithTheme(theme => theme
                     .Appearance(ArcAppearance.System)
-                    .Accent(AccentPreset)));
+                    .Accent(AccentPreset)))
+            // Arc 不提供 ToolTip / ScrollBar / Thumb / Separator 的模板，
+            // 没有 FluentTheme 时它们会「存在但不可见」，这里补最小可用主题
+            .AfterSetup(_ =>
+            {
+                if (Application.Current is { } app)
+                    Theme.ArcFallbackThemes.Install(app);
+            });
 
     public static ThemeChoice CurrentTheme { get; private set; } = ThemeChoices[0];
 
