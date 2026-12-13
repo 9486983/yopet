@@ -36,7 +36,7 @@
 | 插件权限**静态核验**（元数据扫描 vs 声明） | ✅ | `PluginPermissionAudit`：检测 Process/Filesystem/Network/Clipboard 引用，未声明即告警 |
 | UI 归一：弹窗外壳属性改 `StyledProperty` | ✅ | XAML 里赋 `Title/Body/Actions/Compact` 现在真的生效（之前是 CLR 属性会被静默忽略） |
 | UI 归一：弹窗 XAML 化（确认框 / 输入框） | ✅ | `ConfirmDialogView.axaml`、`InputDialogView.axaml`（ViewModel + 编译绑定），3 项 headless 测试 |
-| UI 归一：`ListDialog` 视觉层 XAML 化 | ✅ | `ListRowView.axaml`（标题/副标题/操作区）、`ListCardView.axaml`（封面卡片），行为不变 |
+| UI 归一：`ListDialog` XAML 化 | ✅ | 页面骨架 `ListDialogPage.axaml`（卡片+滚动内容区）+ 行 `ListRowView.axaml` + 卡片 `ListCardView.axaml` |
 | UI 归一：`UnifiedSettingsView` 外壳 XAML 化 | ✅ | `UnifiedSettingsView.axaml`（选择器/内容区/状态行/保存），1 项 headless 测试 |
 | 工程清单与插件目录对齐 | ✅ | `SystemUsagePlugin` 已入 sln；删除无源码的 `plugins/JoyConMouse`、`plugins/PythonScriptPlugin` 残留产物（20MB）；输出插件 12 个，不再加载无本地化名的旧 dll |
 

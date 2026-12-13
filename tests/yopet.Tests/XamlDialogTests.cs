@@ -70,6 +70,28 @@ public class XamlDialogTests
     }
 
     [AvaloniaFact]
+    public void List_dialog_page_loads_card_and_content_host()
+    {
+        var page = (Control)Avalonia.Markup.Xaml.AvaloniaXamlLoader.Load(
+            new Uri("avares://yopet.UI/Views/ListDialogPage.axaml"));
+
+        var window = new Window { Width = 340, Height = 320, Content = page };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        var card = page.FindControl<yopet.UI.Components.YopetDialogCard>("Card");
+        Assert.NotNull(card);
+        Assert.True(card!.Compact);
+
+        var content = page.FindControl<StackPanel>("ContentPanel");
+        Assert.NotNull(content);
+        Assert.NotNull(page.FindControl<ScrollViewer>("ContentScroll"));
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void List_row_view_renders_title_subtitle_and_actions()
     {
         var row = new ListRowView { Title = "开工环境", Subtitle = "每天 09:00" };

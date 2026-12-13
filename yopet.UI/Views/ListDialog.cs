@@ -24,33 +24,22 @@ public static class ListDialog
         if (config.DataSource is not null)
             items = await config.DataSource();
 
-        var content = new StackPanel { Spacing = 6 };
-        var body = new ScrollViewer
-        {
-            Content = new Border
-            {
-                Padding = new Thickness(0, 0, 8, 0),
-                Child = content,
-            },
-            MaxHeight = 300,
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-        };
+        // 页面骨架在 ListDialogPage.axaml；这里只注入配置相关的东西。
+        var page = (Control)Avalonia.Markup.Xaml.AvaloniaXamlLoader.Load(
+            new Uri("avares://yopet.UI/Views/ListDialogPage.axaml"));
+        var card = page.FindControl<YopetDialogCard>("Card")!;
+        var content = page.FindControl<StackPanel>("ContentPanel")!;
 
-        var card = new YopetDialogCard
-        {
-            Title = BuildTitle(config),
-            Icon = YopetIcons.Resolve(
-                config.Emoji,
-                config.LayoutMode == ListDialogLayoutMode.CardGrid
-                    ? LucideIconKind.LayoutGrid
-                    : LucideIconKind.List),
-            Compact = true,
-            Width = config.Width,
-            HeaderActions = BuildHeaderActions(config),
-            Body = body,
-        };
+        card.Title = BuildTitle(config);
+        card.Icon = YopetIcons.Resolve(
+            config.Emoji,
+            config.LayoutMode == ListDialogLayoutMode.CardGrid
+                ? LucideIconKind.LayoutGrid
+                : LucideIconKind.List);
+        card.Width = config.Width;
+        card.HeaderActions = BuildHeaderActions(config);
 
-        var popup = PetWindow.ShowDialogOn(owner, card);
+        var popup = PetWindow.ShowDialogOn(owner, page);
         var result = new TaskCompletionSource<Dictionary<string, string>?>();
         popup.Closed += (_, _) => result.TrySetResult(null);
 
