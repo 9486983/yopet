@@ -1,8 +1,11 @@
-namespace yopet.Core.Models;
+﻿namespace yopet.Core.Models;
 
 /// <summary>应用配置</summary>
 public class AppConfig
 {
+    /// <summary>插件权限策略：Off（不核验）/ Warn（告警仍加载，默认）/ Block（未声明即拒绝加载）。</summary>
+    public string PluginPermissionPolicy { get; set; } = "Warn";
+
     /// <summary>当前配置结构版本（改动数据结构时 +1，并在 ConfigMigrations 里补一步迁移）</summary>
     public const int CurrentSchemaVersion = 1;
 

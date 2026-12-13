@@ -32,6 +32,17 @@ public sealed class PluginLifecycleManager
         _localizer = localizer;
     }
 
+    /// <summary>权限策略：Off 不核验 / Warn 告警仍加载（默认）/ Block 未声明即拒绝加载。</summary>
+    public PluginPermissionPolicy PermissionPolicy { get; set; } = PluginPermissionPolicy.Warn;
+
+    /// <summary>因权限策略被拒绝加载的插件（插件名、dll、原因）。</summary>
+    public IReadOnlyList<(string Name, string Dll, string Reason)> RejectedPlugins
+    {
+        get { lock (_lock) return _rejected.ToArray(); }
+    }
+
+    private readonly List<(string Name, string Dll, string Reason)> _rejected = new();
+
     /// <summary>当前已加载的插件对象（只读快照，线程安全）</summary>
     public IReadOnlyList<IPlugin> Plugins
     {
@@ -105,27 +116,41 @@ public sealed class PluginLifecycleManager
                         if (_localizer is { } localizer && plugin is IPluginLocalizerAware localizerAware)
                             localizerAware.SetLocalizer(localizer);
 
+                        var declared = plugin.GetType()
+                            .GetCustomAttribute<PluginAttribute>()?.Permissions ?? PluginPermissions.None;
+
+                        // 元数据核验：读 dll 引用到的外部能力（不进沙箱，但能把「偷偷用」变成可判定的事）
+                        var undeclared = PermissionPolicy == PluginPermissionPolicy.Off
+                            ? PluginPermissions.None
+                            : PluginPermissionAudit.FindUndeclared(declared, PluginPermissionAudit.Detect(dllPath));
+
+                        // 准入闸门：Block 策略下，声明之外的引用直接不放行
+                        if (PermissionPolicy.ShouldReject(undeclared))
+                        {
+                            _logger?.Error(
+                                $"插件 [{plugin.Name}] 被拒绝加载：使用了未声明的权限 {undeclared}"
+                                + "（策略 Block；请在 [Plugin(Permissions = ...)] 中声明，或把权限策略改为 Warn）");
+
+                            lock (_lock)
+                                _rejected.Add((plugin.Name, Path.GetFileName(dllPath), $"未声明权限: {undeclared}"));
+
+                            pluginServices.Dispose();
+                            pluginServices = null;
+                            context.Unload();
+                            continue;
+                        }
+
                         lock (_lock)
                         {
                             _plugins.Add(new LoadedPlugin(plugin, dllPath, context, pluginServices)
                             {
                                 LoadMs = loadWatch.Elapsed.TotalMilliseconds,
+                                UndeclaredPermissions = undeclared,
                             });
                         }
 
                         // 所有权已转移给 LoadedPlugin，避免 finally 重复释放
                         pluginServices = null;
-                        var declared = plugin.GetType()
-                            .GetCustomAttribute<PluginAttribute>()?.Permissions ?? PluginPermissions.None;
-
-                        // 元数据核验：声明之外还用了什么（不含沙箱能力，但能把「偷偷用」变成日志里的一行）
-                        var detected = PluginPermissionAudit.Detect(dllPath);
-                        var undeclared = PluginPermissionAudit.FindUndeclared(declared, detected);
-                        lock (_lock)
-                        {
-                            var loaded = _plugins.Find(p => ReferenceEquals(p.Plugin, plugin));
-                            if (loaded != null) loaded.UndeclaredPermissions = undeclared;
-                        }
 
                         _logger?.Info(
                             declared == PluginPermissions.None

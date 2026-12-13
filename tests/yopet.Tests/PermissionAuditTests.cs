@@ -70,3 +70,31 @@ public class PermissionAuditTests
         Assert.Equal("", PluginPermissionAudit.ToText(PluginPermissions.None));
     }
 }
+
+/// <summary>
+/// 权限准入策略：Block 才拒绝，Warn/Off 放行。
+/// </summary>
+public class PermissionPolicyTests
+{
+    [Theory]
+    [InlineData("block", PluginPermissionPolicy.Block)]
+    [InlineData("WARN", PluginPermissionPolicy.Warn)]
+    [InlineData("Off", PluginPermissionPolicy.Off)]
+    [InlineData("nonsense", PluginPermissionPolicy.Warn)]
+    [InlineData(null, PluginPermissionPolicy.Warn)]
+    public void Parse_falls_back_to_warn(string? text, PluginPermissionPolicy expected) =>
+        Assert.Equal(expected, PluginPermissionPolicyExtensions.Parse(text));
+
+    [Fact]
+    public void Block_rejects_only_when_capability_is_undeclared()
+    {
+        var undeclared = PluginPermissions.Process;
+
+        Assert.True(PluginPermissionPolicy.Block.ShouldReject(undeclared));
+        Assert.False(PluginPermissionPolicy.Warn.ShouldReject(undeclared));
+        Assert.False(PluginPermissionPolicy.Off.ShouldReject(undeclared));
+
+        // 声明齐了谁都不拦
+        Assert.False(PluginPermissionPolicy.Block.ShouldReject(PluginPermissions.None));
+    }
+}

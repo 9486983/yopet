@@ -105,6 +105,9 @@ public partial class App : Application
                 pluginHost.Logger.Error($"插件回调失败: {name}", ex);
 
             // ── 加载并初始化插件 ──
+            // 权限准入：Block 策略下，声明之外还引用进程/文件/网络的插件不会被加载
+            pluginLoader.PermissionPolicy = yopet.Services.PluginHosting.PluginPermissionPolicyExtensions.Parse(
+                pluginHost.GetConfig("st_permission_policy") ?? config.PluginPermissionPolicy);
             pluginLoader.LoadFromDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "plugins"));
             var pluginInitTask = pluginLoader.InitializeAllAsync(pluginHost);
 

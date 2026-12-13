@@ -1,4 +1,4 @@
-using yopet.Sdk;
+﻿using yopet.Sdk;
 using yopet.Services.PluginHosting;
 
 namespace yopet.Services;
@@ -18,6 +18,16 @@ public class PluginLoader
         _manager = new PluginLifecycleManager(
             services, scheduler, logger?.For("PluginLoader"), localizer);
     }
+
+    /// <summary>权限策略：Off / Warn（默认）/ Block。</summary>
+    public PluginPermissionPolicy PermissionPolicy
+    {
+        get => _manager.PermissionPolicy;
+        set => _manager.PermissionPolicy = value;
+    }
+
+    /// <summary>因权限策略被拒绝加载的插件。</summary>
+    public IReadOnlyList<(string Name, string Dll, string Reason)> RejectedPlugins => _manager.RejectedPlugins;
 
     /// <summary>已加载的插件列表（只读快照）</summary>
     public IReadOnlyList<IPlugin> Plugins => _manager.Plugins;

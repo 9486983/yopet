@@ -63,6 +63,34 @@ public class LoggerService : IDisposable
         }
     }
 
+    /// <summary>打开当天日志文件；主路径被独占时退回临时目录（并在一天内复用同一回退文件）。</summary>
+    private StreamWriter OpenWriter(string primaryPath)
+    {
+        var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
+        try
+        {
+            var stream = new FileStream(primaryPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+            _writerPath = primaryPath;
+            return new StreamWriter(stream, encoding) { AutoFlush = false };
+        }
+        catch (IOException)
+        {
+            var fallbackDir = Path.Combine(Path.GetTempPath(), "yopet", "logs");
+            Directory.CreateDirectory(fallbackDir);
+            var fallback = Path.Combine(fallbackDir, Path.GetFileName(primaryPath));
+
+            var stream = new FileStream(fallback, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+            _writerPath = fallback;
+            return new StreamWriter(stream, encoding) { AutoFlush = false };
+        }
+    }
+
+    /// <summary>当前实际写入的日志文件（主路径被占用时会指向回退路径）。</summary>
+    public string? ActiveFilePath => _writerPath;
+
+    private string? _writerPath;
+
     /// <summary>确保目录可写，否则回退到 <c>%TEMP%/yopet/logs</c>。</summary>
     private static string EnsureWritable(string dir)
     {
@@ -102,10 +130,11 @@ public class LoggerService : IDisposable
                 CleanupOldLogs();
             }
 
-            _writer ??= new StreamWriter(TodayFile, append: true, Encoding.UTF8)
-            {
-                AutoFlush = false,
-            };
+            // 写入器的打开方式：
+            //  1) FileShare.ReadWrite —— 允许日志被别的进程同时打开；
+            //  2) 仍然打不开（例如另一个**旧版本**实例以 FileShare.Read 持有该文件，共享是双向协商的）
+            //     就退到 %TEMP%/yopet/logs，而不是静默丢掉 —— 之前就出现过「跑起来但一行日志都没有」。
+            _writer ??= OpenWriter(TodayFile);
 
             _writer.Write('[');
             _writer.Write(now.ToString("HH:mm:ss"));

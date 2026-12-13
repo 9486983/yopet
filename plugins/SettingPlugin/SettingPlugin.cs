@@ -17,6 +17,7 @@ public class SettingPlugin : PluginBase
     private const string KeyAutoStart = "st_auto_start";
     private const string KeyAnimSpeed = "st_anim_speed";
     private const string KeyTheme = "st_theme";
+    private const string KeyPermissionPolicy = "st_permission_policy";
     private const string KeyLanguage = "st_language";
 
     private IPluginHost? _host;
@@ -68,6 +69,20 @@ public class SettingPlugin : PluginBase
                         new() { Label = "English", Value = "en-US" },
                     },
                     Description = T("LanguageDesc"),
+                },
+                new()
+                {
+                    Key = KeyPermissionPolicy,
+                    Label = "插件权限策略",
+                    Type = PluginConfigFieldType.Dropdown,
+                    DefaultValue = "Warn",
+                    Options = new()
+                    {
+                        new() { Label = "仅告警（默认）", Value = "Warn" },
+                        new() { Label = "拒绝加载越权插件", Value = "Block" },
+                        new() { Label = "不核验", Value = "Off" },
+                    },
+                    Description = "重启生效：Block 会拒绝加载「声明之外还引用了进程/文件/网络」的插件。",
                 },
             },
         };
