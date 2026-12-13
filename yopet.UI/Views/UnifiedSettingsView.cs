@@ -193,8 +193,26 @@ public sealed class UnifiedSettingsView : UserControl
         RenderSection(item.Section, animate: true);
     }
 
+    // 渲染风暴保护：真出现过「一秒内重建 1789 次」把 UI 线程锁死的情况
+    private readonly System.Diagnostics.Stopwatch _renderBurst = System.Diagnostics.Stopwatch.StartNew();
+    private int _renderCount;
+
     private void RenderSection(PluginConfigSection section, bool animate = false)
     {
+        _renderCount++;
+        if (_renderBurst.ElapsedMilliseconds > 1000)
+        {
+            _renderBurst.Restart();
+            _renderCount = 0;
+        }
+        else if (_renderCount > 25)
+        {
+            _host.Logger.Error(
+                $"[设置中心] 检测到渲染风暴（1 秒内 {_renderCount} 次），已中止：{section.Key}。" +
+                "这通常意味着某个字段的回调又触发了整页重建。");
+            return;
+        }
+
         var renderWatch = System.Diagnostics.Stopwatch.StartNew();
         _currentSection = section;
         _fields.Clear();
@@ -313,7 +331,7 @@ public sealed class UnifiedSettingsView : UserControl
                 return new BoolSettingsField(field.Key)
                 {
                     Label = field.Label, Description = description,
-                    IsChecked = string.Equals(currentValue, "true", StringComparison.OrdinalIgnoreCase),
+                    InitialChecked = string.Equals(currentValue, "true", StringComparison.OrdinalIgnoreCase),
                     Toggled = field.Key == "st_dark_theme"
                         ? isDark =>
                         {
@@ -331,7 +349,7 @@ public sealed class UnifiedSettingsView : UserControl
                     Options = field.Options
                         .Select(option => new SelectOption(option.Value, option.Label))
                         .ToArray(),
-                    SelectedValue = currentValue,
+                    InitialValue = currentValue,
                     Selected = field.Key == "st_language"
                         ? language =>
                         {

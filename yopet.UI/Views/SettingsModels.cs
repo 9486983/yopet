@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
@@ -99,10 +99,23 @@ public sealed class NumberSettingsField(string key) : SettingsFieldBase(key)
 public sealed class BoolSettingsField(string key) : SettingsFieldBase(key)
 {
     private bool _isChecked;
+    private bool _initialChecked;
+
+    /// <summary>配置里的初始值；绑定写回同一个值时不触发副作用（同上：避免重建循环）。</summary>
+    public bool InitialChecked
+    {
+        get => _initialChecked;
+        init
+        {
+            _initialChecked = value;
+            _isChecked = value;
+        }
+    }
 
     public bool IsChecked
     {
         get => _isChecked;
+        // 同值写回不会进来（Set 已过滤），所以这里就是「用户真的改了」
         set { if (Set(ref _isChecked, value)) Toggled?.Invoke(value); }
     }
 
@@ -115,13 +128,38 @@ public sealed class BoolSettingsField(string key) : SettingsFieldBase(key)
 public sealed class DropdownSettingsField(string key) : SettingsFieldBase(key)
 {
     private string? _selectedValue;
+    private string? _initialValue;
 
     public SelectOption[] Options { get; init; } = [];
+
+    /// <summary>
+    /// 从配置读到的初始值。**只有用户改动才触发 <see cref="Selected"/>**：
+    /// 控件在绑定时会先写 null 再写回初始值，如果那时也回调，
+    /// 「语言」这种会立刻 SetLanguage → LanguageChanged → 页面重建 → 再绑定 → 再回调，
+    /// 就是死循环（实测一秒内重建 1789 次，整个 UI 卡死）。
+    /// </summary>
+    public string? InitialValue
+    {
+        get => _initialValue;
+        init
+        {
+            _initialValue = value;
+            _selectedValue = value;
+        }
+    }
 
     public string? SelectedValue
     {
         get => _selectedValue;
-        set { if (Set(ref _selectedValue, value) && value is { Length: > 0 }) Selected?.Invoke(value); }
+        set
+        {
+            if (!Set(ref _selectedValue, value)) return;
+            if (value is not { Length: > 0 }) return;
+            if (string.Equals(value, _initialValue, StringComparison.Ordinal)) return;
+
+            _initialValue = value;
+            Selected?.Invoke(value);
+        }
     }
 
     public Action<string>? Selected { get; init; }
