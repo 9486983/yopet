@@ -49,6 +49,12 @@ public sealed class SummarizeContext
     public required DateTimeOffset Now { get; init; }
 
     public required DateTimeOffset WindowStart { get; init; }
+
+    /// <summary>当前登录账户显示名（用于判断哪些邮件直接点名本人）。</summary>
+    public string AccountName { get; init; } = "";
+
+    /// <summary>已发送文件夹里的主题，用于判断“本人是否已回复”。</summary>
+    public IReadOnlyList<string> SentSubjects { get; init; } = Array.Empty<string>();
 }
 
 /// <summary>汇总引擎失败时抛出，由上层降级处理。</summary>

@@ -8,9 +8,10 @@ public static class TodoDraftFactory
 {
     public static TodoDraft? FromSummary(MailSummary summary)
     {
+        // 只有「待办」分类或明确需要本人行动才进入清单；
+        // 「重点关注」是标记，不是待办，FYI 不因为 focus=true 就变成待办。
         var needsAction = summary.Category == SummaryVocabulary.Todo
-                          || summary.NeedMe == SummaryVocabulary.Yes
-                          || (summary.Focus && SummaryVocabulary.IsOpenStatus(summary.Status));
+                          || summary.NeedMe == SummaryVocabulary.Yes;
 
         if (!needsAction) return null;
 

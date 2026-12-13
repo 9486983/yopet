@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using TodoPlugin.Core;
+using TodoPlugin.Outlook;
 using TodoPlugin.Report;
 using TodoPlugin.Sources;
 using TodoPlugin.Views;
@@ -10,7 +11,7 @@ using yopet.Sdk.Ai;
 namespace TodoPlugin;
 
 /// <summary>
-/// 个人待办插件 —— 统一收口所有来源（邮件 / 手动 / 以后的 Agent、文件…）的待办，
+/// 个人待办插件 —— 统一收口 Outlook Web / 手动 / 后续来源的待办，
 /// 提供列表展示、描述编辑、完成 / 重新打开、删除和 Markdown 日报导出。
 ///
 /// 数据流：来源 → TodoDraft → TodoStore（去重 + 原子落盘）→ 列表 / 日报。
@@ -90,23 +91,7 @@ public sealed class TodoBoardPlugin : PluginBase
             Callback = ShowBoardAsync,
         });
 
-        // 右键只保留一个入口，其余动作收进清单页的工具栏
-
-        // 拖入 .eml / .md / .txt，直接从这些文件提取待办
-        host.RegisterAction(new PluginAction
-        {
-            Name = T("ActionImportFiles"),
-            Emoji = "📥",
-            Description = T("ActionImportFilesDesc"),
-            Target = ActionTarget.RadialMenu,
-            AcceptType = ItemType.File,
-            FileExtensions = new[] { ".eml", ".msg", ".md", ".txt" },
-            CanActivate = true,
-            FileCallback = paths => ImportAsync(manual: true, files: paths),
-            Display = LocalizedDisplay.Of(
-                name: () => T("ActionImportFiles"),
-                description: () => T("ActionImportFilesDesc")),
-        });
+        // 右键只保留一个入口；邮件唯一的输入源是 Outlook Web
     }
 
     private void RegisterConfig(IPluginHost host)
@@ -130,14 +115,13 @@ public sealed class TodoBoardPlugin : PluginBase
             return;
         }
 
-        var options = TodoOptions.FromConfig(GetConfig);
         var config = new ListDialogConfig
         {
             Title = T("BoardTitle"),
             Emoji = "📋",
             Width = 360,
             EmptyTitle = T("BoardEmptyTitle"),
-            EmptyDescription = string.Format(T("BoardEmptyDesc"), options.InboxDirectory),
+            EmptyDescription = T("BoardEmptyDesc"),
             DataSource = () => Task.FromResult(BuildRows()),
             Columns = new List<ListColumn>
             {
@@ -199,7 +183,7 @@ public sealed class TodoBoardPlugin : PluginBase
                 {
                     Label = T("Import"),
                     Emoji = "📥",
-                    Callback = () => ImportAsync(manual: true, files: null),
+                    Callback = () => ImportAsync(manual: true),
                 },
                 new()
                 {
@@ -239,12 +223,6 @@ public sealed class TodoBoardPlugin : PluginBase
                         },
                         new()
                         {
-                            Label = T("BoardInbox"),
-                            Emoji = "📂",
-                            Callback = OpenInboxAsync,
-                        },
-                        new()
-                        {
                             Label = T("BoardSettings"),
                             Emoji = "⚙️",
                             Callback = () =>
@@ -267,27 +245,6 @@ public sealed class TodoBoardPlugin : PluginBase
     {
         _filter = filter;
         _listConfig?.NotifyDataChanged();
-        return Task.CompletedTask;
-    }
-
-    /// <summary>打开默认邮件文件夹；目录不存在时先创建，避免用户看到“路径不存在”。</summary>
-    private Task OpenInboxAsync()
-    {
-        var host = _host;
-        if (host is null) return Task.CompletedTask;
-
-        var options = TodoOptions.FromConfig(GetConfig);
-
-        try
-        {
-            Directory.CreateDirectory(options.InboxDirectory);
-            Process.Start(new ProcessStartInfo(options.InboxDirectory) { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            host.ShowThought(T("FailedTitle"), ex.Message);
-        }
-
         return Task.CompletedTask;
     }
 
@@ -457,7 +414,7 @@ public sealed class TodoBoardPlugin : PluginBase
     //  导入
     // ──────────────────────────────────────────────
 
-    private async Task ImportAsync(bool manual, string[]? files)
+    private async Task ImportAsync(bool manual)
     {
         var host = _host;
         if (host is null) return;
@@ -471,17 +428,9 @@ public sealed class TodoBoardPlugin : PluginBase
         try
         {
             var options = TodoOptions.FromConfig(GetConfig);
-
-            if (files is null && !Directory.Exists(options.InboxDirectory))
-            {
-                if (manual)
-                    host.ShowThought(T("NoInboxTitle"), string.Format(T("NoInboxMsg"), options.InboxDirectory));
-                return;
-            }
-
             var warnings = new System.Collections.Concurrent.ConcurrentBag<string>();
-            var source = _sources.FirstOrDefault(candidate => candidate.Id == "email")
-                         ?? new EmailTodoSource();
+            var source = _sources.FirstOrDefault(candidate => candidate.Id == "outlook-web")
+                         ?? new OutlookWebTodoSource();
             var ai = host.Services.Get<IAiChatService>();
             TodoSourceResult? result = null;
 
@@ -491,7 +440,6 @@ public sealed class TodoBoardPlugin : PluginBase
                 {
                     Options = options,
                     Now = Now,
-                    ExplicitFiles = files,
                     Ai = ai,
                     Warn = message => warnings.Add(message),
                 };
@@ -501,10 +449,17 @@ public sealed class TodoBoardPlugin : PluginBase
 
             if (result is null) return;
 
+            if (result.Unavailable)
+            {
+                if (manual)
+                    host.ShowThought(T("OutlookUnavailableTitle"), result.Note);
+                return;
+            }
+
             if (result.ScannedMails == 0)
             {
                 if (manual)
-                    host.ShowThought(T("NoMailsTitle"), string.Format(T("NoMailsMsg"), options.InboxDirectory, options.WindowHours));
+                    host.ShowThought(T("NoMailsTitle"), string.Format(T("NoMailsMsg"), options.WindowHours));
                 return;
             }
 
@@ -603,7 +558,7 @@ public sealed class TodoBoardPlugin : PluginBase
             Scheduler.Register(
                 AutoImportJobId,
                 options.Cron,
-                () => ImportAsync(manual: false, files: null),
+                () => ImportAsync(manual: false),
                 T("AutoImportJobDesc"));
         }
         catch (Exception ex)

@@ -5,7 +5,6 @@ public static class TodoKeys
 {
     public const string StoreFile = "todo_store_file";
     public const string ReportDirectory = "todo_report_dir";
-    public const string InboxDirectory = "todo_inbox_dir";
     public const string Role = "todo_role";
     public const string FocusKeywords = "todo_focus_keywords";
     public const string WindowHours = "todo_window_hours";
@@ -29,8 +28,6 @@ public sealed class TodoOptions
     public string StoreFile { get; init; } = "";
 
     public string ReportDirectory { get; init; } = "";
-
-    public string InboxDirectory { get; init; } = "";
 
     public string Role { get; init; } = "";
 
@@ -62,9 +59,6 @@ public sealed class TodoOptions
         var reportDirectory = Value(get, TodoKeys.ReportDirectory);
         if (reportDirectory.Length == 0) reportDirectory = Path.Combine(documents, "todo_reports");
 
-        var inbox = Value(get, TodoKeys.InboxDirectory);
-        if (inbox.Length == 0) inbox = Path.Combine(documents, "email_inbox");
-
         var cron = Value(get, TodoKeys.Cron);
         if (cron.Length == 0) cron = DefaultCron;
 
@@ -72,7 +66,6 @@ public sealed class TodoOptions
         {
             StoreFile = storeFile,
             ReportDirectory = reportDirectory,
-            InboxDirectory = inbox,
             Role = Value(get, TodoKeys.Role),
             FocusKeywords = ParseKeywords(Value(get, TodoKeys.FocusKeywords)),
             WindowHours = ParseInt(get, TodoKeys.WindowHours, 24, 1, 168),

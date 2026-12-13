@@ -24,9 +24,6 @@ public sealed class TodoSourceContext
 
     public required DateTimeOffset Now { get; init; }
 
-    /// <summary>可选：显式文件列表（拖放导入时使用），为空则扫描配置目录。</summary>
-    public IReadOnlyList<string>? ExplicitFiles { get; init; }
-
     /// <summary>宿主 AI 能力；为 null 或没有可用来源时，来源应退回离线模板。</summary>
     public IAiChatService? Ai { get; init; }
 
@@ -45,6 +42,9 @@ public sealed class TodoSourceResult
     public string Note { get; set; } = "";
 
     public int ScannedMails { get; set; }
+
+    /// <summary>来源当前不可用（例如浏览器未登录），上层可回退到其它来源。</summary>
+    public bool Unavailable { get; set; }
 
     public void Warn(string message)
     {

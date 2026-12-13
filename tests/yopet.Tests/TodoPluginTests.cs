@@ -62,11 +62,11 @@ public class TodoPluginTests
     }
 
     [Fact]
-    public void Source_registry_finds_email_source()
+    public void Source_registry_finds_outlook_web_source()
     {
         var sources = TodoSourceRegistry.Discover();
 
-        Assert.Contains(sources, source => source.Id == "email");
+        Assert.Contains(sources, source => source.Id == "outlook-web");
         Assert.Contains(sources, source => source.Name.Length > 0);
     }
 
@@ -152,6 +152,23 @@ public class TodoPluginTests
     }
 
     [Fact]
+    public void Fyi_focus_without_action_does_not_create_draft()
+    {
+        var summary = new MailSummary
+        {
+            Mail = Mail(),
+            Category = SummaryVocabulary.Fyi,
+            Focus = true,
+            NeedMe = SummaryVocabulary.Pending,
+            Status = SummaryVocabulary.Open,
+            Summary = "知会类邮件，无需本人行动。",
+            TodoTitle = "",
+        };
+
+        Assert.Null(TodoDraftFactory.FromSummary(summary));
+    }
+
+    [Fact]
     public void Closed_fyi_email_is_not_turned_into_todo()
     {
         var summary = new MailSummary
@@ -211,62 +228,6 @@ public class TodoPluginTests
 
             Assert.True(store.Delete(item.Id));
             Assert.Empty(store.All);
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void Eml_reader_decodes_encoded_subject_and_base64_body()
-    {
-        var subject = Convert.ToBase64String(Encoding.UTF8.GetBytes("测试主题"));
-        var body = Convert.ToBase64String(Encoding.UTF8.GetBytes("请修复 BOM 数量问题。\r\nhttps://outlook.cloud.microsoft/mail/inbox/id/xyz"));
-
-        var raw = string.Join("\r\n",
-            $"Subject: =?UTF-8?B?{subject}?=",
-            "From: Meredith <meredith@example.com>",
-            "Date: Wed, 10 Dec 2026 02:27:00 +0800",
-            "Message-ID: <abc@example.com>",
-            "Content-Type: text/plain; charset=utf-8",
-            "Content-Transfer-Encoding: base64",
-            "",
-            body);
-
-        var mail = EmlReader.Read(Encoding.UTF8.GetBytes(raw), "sample.eml");
-
-        Assert.Equal("测试主题", mail.Subject);
-        Assert.Contains("Meredith", mail.From);
-        Assert.Contains("BOM", mail.Body);
-        Assert.Equal("https://outlook.cloud.microsoft/mail/inbox/id/xyz", mail.Url);
-        Assert.Equal(2026, mail.Date?.Year);
-    }
-
-    [Fact]
-    public void Text_reader_understands_mail_to_markdown_output()
-    {
-        var directory = Path.Combine(Path.GetTempPath(), "yopet-todo-tests", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-
-        try
-        {
-            var path = Path.Combine(directory, "mail.md");
-            File.WriteAllText(path, string.Join("\n",
-                "# BOM issue",
-                "",
-                "- **From**: Meredith <meredith@example.com>",
-                "- **Date**: 2026-12-10 02:27:00 +08:00",
-                "",
-                "请修复 BOM 数量计算问题。"));
-
-            var mail = TextMailReader.Read(path, Now);
-
-            Assert.NotNull(mail);
-            Assert.Equal("BOM issue", mail!.Subject);
-            Assert.Contains("Meredith", mail.From);
-            Assert.Contains("BOM", mail.Body);
-            Assert.Equal(10, mail.Date?.Day);
         }
         finally
         {

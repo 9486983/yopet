@@ -50,7 +50,7 @@ Hot-loadable plugin system with a rich SDK. Plugins are loaded from `plugins/` d
 | 📌 **PinTopPlugin** | Ctrl+Alt+T to toggle window always-on-top with customizable overlay borders |
 | 👾 **AgentHooksPlugin** | Unified monitoring for AI assistants (Reasonix, Claude Code, opencode) — tracks responses, commands, file changes |
 | 🔑 **AiQuotaPlugin** | Quota dashboard: DeepSeek balance + OpenCode Go subscription usage (rolling/weekly/monthly), plus an AI chat capability for other plugins (capabilities only, never keys) |
-| 📋 **TodoPlugin** | Personal todos: extract action items from email, list/edit/complete/delete, export a Markdown digest; calls AI through the host capability and never stores keys |
+| 📋 **TodoPlugin** | Personal todos: extract action items from a signed-in Outlook Web inbox + sent items, list/edit/complete/delete, export a Markdown digest; calls AI through the host capability and never stores keys |
 | 📁 **FileUtilityPlugin** | File details, MD5 hash, ZIP compression, open in explorer/notepad, copy path |
 | 🧘 **HealthReminder** | Sitting/eye/drink reminders with configurable intervals (now implemented as a plugin) |
 | 🤖 **AutomationPlugin** | Automation: start/stop external programs on a daily window, plus drag-and-drop `.py/.bat/.cmd/.ps1/.sh/.js/.vbs` scripts with run/edit/delete, cron scheduling and pet-click binding |
