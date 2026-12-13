@@ -18,12 +18,9 @@ public class FileRadialMenu : Window
 {
     private readonly List<FileActionConfig> _actions;
     private readonly PixelPoint _anchorCenter;
-    private readonly List<Border> _items = [];
-    private readonly List<Border> _highlights = [];
+    private readonly List<RadialMenuItemView> _items = [];
     private readonly bool[] _itemReady = [];
-    private Border? _tipCard;
-    private TextBlock? _tipTitle;
-    private TextBlock? _tipDesc;
+    private RadialMenuTipView? _tipCard;
     private DispatcherTimer? _cursorTimer;
     private readonly Action<FileActionConfig>? _onActivate;
     private bool _closed;
@@ -87,46 +84,10 @@ public class FileRadialMenu : Window
             var cx = _menuSize / 2 + _radius * Math.Cos(angle);
             var cy = _menuSize / 2 + _radius * Math.Sin(angle);
 
-            var nameBlock = new TextBlock
-            {
-                Text = YopetIcons.DisplayText(action.Name),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                FontWeight = FontWeight.SemiBold,
-                MaxWidth = _itemSize - 8,
-                TextAlignment = TextAlignment.Center,
-                TextWrapping = TextWrapping.Wrap,
-                MaxLines = 2,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            };
-            ArcTokens.Bind(nameBlock, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
-            ArcTokens.Bind(nameBlock, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeXS);
-
-            var content = new StackPanel
-            {
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Spacing = 2,
-                Children =
-                {
-                    YopetIcons.Create(action.Emoji, 18),
-                    nameBlock,
-                },
-            };
-
-            var highlight = new Border
-            {
-                CornerRadius = new CornerRadius(12),
-                Opacity = 0,
-                IsHitTestVisible = false,
-            };
-            ArcTokens.Bind(highlight, Border.BackgroundProperty, ArcDesignTokenKind.AccentSubtle);
-
-            var btn = new Border
+            var item = new RadialMenuItemView
             {
                 Width = _itemSize,
                 Height = _itemSize,
-                CornerRadius = new CornerRadius(12),
-                BorderThickness = new Thickness(1),
                 Cursor = new Cursor(StandardCursorType.Hand),
                 Opacity = 0,
                 RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
@@ -135,63 +96,24 @@ public class FileRadialMenu : Window
                 {
                     new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(100), Easing = new CubicEaseOut() },
                 },
-                Child = new Grid
-                {
-                    Children = { highlight, content },
-                },
+                ItemName = YopetIcons.DisplayText(action.Name),
+                Icon = YopetIcons.Create(action.Emoji, 18),
             };
-            ArcTokens.Bind(btn, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceRaised);
-            ArcTokens.Bind(btn, Border.BorderBrushProperty, ArcDesignTokenKind.Border);
 
-            Canvas.SetLeft(btn, cx - halfItem);
-            Canvas.SetTop(btn, cy - halfItem);
-            canvas.Children.Add(btn);
-            _items.Add(btn);
-            _highlights.Add(highlight);
+            Canvas.SetLeft(item, cx - halfItem);
+            Canvas.SetTop(item, cy - halfItem);
+            canvas.Children.Add(item);
+            _items.Add(item);
         }
 
         // 悬停在某个选项上时，在菜单中心显示功能说明（始终位于宠物附近，不会被屏幕边缘裁掉）
-        _tipTitle = new TextBlock
-        {
-            FontWeight = FontWeight.SemiBold,
-            TextWrapping = TextWrapping.Wrap,
-            TextAlignment = TextAlignment.Center,
-            MaxLines = 1,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
-        ArcTokens.Bind(_tipTitle, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
-        ArcTokens.Bind(_tipTitle, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeSM);
-
-        _tipDesc = new TextBlock
-        {
-            TextWrapping = TextWrapping.Wrap,
-            TextAlignment = TextAlignment.Center,
-            MaxLines = 2,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            IsVisible = false,
-        };
-        ArcTokens.Bind(_tipDesc, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
-        ArcTokens.Bind(_tipDesc, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeXS);
-
-        _tipCard = new Border
+        _tipCard = new RadialMenuTipView
         {
             Width = TipWidth,
             Height = TipHeight,
-            Padding = new Thickness(8, 4),
-            CornerRadius = new CornerRadius(10),
-            BorderThickness = new Thickness(1),
-            IsHitTestVisible = false,
-            IsVisible = false,
             ZIndex = 20,
-            Child = new StackPanel
-            {
-                Spacing = 1,
-                VerticalAlignment = VerticalAlignment.Center,
-                Children = { _tipTitle, _tipDesc },
-            },
+            IsHitTestVisible = false,
         };
-        ArcTokens.Bind(_tipCard, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceRaised);
-        ArcTokens.Bind(_tipCard, Border.BorderBrushProperty, ArcDesignTokenKind.Accent);
 
         Canvas.SetLeft(_tipCard, (_menuSize - TipWidth) / 2);
         Canvas.SetTop(_tipCard, (_menuSize - TipHeight) / 2);
@@ -309,13 +231,13 @@ public class FileRadialMenu : Window
         }
     }
 
-    private async Task AnimateItemIn(Border item, int index)
+    private async Task AnimateItemIn(Control item, int index)
     {
         await AnimateScale(item, 0.6, 1.0, ItemScaleDurationMs, new CubicEaseOut());
         _itemReady[index] = true;
     }
 
-    private static async Task AnimateScale(Border item, double from, double to, int ms, Easing easing)
+    private static async Task AnimateScale(Control item, double from, double to, int ms, Easing easing)
     {
         var frames = ms / 16;
         for (var f = 0; f <= frames; f++)
@@ -358,23 +280,18 @@ public class FileRadialMenu : Window
         var idx = FindNearestIndex(pt);
         if (idx == _hoveredIndex) return;
 
-        if (_hoveredIndex >= 0 && _hoveredIndex < _highlights.Count)
-        {
-            _highlights[_hoveredIndex].Opacity = 0;
-            _items[_hoveredIndex].BorderThickness = new Thickness(1);
-        }
-        if (idx >= 0 && idx < _highlights.Count)
-        {
-            _highlights[idx].Opacity = 1;
-            _items[idx].BorderThickness = new Thickness(2);
-        }
+        if (_hoveredIndex >= 0 && _hoveredIndex < _items.Count)
+            _items[_hoveredIndex].IsHighlighted = false;
+
+        if (idx >= 0 && idx < _items.Count)
+            _items[idx].IsHighlighted = true;
         _hoveredIndex = idx;
         UpdateTip(idx);
     }
 
     private void UpdateTip(int idx)
     {
-        if (_tipCard == null || _tipTitle == null || _tipDesc == null) return;
+        if (_tipCard == null) return;
 
         if (idx < 0 || idx >= _actions.Count || idx >= _items.Count)
         {
@@ -383,9 +300,8 @@ public class FileRadialMenu : Window
         }
 
         var action = _actions[idx];
-        _tipTitle.Text = YopetIcons.DisplayText(action.Name);
-        _tipDesc.Text = action.Description ?? "";
-        _tipDesc.IsVisible = !string.IsNullOrWhiteSpace(_tipDesc.Text);
+        _tipCard.Title = YopetIcons.DisplayText(action.Name);
+        _tipCard.Detail = action.Description ?? "";
         _tipCard.IsVisible = true;
     }
 

@@ -18,16 +18,8 @@ public class UiXamlInventoryTests
     ];
 
     /// <summary>剩余手搓布局的许可配额（只减不增）。</summary>
-    private static readonly Dictionary<string, int> Quota = new(StringComparer.OrdinalIgnoreCase)
-    {
-        // 径向菜单的扇形定位是几何计算，本来就不该进 XAML
-        // 径向菜单：扇形坐标是运行时算出来的，容器本身也参与定位
-        ["FileRadialMenu.cs"] = 6,
-        // 选项按钮里的「标题 + 说明」两行叠放
-        ["PromptDialog.cs"] = 1,
-        // 固定 448×72 的状态条外壳（高度跟随动画的锚点）
-        ["AgentApprovalView.cs"] = 1,
-    };
+    /// <summary>剩余手搓布局的许可配额 —— 现在是 0：界面全部由 XAML 定义。</summary>
+    private static readonly Dictionary<string, int> Quota = new(StringComparer.OrdinalIgnoreCase);
 
     private static string RepoRoot()
     {

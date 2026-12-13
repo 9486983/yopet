@@ -1,0 +1,12 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="yopet.Views.TextStack"
+             x:CompileBindings="False">
+
+  <!-- 两行文本：主标题 + 可选说明。按钮内容、选项内容都用它，排版在 XAML。 -->
+  <StackPanel Name="Root" Spacing="0">
+    <TextBlock Name="TitleBlock" TextWrapping="Wrap" />
+    <TextBlock Name="DetailBlock" IsVisible="False" TextWrapping="Wrap" />
+  </StackPanel>
+
+</UserControl>

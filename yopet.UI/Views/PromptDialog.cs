@@ -148,36 +148,15 @@ public static class PromptDialog
 
         if (!string.IsNullOrWhiteSpace(option.Description))
         {
-            var label = new TextBlock
+            var stack = new TextStack
             {
-                Text = option.Label,
-                TextWrapping = TextWrapping.Wrap,
-                FontWeight = FontWeight.SemiBold,
-            };
-            ArcTokens.Bind(label, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeSM);
-
-            var description = new TextBlock
-            {
-                Text = option.Description,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 1, 0, 0),
-                LineHeight = 17,
-            };
-            ArcTokens.Bind(description, TextBlock.ForegroundProperty, ArcDesignTokenKind.TextSecondary);
-            ArcTokens.Bind(description, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeXS);
-
-            if (option.Kind == PromptOptionKind.Primary)
-            {
-                var theme = ArcUi.CurrentTheme;
-                label.Foreground = new SolidColorBrush(theme.OnAccent);
-                description.Foreground = new SolidColorBrush(theme.OnAccent) { Opacity = 0.85 };
-            }
-
-            button.Content = new StackPanel
-            {
+                Title = option.Label,
+                Detail = option.Description,
                 Spacing = 0,
-                Children = { label, description },
+                OnAccent = option.Kind == PromptOptionKind.Primary,
             };
+
+            button.Content = stack;
         }
 
         return button;

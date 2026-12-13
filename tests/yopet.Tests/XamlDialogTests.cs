@@ -70,6 +70,30 @@ public class XamlDialogTests
     }
 
     [AvaloniaFact]
+    public void Radial_menu_item_renders_name_and_highlight()
+    {
+        var item = new RadialMenuItemView
+        {
+            Width = 56,
+            Height = 56,
+            ItemName = "发送到",
+            Icon = new TextBlock { Text = "📤" },
+        };
+        item.IsHighlighted = true;
+
+        var window = new Window { Width = 220, Height = 220, Content = item };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        var texts = item.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
+        Assert.Contains("发送到", texts);
+        Assert.Contains("📤", texts);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void Dialog_scaffold_hosts_content_and_actions()
     {
         var scaffold = new DialogScaffoldView(maxBodyHeight: 280, contentSpacing: 10, rightPadding: 12);

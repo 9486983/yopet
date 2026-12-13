@@ -46,12 +46,7 @@ public sealed class AgentApprovalView : IDialogView<string?>
         status.DenyRequested += (_, _) => _result.TrySetResult(config.RejectValue);
         status.OpenRunRequested += (_, _) => _result.TrySetResult(config.AlwaysValue);
 
-        var content = new StackPanel
-        {
-            Width = 448,
-            Height = 72,
-            Children = { status },
-        };
+        var content = new StatusFrame { Inner = status };
 
         IDisposable? heightFollower = null;
         void FollowSurface()
