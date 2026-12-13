@@ -70,6 +70,45 @@ public class XamlDialogTests
     }
 
     [AvaloniaFact]
+    public void List_row_view_renders_title_subtitle_and_actions()
+    {
+        var row = new ListRowView { Title = "开工环境", Subtitle = "每天 09:00" };
+        row.AddAction(new TKCode.Arc.Button { Content = "停止" });
+
+        var window = new Window { Width = 320, Height = 120, Content = row };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        var texts = row.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
+        Assert.Contains("开工环境", texts);
+        Assert.Contains("每天 09:00", texts);
+        Assert.Single(row.GetVisualDescendants().OfType<TKCode.Arc.Button>());
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void List_card_view_renders_media_and_title()
+    {
+        var card = new ListCardView
+        {
+            Title = "kirby",
+            Media = new TextBlock { Text = "cover" },
+        };
+
+        var window = new Window { Width = 360, Height = 240, Content = card };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        var texts = card.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
+        Assert.Contains("cover", texts);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void Confirm_dialog_result_completes_on_confirm()
     {
         var view = new ConfirmDialogView(new ConfirmDialogViewModel

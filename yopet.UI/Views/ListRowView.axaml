@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:yopet.UI.Components"
+             x:Class="yopet.Views.ListRowView"
+             x:CompileBindings="False">
+
+  <!-- 列表行：标题 + 次要说明 + 右侧操作。排版在这里，数据和回调由 ListDialog 注入。 -->
+  <c:YopetSurface Padding="10,7" MinHeight="46">
+    <Grid ColumnDefinitions="*,Auto">
+      <StackPanel Grid.Column="0"
+                  Name="TextArea"
+                  Spacing="1"
+                  VerticalAlignment="Center"
+                  Background="Transparent">
+        <TextBlock Name="TitleBlock"
+                   FontWeight="Medium"
+                   TextWrapping="NoWrap"
+                   TextTrimming="CharacterEllipsis" />
+        <TextBlock Name="SubtitleBlock"
+                   IsVisible="False"
+                   TextWrapping="NoWrap"
+                   TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="1"
+                  Name="ActionArea"
+                  Orientation="Horizontal"
+                  Spacing="2"
+                  VerticalAlignment="Center" />
+    </Grid>
+  </c:YopetSurface>
+</UserControl>

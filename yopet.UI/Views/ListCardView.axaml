@@ -1,0 +1,15 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             x:Class="yopet.Views.ListCardView"
+             x:CompileBindings="False">
+
+  <!-- 卡片网格单元：封面 / 兜底图标 + 标题。排版在这里，数据由 ListDialog 注入。 -->
+  <arc:Card Name="Card"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Top">
+    <arc:Card.Media>
+      <ContentControl Name="MediaHost" />
+    </arc:Card.Media>
+  </arc:Card>
+</UserControl>

@@ -1,0 +1,34 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                   xmlns:c="clr-namespace:yopet.UI.Components"
+             x:CompileBindings="False">
+  <c:YopetDialogCard Name="Card"
+                     Icon="Settings"
+                     Width="460"
+                     MaxHeight="720">
+
+  <!-- 设置中心外壳：选择器 / 内容区 / 状态行 / 底部保存。
+       各控件由代码创建（需要本地化文案与主题），但**排版在这里**。 -->
+  <c:YopetDialogCard.Body>
+    <StackPanel Spacing="12">
+      <ContentControl Name="SelectorHost" />
+      <ScrollViewer Name="ContentScroll"
+                    Height="360"
+                    MaxHeight="360"
+                    HorizontalScrollBarVisibility="Disabled">
+        <Border Padding="0,0,12,0">
+          <StackPanel Name="ContentPanel" Spacing="14" />
+        </Border>
+      </ScrollViewer>
+      <TextBlock Name="StatusText"
+                 TextWrapping="Wrap"
+                 MinHeight="20" />
+    </StackPanel>
+  </c:YopetDialogCard.Body>
+
+  <c:YopetDialogCard.Actions>
+    <ContentControl Name="ActionsHost" HorizontalAlignment="Right" />
+  </c:YopetDialogCard.Actions>
+
+  </c:YopetDialogCard>
+</UserControl>

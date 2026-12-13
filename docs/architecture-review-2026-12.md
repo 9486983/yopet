@@ -36,6 +36,8 @@
 | 插件权限**静态核验**（元数据扫描 vs 声明） | ✅ | `PluginPermissionAudit`：检测 Process/Filesystem/Network/Clipboard 引用，未声明即告警 |
 | UI 归一：弹窗外壳属性改 `StyledProperty` | ✅ | XAML 里赋 `Title/Body/Actions/Compact` 现在真的生效（之前是 CLR 属性会被静默忽略） |
 | UI 归一：弹窗 XAML 化（确认框 / 输入框） | ✅ | `ConfirmDialogView.axaml`、`InputDialogView.axaml`（ViewModel + 编译绑定），3 项 headless 测试 |
+| UI 归一：`ListDialog` 视觉层 XAML 化 | ✅ | `ListRowView.axaml`（标题/副标题/操作区）、`ListCardView.axaml`（封面卡片），行为不变 |
+| UI 归一：`UnifiedSettingsView` 外壳 XAML 化 | ✅ | `UnifiedSettingsView.axaml`（选择器/内容区/状态行/保存），1 项 headless 测试 |
 
 ---
 
@@ -94,10 +96,13 @@ Quartz 的线程池在这个量级上并不吃内存，真正的开销是它的�
 已全部改成 `StyledProperty`；并已用这条路径把 `ConfirmDialog`、`InputDialog` 完整搬到 XAML
 （ViewModel + 编译绑定 + headless 断言），证明模式可用。
 
-**真正剩余的**：`ListDialog`(371) 与 `UnifiedSettingsView`(548) 的 XAML 化。
-两者都是**配置驱动的动态界面**（列/行/操作由 `ListDialogConfig` 运行时决定），
-需要先建行 ViewModel + `ItemsControl` + `DataTemplate`，属于重写渲染层，
-且必须逐屏截图比对（headless 只验证结构，不验证像素）——不适合盲改。
+**已完成**：`ListDialog` 的行与卡片单元、`UnifiedSettingsView` 的外壳都已迁到 XAML
+（`ListRowView.axaml` / `ListCardView.axaml` / `UnifiedSettingsView.axaml`），
+排版在 XAML、数据与回调仍在代码，行为与原来逐项对齐，并有 4 项 headless 断言。
+
+**剩余的取舍**：字段级控件没有再拆分——`PluginConfigField` 的每种类型最终都落到
+Arc 的 `Input` / `NumberField` / `Switch` / `Select` / `Textarea`，label 与 description 是
+这几个组件的自带属性，再包一层 XAML 只会多一层嵌套。
 
 ### FluentTheme：先误判，后实测删掉（含更正）
 

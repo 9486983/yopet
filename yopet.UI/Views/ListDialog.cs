@@ -189,16 +189,6 @@ public static class ListDialog
 
         foreach (var row in items)
         {
-            var actions = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 2,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            foreach (var column in actionColumns)
-                foreach (var action in column.RowActions ?? [])
-                    actions.Children.Add(BuildRowAction(action, row));
-
             var titleKey = string.IsNullOrEmpty(config.CardTextKey)
                 ? textColumns.FirstOrDefault()?.Key
                 : config.CardTextKey;
@@ -209,48 +199,19 @@ public static class ListDialog
                 .Select(column => row.GetValueOrDefault(column.Key, ""))
                 .Where(value => !string.IsNullOrWhiteSpace(value)));
 
-            var text = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
-
-            var titleBlock = new TextBlock
+            var rowView = new ListRowView
             {
-                Text = title,
-                FontWeight = FontWeight.Medium,
-                TextWrapping = TextWrapping.NoWrap,
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                Title = title,
+                Subtitle = subtitle,
             };
-            ArcTokens.Bind(titleBlock, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
-            ArcTokens.Bind(titleBlock, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeSM);
-            text.Children.Add(titleBlock);
-            if (!string.IsNullOrEmpty(title)) ToolTip.SetTip(titleBlock, title);
 
-            if (!string.IsNullOrWhiteSpace(subtitle))
-            {
-                var sub = new TextBlock
-                {
-                    Text = subtitle,
-                    TextWrapping = TextWrapping.NoWrap,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                };
-                ArcTokens.Bind(sub, TextBlock.ForegroundProperty, ArcDesignTokenKind.TextSecondary);
-                ArcTokens.Bind(sub, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeXS);
-                text.Children.Add(sub);
-            }
+            foreach (var column in actionColumns)
+                foreach (var action in column.RowActions ?? [])
+                    rowView.AddAction(BuildRowAction(action, row));
 
-            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            Grid.SetColumn(text, 0);
-            Grid.SetColumn(actions, 1);
-            grid.Children.Add(text);
-            grid.Children.Add(actions);
+            rowView.Clicked += () => close(row);
 
-            // 只有点文字区才「选中」，避免点操作按钮时顺手关掉弹窗
-            text.PointerPressed += (_, _) => close(row);
-
-            rows.Children.Add(new YopetSurface
-            {
-                Padding = new Thickness(10, 7),
-                MinHeight = 46,
-                Child = grid,
-            });
+            rows.Children.Add(rowView);
         }
 
         return rows;
@@ -321,11 +282,9 @@ public static class ListDialog
 
         foreach (var row in items)
         {
-            var card = new TKCode.Arc.Card
+            var card = new ListCardView
             {
                 Title = row.GetValueOrDefault(textKey, ""),
-                VerticalAlignment = VerticalAlignment.Top,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
             };
 
             var imagePath = config.CardImageProvider?.Invoke(row);
@@ -352,7 +311,7 @@ public static class ListDialog
                 card.Media = fallbackIcon;
             }
 
-            card.PointerPressed += async (_, _) =>
+            card.Clicked += async () =>
             {
                 if (config.OnCardClick is not null && !await config.OnCardClick(row))
                     return;

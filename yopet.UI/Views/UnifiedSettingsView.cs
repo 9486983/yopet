@@ -38,9 +38,13 @@ public sealed class UnifiedSettingsView : UserControl
 
     public UnifiedSettingsView(IPluginHost host)
     {
+        // 这个页面需要 IPluginHost 才能构造，所以不用 x:Class（Avalonia 要求 x:Class 有公共无参构造）。
+        // 界面作为资源加载，命名控件通过 FindControl 取。
+        var root = (Control)Avalonia.Markup.Xaml.AvaloniaXamlLoader.Load(
+            new Uri("avares://yopet.UI/Views/UnifiedSettingsView.axaml"));
+        Content = root;
+
         _host = host;
-        Width = 460;
-        MaxHeight = 720;
 
         var themeId = _host.GetConfig("st_theme") ?? (_host.GetDarkTheme() ? "dark" : "light");
         _themePicker = new ThemePicker(ArcUi.ThemeChoices, themeId, OnThemeSelected);
@@ -52,47 +56,21 @@ public sealed class UnifiedSettingsView : UserControl
         };
         _selector.SelectionChanged += (_, _) => OnSectionChanged();
 
-        _content = new StackPanel { Spacing = 14 };
-        _contentScroll = new ScrollViewer
-        {
-            Content = new Border
-            {
-                Padding = new Thickness(0, 0, 12, 0),
-                Child = _content,
-            },
-            Height = 360,
-            MaxHeight = 360,
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-        };
-
-        _status = new TextBlock
-        {
-            TextWrapping = TextWrapping.Wrap,
-            MinHeight = 20,
-        };
+        _content = root.FindControl<StackPanel>("ContentPanel")!;
+        _contentScroll = root.FindControl<ScrollViewer>("ContentScroll")!;
+        _status = root.FindControl<TextBlock>("StatusText")!;
+        _card = root.FindControl<YopetDialogCard>("Card")!;
+        var selectorHost = root.FindControl<ContentControl>("SelectorHost")!;
+        var actionsHost = root.FindControl<ContentControl>("ActionsHost")!;
         TKCode.Arc.ArcTokens.Bind(_status, TextBlock.ForegroundProperty,
             TKCode.Arc.DesignTokens.ArcDesignTokenKind.Danger);
         TKCode.Arc.ArcTokens.Bind(_status, TextBlock.FontSizeProperty,
             TKCode.Arc.DesignTokens.ArcDesignTokenKind.TypeSM);
 
         _saveButton = YopetActions.Primary(T("Save"));
-        _card = new YopetDialogCard
-        {
-            Title = T("SettingsCenter"),
-            Icon = LucideIconKind.Settings,
-            Body = new StackPanel
-            {
-                Spacing = 12,
-                Children = { _selector, _contentScroll, _status },
-            },
-            Actions = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 8,
-                Children = { _saveButton },
-            },
-        };
-        Content = _card;
+        _card.Title = T("SettingsCenter");
+        selectorHost.Content = _selector;
+        actionsHost.Content = _saveButton;
 
         _saveButton.Click += (_, _) => SaveCurrentSection(showStatus: true);
         _host.LanguageChanged += OnLanguageChanged;
