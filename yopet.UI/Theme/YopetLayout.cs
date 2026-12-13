@@ -12,6 +12,9 @@ public static class YopetLayout
     /// <summary>设置类弹窗的固定高度（DIP）。够放下选择器 + 6~7 行字段，下拉框展开也不会超出窗口。</summary>
     public const double DialogHeight = 420;
 
+    /// <summary>弹窗里内容列表的高度（设置中心、自动化中心共用，避免各页高度不一）。</summary>
+    public const double DialogBodyHeight = 250;
+
     /// <summary>下拉框展开后的最大高度，超出的列表改为内部滚动。</summary>
     public const double DropDownMaxHeight = 260;
 

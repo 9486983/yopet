@@ -20,7 +20,7 @@ public sealed record ScriptRowView(string File, string Schedule, string Binding,
 /// 自动化中心 —— 右键菜单唯一入口。
 /// 定时程序和脚本都以行内列表展示，操作直接在行上完成。
 /// </summary>
-public sealed class AutomationCenterView : UserControl
+public sealed class AutomationCenterView : UserControl, IDialogPage
 {
     private readonly Func<IReadOnlyList<CenterRow>> _loadPrograms;
     private readonly Func<CenterRow, Task> _run;
@@ -39,6 +39,8 @@ public sealed class AutomationCenterView : UserControl
 
     private readonly StackPanel _programRows;
     private readonly StackPanel _scriptRows;
+    private readonly TKCode.Arc.Button _addButton;
+    private YopetDialogCard? _shell;
 
     public AutomationCenterView(
         Func<IReadOnlyList<CenterRow>> loadPrograms,
@@ -72,16 +74,14 @@ public sealed class AutomationCenterView : UserControl
         var subscription = subscribe(() => Avalonia.Threading.Dispatcher.UIThread.Post(ReloadScripts));
         DetachedFromVisualTree += (_, _) => subscription.Dispose();
 
-        Width = 360;
-
         _programRows = new StackPanel { Spacing = 6 };
         _scriptRows = new StackPanel { Spacing = 6 };
 
         var programHeader = SectionTitle(_t("CenterPrograms"));
 
         // 新增程序放标题行右上角，和其他页面一样：图标按钮 + tooltip
-        var addButton = IconButton(LucideIconKind.Plus, _t("CenterAdd"));
-        addButton.Click += async (_, _) => { await _add(); ReloadPrograms(); };
+        _addButton = IconButton(LucideIconKind.Plus, _t("CenterAdd"));
+        _addButton.Click += async (_, _) => { await _add(); ReloadPrograms(); };
 
         var scriptHeader = SectionTitle(_t("CenterScripts"));
         var scriptHint = Muted(_t("CenterScriptsHint"), 10);
@@ -99,33 +99,35 @@ public sealed class AutomationCenterView : UserControl
             },
         };
 
-        var card = new YopetDialogCard
+        // 外壳（圆角/标题行/宽高）由宿主 DialogPageHost 提供，这里只给内容区。
+        // 列表高度跟设置中心一致，避免这一页比别的页高一截。
+        Content = new ScrollViewer
         {
-            Title = _t("CenterTitle"),
-            Icon = LucideIconKind.Bot,
-            Compact = true,
-            Width = 360,
-            HeaderActions = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 6,
-                Children = { addButton },
-            },
-            Body = new ScrollViewer
-            {
-                Content = body,
-                MaxHeight = 380,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            },
+            Content = body,
+            MaxHeight = yopet.UI.Theme.YopetLayout.DialogBodyHeight,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
-
-        Content = card;
         ReloadPrograms();
         ReloadScripts();
     }
 
+    // ── IDialogPage：外壳由宿主创建，页面只声明标题/图标/标题行操作 ──
+    public string? Title => _t("CenterTitle");
+
+    public LucideIconKind? Icon => LucideIconKind.Bot;
+
+    public Control? HeaderActions => _addButton;
+
+    public void AttachShell(YopetDialogCard card)
+    {
+        _shell = card;
+        card.Title = Title ?? "";
+    }
+
     private void ReloadPrograms()
     {
+        // 语言切换时标题跟着变（外壳是宿主的，这里只回写标题）
+        if (_shell is not null) _shell.Title = Title ?? "";
         _programRows.Children.Clear();
 
         var items = _loadPrograms();
