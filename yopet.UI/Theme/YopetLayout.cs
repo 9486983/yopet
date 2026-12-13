@@ -13,7 +13,7 @@ public static class YopetLayout
     public const double DialogMinWidth = 340;
 
     /// <summary>主题色卡这一档的最小可读宽度（6 个并排所需的宽度由它算）。</summary>
-    public const double SwatchMinWidth = 56;
+    public const double SwatchMinWidth = 46;
 
     /// <summary>控件之间的统一间距。</summary>
     public const double Gap = 8;

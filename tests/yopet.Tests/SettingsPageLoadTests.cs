@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.LogicalTree;
@@ -161,20 +162,27 @@ public class SettingsPageLoadTests
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
 
+        // 主题色卡有自己的横向滚动（故意可滚），不算页面溢出
+        var pickers = page.GetVisualDescendants().OfType<yopet.UI.Components.ThemePicker>().ToList();
         var overflows = page.GetVisualDescendants().OfType<ScrollViewer>()
+            .Where(sv => !pickers.Any(p => p.IsVisualAncestorOf(sv) || ReferenceEquals(p, sv.Parent)))
             .Where(sv => sv.Extent.Width > sv.Viewport.Width + 0.5)
             .Select(sv => $"{sv.Extent.Width:0.#} > {sv.Viewport.Width:0.#}")
             .ToList();
-        var picker = page.GetVisualDescendants().OfType<yopet.UI.Components.ThemePicker>().FirstOrDefault();
+        // 色卡必须保持一排（放不下就横向滚动，不许换行）
+        var picker = pickers.FirstOrDefault();
         var pickerOverflow = picker is not null && picker.DesiredSize.Width > page.Bounds.Width + 0.5
             ? $"{picker.DesiredSize.Width:0.#} > {page.Bounds.Width:0.#}"
             : null;
+        var grid = picker?.GetVisualDescendants().OfType<UniformGrid>().FirstOrDefault();
+        var pickerColumns = grid?.Columns ?? 0;
 
         window.Close();
 
         // 全局宽度下不允许出现横向滚动 / 内容超宽（色卡会自动换成两行）
         Assert.Empty(overflows);
         Assert.Null(pickerOverflow);
+        if (picker is not null) Assert.True(pickerColumns >= 6, $"色卡列数={pickerColumns}，应保持一排");
     }
 
     [AvaloniaFact]

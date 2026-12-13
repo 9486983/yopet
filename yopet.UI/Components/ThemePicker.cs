@@ -38,8 +38,7 @@ public sealed class ThemePicker : UserControl
         ArcTokens.Bind(_title, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
         ArcTokens.Bind(_title, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeSM);
 
-        // 列数随可用宽度自适应：一行放得下就一行，放不下就 3+3 两行，
-        // 不要把整页宽度撑大（那会逼得所有字段框都变宽）
+        // 永远一排：放不下就横向滚动，不要换行、也不要把页面撑宽
         _grid = new UniformGrid
         {
             Columns = Math.Max(1, choices.Count),
@@ -80,6 +79,7 @@ public sealed class ThemePicker : UserControl
 
             var card = new Border
             {
+                MinWidth = yopet.UI.Theme.YopetLayout.SwatchMinWidth,
                 Padding = new Thickness(6),
                 CornerRadius = new CornerRadius(8),
                 BorderThickness = new Thickness(2),
@@ -101,30 +101,20 @@ public sealed class ThemePicker : UserControl
 
         Content = new StackPanel
         {
-            Spacing = 8,
-            Children = { _title, grid },
+            Spacing = yopet.UI.Theme.YopetLayout.Gap,
+            Children =
+            {
+                _title,
+                new ScrollViewer
+                {
+                    Content = grid,
+                    HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                    VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                },
+            },
         };
 
         UpdateSelection();
-    }
-
-    protected override void OnSizeChanged(SizeChangedEventArgs e)
-    {
-        base.OnSizeChanged(e);
-        UpdateColumns(e.NewSize.Width);
-    }
-
-    private void UpdateColumns(double width)
-    {
-        if (width <= 0 || _choices.Count == 0) return;
-
-        var need = _choices.Count * yopet.UI.Theme.YopetLayout.SwatchMinWidth
-                   + (_choices.Count - 1) * yopet.UI.Theme.YopetLayout.Gap;
-        var columns = width >= need
-            ? _choices.Count
-            : Math.Max(1, Math.Min(_choices.Count, width >= need / 2d ? (_choices.Count + 1) / 2 : 1));
-
-        if (_grid.Columns != columns) _grid.Columns = columns;
     }
 
     public void Select(string id)
