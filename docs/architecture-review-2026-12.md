@@ -29,7 +29,8 @@
 | 配置 schema 版本 + 迁移链 | ✅ | `AppConfig.SchemaVersion`、`ConfigMigrations` |
 | 插件失败隔离（回调异常边界、SDK 不匹配诊断） | ✅ | `PluginCallbacks`、`PluginLifecycleManager` |
 | UI 归一：删 FluentTheme | ❌ 实测不可行 | 见下方「FluentTheme 结论」 |
-| UI 归一：6 套弹窗外壳收成 1 套、字号 token 化 | ⏳ 未做 | 纯视觉改动，需逐屏比对 |
+| UI 归一：自绘区字号 token 化 | ✅ | 核心 UI 硬编码 `FontSize` 由 7 处降到 0，全部走 `ArcTokens.Bind(...TypeXS/TypeSM)` |
+| UI 归一：6 套弹窗外壳收成 1 套 | ⏳ 未做 | 纯视觉改动，需逐屏比对，见下方计划 |
 | 插件权限声明 | ⏳ 未做 | — |
 
 ---
@@ -68,6 +69,15 @@
 
 **诚实结论**：内存基本没动（占用主要在 Avalonia 渲染与 13 个插件自身），**CPU 与冷启动有明确改善**；
 Quartz 的线程池在这个量级上并不吃内存，真正的开销是它的调度线程与同步阻塞 API。
+
+### UI 归一的剩余计划（需要人眼确认，未盲改）
+
+1. `ListDialog` / `PluginConfigDialog` / `PromptDialog` / `InputDialog` / `ConfirmDialog` 五套外壳里，
+   重复的是「标题行 + 右上角关闭 + 圆角 + 内边距」。`ArcDialogCard` 已经具备这三件事，
+   收敛方式是把各弹窗的 body 交给 `DialogPageHost.Prepare(...)`，删掉各自画的标题行。
+2. 每个弹窗改完后需要截图对比一次（当前无法自动化：headless 只验证结构，不验证像素）。
+3. 自建的 `Arc*` 组件建议改名 `YopetDialogCard` / `YopetSurface` / `YopetActions`，
+   避免与 TKCode.Arc 的真组件同名（纯重命名，编译期可验证）。
 
 ### FluentTheme 结论（实测，不是遗漏）
 

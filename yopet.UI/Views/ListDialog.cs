@@ -214,12 +214,12 @@ public static class ListDialog
             var titleBlock = new TextBlock
             {
                 Text = title,
-                FontSize = 12,
                 FontWeight = FontWeight.Medium,
                 TextWrapping = TextWrapping.NoWrap,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
             ArcTokens.Bind(titleBlock, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
+            ArcTokens.Bind(titleBlock, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeSM);
             text.Children.Add(titleBlock);
             if (!string.IsNullOrEmpty(title)) ToolTip.SetTip(titleBlock, title);
 
@@ -228,11 +228,11 @@ public static class ListDialog
                 var sub = new TextBlock
                 {
                     Text = subtitle,
-                    FontSize = 10,
                     TextWrapping = TextWrapping.NoWrap,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                 };
                 ArcTokens.Bind(sub, TextBlock.ForegroundProperty, ArcDesignTokenKind.TextSecondary);
+                ArcTokens.Bind(sub, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeXS);
                 text.Children.Add(sub);
             }
 

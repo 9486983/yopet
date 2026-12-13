@@ -491,7 +491,8 @@ public partial class PetWindow : Window
             button.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
             button.HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left;
             button.MinHeight = 28;
-            button.FontSize = 11.5;
+            TKCode.Arc.ArcTokens.Bind(button, TemplatedControl.FontSizeProperty,
+                TKCode.Arc.DesignTokens.ArcDesignTokenKind.TypeSM);
             button.Padding = new Thickness(7, 0);
             button.Click += (_, _) =>
             {
@@ -507,7 +508,6 @@ public partial class PetWindow : Window
             {
                 Text = YopetIcons.DisplayText(text),
                 TextWrapping = TextWrapping.Wrap,
-                FontSize = 9.5,
                 FontWeight = Avalonia.Media.FontWeight.SemiBold,
                 Opacity = 0.72,
                 IsHitTestVisible = false,

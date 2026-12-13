@@ -90,7 +90,6 @@ public class FileRadialMenu : Window
             var nameBlock = new TextBlock
             {
                 Text = YopetIcons.DisplayText(action.Name),
-                FontSize = 10,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 FontWeight = FontWeight.SemiBold,
                 MaxWidth = _itemSize - 8,
@@ -100,6 +99,7 @@ public class FileRadialMenu : Window
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
             ArcTokens.Bind(nameBlock, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
+            ArcTokens.Bind(nameBlock, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeXS);
 
             var content = new StackPanel
             {
@@ -153,7 +153,6 @@ public class FileRadialMenu : Window
         // 悬停在某个选项上时，在菜单中心显示功能说明（始终位于宠物附近，不会被屏幕边缘裁掉）
         _tipTitle = new TextBlock
         {
-            FontSize = 11,
             FontWeight = FontWeight.SemiBold,
             TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center,
@@ -161,10 +160,10 @@ public class FileRadialMenu : Window
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         ArcTokens.Bind(_tipTitle, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
+        ArcTokens.Bind(_tipTitle, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeSM);
 
         _tipDesc = new TextBlock
         {
-            FontSize = 10,
             TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center,
             MaxLines = 2,
@@ -172,6 +171,7 @@ public class FileRadialMenu : Window
             IsVisible = false,
         };
         ArcTokens.Bind(_tipDesc, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
+        ArcTokens.Bind(_tipDesc, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeXS);
 
         _tipCard = new Border
         {
