@@ -1,9 +1,8 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:v="clr-namespace:yopet.Views"
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
-             x:CompileBindings="False"
-             Width="480">
+             x:CompileBindings="False">
 
   <!-- 注意：这里**不带 YopetDialogCard**。外壳（标题行 / 关闭按钮 / 圆角 / 内边距 / 底部操作区）
        由宿主 DialogPageHost.Prepare 统一提供，和额度看板、自动化中心、电子书那些页面完全一致。

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
@@ -145,6 +146,28 @@ public class SettingsPageLoadTests
 
         // 宽度必须来自页面声明，不能靠「未挂载时测量」——那样会量成 100 多像素，窗口被压窄、内容两侧被裁
         Assert.Equal(480, card.Width);
+    }
+
+    [AvaloniaFact]
+    public void Settings_page_fits_inside_the_card_without_clipping()
+    {
+        var host = CreateHost(1);
+        var page = new yopet.UI.Views.UnifiedSettingsView(host);
+        var card = (yopet.UI.Components.YopetDialogCard)
+            yopet.UI.Components.DialogPageHost.Prepare(page, "设置中心");
+
+        var window = new Window { Width = card.Width, Height = 800, Content = card };
+        window.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        // 卡片 16 的内边距 + 页面 480 写死宽度 = 内容比可用宽度宽 32，两侧各被裁 16（真实事故）
+        // 页面根不要写死宽度：卡片有 16 的内边距，写死就会比可用宽度宽、内容两侧各被裁
+        var root = (Control)page.Content!;
+
+        Assert.True(double.IsNaN(root.Width), $"页面根不要写死宽度（现在 Width={root.Width}）");
+        Assert.True(root.Bounds.Width <= page.Bounds.Width + 0.5,
+            $"内容比页面宽：root={root.Bounds.Width:0.#} page={page.Bounds.Width:0.#}（两侧会被裁掉）");
     }
 
     [AvaloniaFact]
