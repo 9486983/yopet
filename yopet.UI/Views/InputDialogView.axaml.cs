@@ -1,6 +1,5 @@
 ﻿using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Layout;
 using TKCode.Arc.Icons.Lucide;
 using yopet.Sdk;
 using yopet.UI.Components;
@@ -47,12 +46,8 @@ public partial class InputDialogView : YopetDialogCard
             }
         };
 
-        ActionsHost.Content = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Children = { cancel, ok },
-        };
+        ActionsPanel.Children.Add(cancel);
+        ActionsPanel.Children.Add(ok);
 
         AttachedToVisualTree += (_, _) => ValueInput.Focus();
     }

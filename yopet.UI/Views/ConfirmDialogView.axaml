@@ -14,7 +14,7 @@
   <c:YopetDialogCard.Actions>
     <!-- 按钮由 YopetActions 统一构造：Arc 的 Primary 变体不会自动套用用户主题色，
          那一步在 YopetActions 里做（读 ArcUi.CurrentTheme）。XAML 负责布局与排版。 -->
-    <ContentControl Name="ActionsHost" HorizontalAlignment="Right" />
+    <StackPanel Name="ActionsPanel" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" />
   </c:YopetDialogCard.Actions>
 
 </c:YopetDialogCard>

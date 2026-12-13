@@ -1,5 +1,4 @@
 ﻿using Avalonia.Controls;
-using Avalonia.Layout;
 using TKCode.Arc.Icons.Lucide;
 using yopet.UI.Components;
 
@@ -38,12 +37,8 @@ public partial class ConfirmDialogView : YopetDialogCard
         cancel.Click += (_, _) => _result.TrySetResult(false);
         confirm.Click += (_, _) => _result.TrySetResult(true);
 
-        ActionsHost.Content = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Children = { cancel, confirm },
-        };
+        ActionsPanel.Children.Add(cancel);
+        ActionsPanel.Children.Add(confirm);
     }
 
     public Task<bool> Result => _result.Task;

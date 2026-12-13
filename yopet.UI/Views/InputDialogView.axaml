@@ -20,7 +20,7 @@
   </c:YopetDialogCard.Body>
 
   <c:YopetDialogCard.Actions>
-    <ContentControl Name="ActionsHost" HorizontalAlignment="Right" />
+    <StackPanel Name="ActionsPanel" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" />
   </c:YopetDialogCard.Actions>
 
 </c:YopetDialogCard>
