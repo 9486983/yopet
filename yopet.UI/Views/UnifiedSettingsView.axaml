@@ -12,8 +12,8 @@
 
     <!-- 高度自适应：内容少时按内容，内容多时封顶并出现滚动条（不写死 Height） -->
     <ScrollViewer Name="ContentScroll"
-                  MinHeight="240"
-                  MaxHeight="520"
+                  MinHeight="140"
+                  MaxHeight="228"
                   HorizontalScrollBarVisibility="Disabled">
       <Border Padding="0,0,12,0">
         <StackPanel Name="ContentPanel" Spacing="14">
