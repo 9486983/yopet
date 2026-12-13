@@ -38,6 +38,7 @@
 | UI 归一：弹窗 XAML 化（确认框 / 输入框） | ✅ | `ConfirmDialogView.axaml`、`InputDialogView.axaml`（ViewModel + 编译绑定），3 项 headless 测试 |
 | UI 归一：`ListDialog` 视觉层 XAML 化 | ✅ | `ListRowView.axaml`（标题/副标题/操作区）、`ListCardView.axaml`（封面卡片），行为不变 |
 | UI 归一：`UnifiedSettingsView` 外壳 XAML 化 | ✅ | `UnifiedSettingsView.axaml`（选择器/内容区/状态行/保存），1 项 headless 测试 |
+| 工程清单与插件目录对齐 | ✅ | `SystemUsagePlugin` 已入 sln；删除无源码的 `plugins/JoyConMouse`、`plugins/PythonScriptPlugin` 残留产物（20MB）；输出插件 12 个，不再加载无本地化名的旧 dll |
 
 ---
 
