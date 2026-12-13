@@ -1,4 +1,4 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -79,11 +79,13 @@ public sealed class ScriptScheduleView : IDialogView<ScriptSchedule?>
             },
             SelectedValue = unit,
         };
-        var interval = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 10 };
-        Grid.SetColumn(_amount, 0);
-        Grid.SetColumn(_unit, 1);
-        interval.Children.Add(_amount);
-        interval.Children.Add(_unit);
+        // 「间隔 / 单位」改成上下两行：300 宽的弹窗里并排两列时，
+        // 标签会被挤到输入框上（真实事故：Every 和 30 叠在一起）
+        var interval = new StackPanel
+        {
+            Spacing = 8,
+            Children = { _amount, _unit },
+        };
         _intervalRow = new Border { Child = interval, Background = Brushes.Transparent };
 
         _args = new TKCode.Arc.Input
@@ -99,6 +101,8 @@ public sealed class ScriptScheduleView : IDialogView<ScriptSchedule?>
         var body = new StackPanel
         {
             Spacing = 12,
+            // 卡片自己已经有 16 的内边距，这里只补一点上下呼吸空间，不再自己造边距
+            Margin = new Thickness(0, 4, 0, 0),
             Children = { _kind, _timeRow, _intervalRow, _args, _error },
         };
 
@@ -110,10 +114,12 @@ public sealed class ScriptScheduleView : IDialogView<ScriptSchedule?>
 
         var card = new YopetDialogCard
         {
-            Title = string.Format(_t("ScTitle"), scriptName),
+            // 标题只放页面名，脚本名放说明行 —— 长标题会把右上角关闭按钮挤掉
+            Title = _t("ScDialogTitle"),
+            Description = string.Format(_t("ScTitle"), scriptName),
             Icon = LucideIconKind.CalendarClock,
             Compact = true,
-            Width = 352,
+            Width = yopet.UI.Theme.YopetLayout.DialogWidth,
             Body = body,
             Actions = new StackPanel
             {

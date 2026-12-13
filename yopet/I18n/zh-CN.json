@@ -327,6 +327,7 @@
       "CenterScriptsHint": "脚本库支持 .py/.bat/.ps1/.sh/.js，可绑定宠物单击或双击",
       "CenterSchedule": "设置定时",
       "CenterScriptsEmpty": "还没有脚本，拖一个到宠物上就能挂载",
+      "ScDialogTitle": "定时设置",
       "ScTitle": "定时设置 · {0}",
       "ScFrequency": "运行频率",
       "ScOff": "不定时",

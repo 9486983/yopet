@@ -327,6 +327,7 @@
       "CenterScriptsHint": "Scripts support .py/.bat/.ps1/.sh/.js and can bind to pet single/double click",
       "CenterSchedule": "Schedule",
       "CenterScriptsEmpty": "No scripts yet — drag one onto the pet",
+      "ScDialogTitle": "Schedule",
       "ScTitle": "Schedule · {0}",
       "ScFrequency": "Frequency",
       "ScOff": "Off",
