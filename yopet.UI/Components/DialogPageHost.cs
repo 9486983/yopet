@@ -1,4 +1,6 @@
-﻿using Avalonia.Controls;
+﻿using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using TKCode.Arc.Icons.Lucide;
@@ -35,16 +37,29 @@ public static class DialogPageHost
 {
     public static Control Prepare(Control view, string? title)
     {
-        if (view is YopetDialogCard) return view;
+        if (view is YopetDialogCard ownCard)
+        {
+            ScaleContent(ownCard);
+            return view;
+        }
 
         // UserControl 的 Content 就是卡片时也认为页面已经自带外壳
-        if (view is ContentControl { Content: YopetDialogCard }) return view;
+        if (view is ContentControl { Content: YopetDialogCard wrapped })
+        {
+            ScaleContent(wrapped);
+            return view;
+        }
 
         // 内容树里已经有一张卡片（例如页面根是 UserControl 再套卡片）时不再包。
         // 注意必须走**逻辑树**：新构造的页面还没进可视树，GetVisualDescendants() 是空的，
         // 用可视树判断会把已经带外壳的页面再包一层，结果套娃——多一层内边距 + 双层 MaxHeight，
         // 实测表现为窗口很窄、内容被裁、布局卡住。
-        if (view.GetLogicalDescendants().OfType<YopetDialogCard>().Any()) return view;
+        var existingCard = view.GetLogicalDescendants().OfType<YopetDialogCard>().FirstOrDefault();
+        if (existingCard is not null)
+        {
+            ScaleContent(existingCard);
+            return view;
+        }
 
         var card = new YopetDialogCard
         {
@@ -62,6 +77,28 @@ public static class DialogPageHost
         }
 
         if (double.IsNaN(card.Width) && view is Control { Width: > 0 and var width }) card.Width = width;
+
+        ScaleContent(card);
         return card;
+    }
+
+    /// <summary>
+    /// 把卡片内容等比缩小（<see cref="yopet.UI.Theme.YopetLayout.DialogContentScale"/>）。
+    /// 用 LayoutTransformControl 而不是逐个改字号/高度：控件是 Arc 的，属性各有各的默认值，
+    /// 逐个覆盖必然漏；整块变换是唯一的「全局」做法，输入命中也不受影响。
+    /// </summary>
+    private static void ScaleContent(YopetDialogCard card)
+    {
+        var scale = yopet.UI.Theme.YopetLayout.DialogContentScale;
+        if (Math.Abs(scale - 1d) < 0.001) return;
+        if (card.Body is LayoutTransformControl) return;
+        if (card.Body is not Control body) return;
+
+        card.Body = null;   // 先摘下来，否则新父级会报「already has a parent」
+        card.Body = new LayoutTransformControl
+        {
+            LayoutTransform = new ScaleTransform(scale, scale),
+            Child = body,
+        };
     }
 }

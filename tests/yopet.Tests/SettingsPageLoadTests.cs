@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Media;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
@@ -140,7 +141,11 @@ public class SettingsPageLoadTests
         var card = Assert.IsType<yopet.UI.Components.YopetDialogCard>(prepared);
 
         // 外壳和其它插件页是同一个类型（圆角/内边距/标题行都由它统一提供）
-        Assert.Same(page, card.Body);
+        // 内容被一层等比缩放包着（全局 DialogContentScale），所以这里判的是它的 Child
+        var scaled = Assert.IsType<LayoutTransformControl>(card.Body);
+        Assert.Same(page, scaled.Child);
+        Assert.Equal(yopet.UI.Theme.YopetLayout.DialogContentScale,
+            Assert.IsType<ScaleTransform>(scaled.LayoutTransform).ScaleX, 3);
         Assert.True(card.Compact);
         Assert.NotNull(card.Actions);   // 保存按钮来自页面，通过 IDialogPage 交回外壳
         Assert.Equal(TKCode.Arc.Icons.Lucide.LucideIconKind.Settings, card.Icon);
@@ -183,6 +188,31 @@ public class SettingsPageLoadTests
         Assert.Empty(overflows);
         Assert.Null(pickerOverflow);
         if (picker is not null) Assert.True(pickerColumns >= 6, $"色卡列数={pickerColumns}，应保持一排");
+    }
+
+    [AvaloniaFact]
+    public void Dialog_content_is_scaled_globally()
+    {
+        var host = CreateHost(1);
+        var page = new yopet.UI.Views.UnifiedSettingsView(host);
+        var card = (yopet.UI.Components.YopetDialogCard)
+            yopet.UI.Components.DialogPageHost.Prepare(page, "设置中心");
+
+        var window = new Window { Width = card.Width, Height = 900, Content = card };
+        window.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        // 页面内部的 100 个单位，渲染到窗口里应该只剩 100×scale
+        var top = page.TranslatePoint(new Point(0, 0), window)!.Value.Y;
+        var down = page.TranslatePoint(new Point(0, 100), window)!.Value.Y;
+        var rendered = down - top;
+
+        window.Close();
+
+        var expected = 100 * yopet.UI.Theme.YopetLayout.DialogContentScale;
+        Assert.True(Math.Abs(rendered - expected) < 1.5,
+            $"内容没有被等比缩放：100 逻辑像素渲染成 {rendered:0.#}，应为 {expected:0.#}");
     }
 
     [AvaloniaFact]
