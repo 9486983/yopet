@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Threading.Channels;
 using Avalonia.Controls;
 using System.Globalization;
 using yopet.Core.Interfaces;
@@ -74,7 +75,11 @@ public class PluginHostImpl : IPluginHost, IPluginStateResetter
 
     private CancellationTokenSource? _currentCts;
     private SessionImpl? _currentSession;
-    private bool _isTaskRunning;
+    private volatile bool _isTaskRunning;
+
+    /// <summary>任务从"运行中"变为"空闲"时完成，供气泡队列等待，避免轮询。</summary>
+    private readonly Lock _taskGate = new();
+    private TaskCompletionSource? _idleSignal;
 
     /// <summary>输入框回调</summary>
     public Func<string, string, string?, Task<string?>>? OnShowInputDialog { get; set; }
@@ -112,38 +117,55 @@ public class PluginHostImpl : IPluginHost, IPluginStateResetter
 
     // ── 消息队列 ──
 
-    private readonly ConcurrentQueue<ThoughtMessage> _thoughtQueue = new();
+    /// <summary>
+    /// 气泡消息队列 —— 用 <see cref="Channel{T}"/> 代替「ConcurrentQueue + Task.Delay 忙等」：
+    /// 入队无锁开销，消费端 <c>ReadAllAsync</c> 真正挂起（无任务时不占 CPU）。
+    /// </summary>
+    private readonly Channel<ThoughtMessage> _thoughtQueue =
+        Channel.CreateUnbounded<ThoughtMessage>(new UnboundedChannelOptions
+        {
+            SingleReader = true,
+            SingleWriter = false,
+        });
+
+    private readonly Lock _queueGate = new();
     private Task? _queueConsumer;
 
     public void EnqueueThought(ThoughtMessage message)
     {
-        _thoughtQueue.Enqueue(message);
-        if (_queueConsumer == null || _queueConsumer.IsCompleted)
-            _queueConsumer = ConsumeQueueAsync();
+        if (!_thoughtQueue.Writer.TryWrite(message)) return;
+
+        lock (_queueGate)
+        {
+            if (_queueConsumer is null or { IsCompleted: true })
+                _queueConsumer = ConsumeQueueAsync();
+        }
     }
 
     public void ClearThoughtQueue()
     {
-        while (_thoughtQueue.TryDequeue(out _)) { }
+        while (_thoughtQueue.Reader.TryRead(out _)) { }
     }
 
     private async Task ConsumeQueueAsync()
     {
         try
         {
-            while (_thoughtQueue.TryDequeue(out var msg))
+            await foreach (var msg in _thoughtQueue.Reader.ReadAllAsync())
             {
-                while (_isTaskRunning) await Task.Delay(500);
+                // 有长任务在跑时让路：等任务结束（由 RunWithAnimation 唤醒），不再 500ms 轮询
+                await WaitForIdleAsync().ConfigureAwait(false);
+
                 try
                 {
                     OnShowQueuedThought?.Invoke(msg.Title, msg.Text);
-                    await Task.Delay(msg.DurationMs);
+                    await Task.Delay(msg.DurationMs).ConfigureAwait(false);
                 }
                 catch { /* 单条消息失败不影响后续 */ }
             }
             OnHideThought?.Invoke();
         }
-        catch { /* 消费者崩溃时静默恢复 */ }
+        catch { /* 消费者崩溃时静默恢复：下一次入队会重新拉起 */ }
     }
 
     public void RegisterAction(PluginAction action)
@@ -277,42 +299,81 @@ public class PluginHostImpl : IPluginHost, IPluginStateResetter
 
     public async Task RunWithAnimation(IEnumerable<PetAnimation> animations, Func<CancellationToken, Task> action)
     {
-        var animList = animations.ToList();
+        var animList = animations as IReadOnlyList<PetAnimation> ?? animations.ToList();
         if (animList.Count == 0) return;
 
-        _currentCts = new CancellationTokenSource();
-        var token = _currentCts.Token;
-        _isTaskRunning = true;
+        var cts = new CancellationTokenSource();
+        var idleSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        lock (_taskGate)
+        {
+            // 新任务取代旧任务（重入安全：旧 CTS 只取消，不在这里释放）
+            _currentCts?.Cancel();
+            _currentCts = cts;
+            _idleSignal = idleSignal;
+            _isTaskRunning = true;
+        }
         OnTaskRunningChanged?.Invoke(true);
 
-        // 动画轮换循环
-        _ = Task.Run(async () =>
-        {
-            var idx = 0;
-            while (!token.IsCancellationRequested)
-            {
-                OnStartAnimation?.Invoke(animList[idx % animList.Count]);
-                idx++;
-                try { await Task.Delay(2000, token); }
-                catch (TaskCanceledException) { break; }
-            }
-        }, token);
+        // 动画轮换循环（取消后自然结束，由 finally 等待收敛）
+        var animationLoop = RotateAnimationsAsync(animList, cts.Token);
 
-        try { await action(token); }
+        try { await action(cts.Token).ConfigureAwait(false); }
         finally
         {
-            _currentCts?.Cancel();
-            _currentCts?.Dispose();
-            _currentCts = null;
-            OnStopAnimation?.Invoke();
-            _isTaskRunning = false;
-            OnTaskRunningChanged?.Invoke(false);
+            var isOwner = false;
+            lock (_taskGate)
+            {
+                if (ReferenceEquals(_currentCts, cts))
+                {
+                    _currentCts = null;
+                    _isTaskRunning = false;
+                    isOwner = true;
+                }
+                if (ReferenceEquals(_idleSignal, idleSignal))
+                    _idleSignal = null;
+            }
+
+            cts.Cancel();
+            try { await animationLoop.ConfigureAwait(false); } catch { }
+            cts.Dispose();
+
+            if (isOwner)
+            {
+                OnStopAnimation?.Invoke();
+                OnTaskRunningChanged?.Invoke(false);
+            }
+            idleSignal.TrySetResult();
+        }
+    }
+
+    private async Task RotateAnimationsAsync(IReadOnlyList<PetAnimation> animations, CancellationToken token)
+    {
+        var idx = 0;
+        while (!token.IsCancellationRequested)
+        {
+            OnStartAnimation?.Invoke(animations[idx % animations.Count]);
+            idx++;
+            try { await Task.Delay(2000, token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { break; }
+        }
+    }
+
+    /// <summary>等待"当前无长任务"，由 <see cref="RunWithAnimation"/> 结束时唤醒。</summary>
+    private Task WaitForIdleAsync()
+    {
+        lock (_taskGate)
+        {
+            if (!_isTaskRunning) return Task.CompletedTask;
+            return _idleSignal?.Task ?? Task.CompletedTask;
         }
     }
 
     public void CancelCurrentTask()
     {
-        _currentCts?.Cancel();
+        CancellationTokenSource? cts;
+        lock (_taskGate) cts = _currentCts;
+        cts?.Cancel();
     }
 
     public Task<string?> ShowInputDialog(string title, string placeholder, string? initialValue = null)

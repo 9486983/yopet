@@ -311,24 +311,32 @@ public partial class PetWindow : Window
     // ── 进度环动画 ──
     private DispatcherTimer? _ringTimer;
 
+    /// <summary>环形小点用 RenderTransform 位移：只重绘，不触发布局（Margin 会整棵子树重排）。</summary>
+    private readonly TranslateTransform _ringTransform = new();
+
     private void StartRingAnimation()
     {
         StopRingAnimation();
+        RingDot.RenderTransform = _ringTransform;
         _ringTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         double angle = 0;
         _ringTimer.Tick += (_, _) =>
         {
             angle = (angle + 6) % 360;
             var rad = angle * Math.PI / 180;
-            RingDot.Margin = new Thickness(10 * Math.Sin(rad), -10 * Math.Cos(rad), 0, 0);
+            _ringTransform.X = 10 * Math.Sin(rad);
+            _ringTransform.Y = -10 * Math.Cos(rad);
         };
         _ringTimer.Start();
     }
 
     private void StopRingAnimation()
     {
-        _ringTimer?.Stop();
+        if (_ringTimer == null) return;
+        _ringTimer.Stop();
         _ringTimer = null;
+        _ringTransform.X = 0;
+        _ringTransform.Y = 0;
     }
 
     private void OnCancelTaskPointerPressed(object? sender, PointerPressedEventArgs e)

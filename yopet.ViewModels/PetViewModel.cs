@@ -481,7 +481,6 @@ public partial class PetViewModel : ObservableObject
 
         _pageCts = new CancellationTokenSource();
         var ct = _pageCts.Token;
-        var pageIndex = 0;
 
         // 显示第一页
         _dispatcher.Post(() => ThoughtText = pages[0]);

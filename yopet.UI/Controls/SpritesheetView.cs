@@ -1,7 +1,9 @@
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using SkiaSharp;
 
@@ -131,27 +133,49 @@ public class SpritesheetView : Control
 
         try
         {
-            using var src = SKBitmap.Decode(path);
-            if (src == null) { InvalidateVisual(); return; }
+            using var decoded = SKBitmap.Decode(path);
+            if (decoded == null) { InvalidateVisual(); return; }
 
             var fw = FrameWidth;
             var fh = FrameHeight;
             if (fw <= 0 || fh <= 0) { InvalidateVisual(); return; }
 
             // 动态计算实际行列数，不硬编码
-            var actualRows = src.Height / fh;
-            var actualCols = src.Width / fw;
+            var width = decoded.Width;
+            var height = decoded.Height;
+            var actualRows = height / fh;
+            var actualCols = width / fw;
             if (actualRows < 1 || actualCols < 1) { InvalidateVisual(); return; }
 
-            // 编码为 PNG 流供 Avalonia Bitmap 使用
-            using var ms = new MemoryStream();
-            src.Encode(ms, SKEncodedImageFormat.Png, 100);
-            ms.Position = 0;
-            _sheet = new Bitmap(ms);
+            // 统一成 BGRA/Premul：直接读像素，不再「解码 → 编码 PNG → 再解码」
+            SKBitmap? converted = null;
+            var src = decoded;
+            if (decoded.ColorType != SKColorType.Bgra8888 || decoded.AlphaType != SKAlphaType.Premul)
+            {
+                converted = new SKBitmap(new SKImageInfo(width, height,
+                    SKColorType.Bgra8888, SKAlphaType.Premul));
+                if (decoded.CopyTo(converted, SKColorType.Bgra8888))
+                    src = converted;
+                else
+                {
+                    // 转换失败就不要继续：按 Bgra8888 解释别的排布会画错颜色
+                    converted.Dispose();
+                    InvalidateVisual();
+                    return;
+                }
+            }
 
-            // 计算每行有效帧
-            _framesPerRow = ComputeFramesPerRow(src, fw, fh, actualRows, actualCols);
-            ContentTopY = FindContentTopY(src, 0, 0, fw, fh);
+            try
+            {
+                var pixels = src.GetPixelSpan();
+                _framesPerRow = ComputeFramesPerRow(pixels, width, height, fw, fh, actualRows, actualCols);
+                ContentTopY = FindContentTopY(pixels, width, height, 0, 0, fw, fh);
+                _sheet = ToWriteableBitmap(src, width, height);
+            }
+            finally
+            {
+                converted?.Dispose();
+            }
 
             InvalidateVisual();
             StartAnimation();
@@ -162,9 +186,35 @@ public class SpritesheetView : Control
         }
     }
 
-    /// <summary>计算每行有效帧数，根据精灵图实际尺寸动态计算行列</summary>
-    private static int[] ComputeFramesPerRow(SKBitmap src, int fw, int fh,
-        int actualRows, int actualCols)
+    /// <summary>把 BGRA/Premul 的像素直接交给 Avalonia（零编解码）。</summary>
+    private static WriteableBitmap ToWriteableBitmap(SKBitmap src, int width, int height)
+    {
+        var bitmap = new WriteableBitmap(new PixelSize(width, height),
+            new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+
+        var bytes = src.Bytes;                 // 一次托管拷贝，替代整图 PNG 编码
+        var sourceRowBytes = width * 4;
+
+        using (var fb = bitmap.Lock())
+        {
+            if (fb.RowBytes == sourceRowBytes)
+            {
+                Marshal.Copy(bytes, 0, fb.Address, bytes.Length);
+            }
+            else
+            {
+                for (var y = 0; y < height; y++)
+                    Marshal.Copy(bytes, y * sourceRowBytes,
+                        IntPtr.Add(fb.Address, y * fb.RowBytes), sourceRowBytes);
+            }
+        }
+
+        return bitmap;
+    }
+
+    /// <summary>计算每行有效帧数，根据精灵图实际尺寸动态计算行列（直接扫像素，零分配）</summary>
+    private static int[] ComputeFramesPerRow(ReadOnlySpan<byte> pixels, int width, int height,
+        int fw, int fh, int actualRows, int actualCols)
     {
         var result = new int[actualRows];
 
@@ -174,15 +224,8 @@ public class SpritesheetView : Control
             for (var c = 0; c < actualCols; c++)
             {
                 // 边界检查：不超出精灵图大小
-                var left = c * fw;
-                var top = r * fh;
-                var right = left + fw;
-                var bottom = top + fh;
-                if (right > src.Width || bottom > src.Height) break;
-
-                using var frame = new SKBitmap(fw, fh);
-                src.ExtractSubset(frame, new SKRectI(left, top, right, bottom));
-                if (HasContent(frame))
+                if (c * fw + fw > width || r * fh + fh > height) break;
+                if (FrameHasContent(pixels, width, c * fw, r * fh, fw, fh))
                     lastNonBlank = c;
             }
             result[r] = Math.Max(1, lastNonBlank + 1);
@@ -190,29 +233,28 @@ public class SpritesheetView : Control
         return result;
     }
 
-    private static int FindContentTopY(SKBitmap src, int col, int row, int fw, int fh)
+    private static int FindContentTopY(ReadOnlySpan<byte> pixels, int width, int height,
+        int left, int top, int fw, int fh)
     {
-        var left = col * fw;
-        var top = row * fh;
-        if (left + fw > src.Width || top + fh > src.Height) return -1;
+        if (left + fw > width || top + fh > height) return -1;
 
-        using var frame = new SKBitmap(fw, fh);
-        src.ExtractSubset(frame, new SKRectI(left, top, left + fw, top + fh));
-
-        var step = Math.Max(1, fh / 20);
-        for (var y = 0; y < fh; y += step)
-            for (var x = 0; x < fw; x += Math.Max(1, fw / 10))
-                if (frame.GetPixel(x, y).Alpha > 30)
+        var stepY = Math.Max(1, fh / 20);
+        var stepX = Math.Max(1, fw / 10);
+        for (var y = 0; y < fh; y += stepY)
+            for (var x = 0; x < fw; x += stepX)
+                if (pixels[((top + y) * width + left + x) * 4 + 3] > 30)
                     return y;
         return -1;
     }
 
-    private static bool HasContent(SKBitmap bmp)
+    private static bool FrameHasContent(ReadOnlySpan<byte> pixels, int width,
+        int left, int top, int fw, int fh)
     {
-        var step = Math.Max(1, Math.Min(bmp.Width, bmp.Height) / 8);
-        for (var y = 0; y < bmp.Height; y += step)
-            for (var x = 0; x < bmp.Width; x += step)
-                if (bmp.GetPixel(x, y).Alpha > 30)
+        var stepY = Math.Max(1, fh / 8);
+        var stepX = Math.Max(1, fw / 8);
+        for (var y = top; y < top + fh; y += stepY)
+            for (var x = left; x < left + fw; x += stepX)
+                if (pixels[(y * width + x) * 4 + 3] > 30)
                     return true;
         return false;
     }

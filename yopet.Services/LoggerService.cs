@@ -4,28 +4,51 @@ namespace yopet.Services;
 
 /// <summary>
 /// 轻量级滚动文件日志，零外部依赖。
-/// 按日期分文件，自动清理旧日志（默认保留 30 天）。
+///   - 按日期分文件，自动清理旧日志（默认保留 30 天）；
+///   - 缓冲写入：不再每行 flush，按「64 行 / 1 秒 / 切换日期 / 关闭」四个时机落盘；
+///   - 目录不可写（例如安装在 Program Files 下）时自动回退到临时目录，日志不会静默消失。
 /// </summary>
 public class LoggerService : IDisposable
 {
+    private const int FlushEveryLines = 64;
+    private static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(1);
+
     private string _logDir;
 
-    /// <summary>日志目录路径（可修改，自动创建）</summary>
+    /// <summary>日志目录路径（可修改；目录不可写时回退到临时目录）。</summary>
     public string LogDir
     {
         get => _logDir;
-        set { _logDir = value; Directory.CreateDirectory(value); }
+        set => _logDir = EnsureWritable(value);
     }
+
     private readonly int _maxDays;
     private readonly SemaphoreSlim _lock = new(1, 1);
     private string? _currentDate;
     private StreamWriter? _writer;
+    private int _pendingLines;
+    private DateTime _lastFlush = DateTime.MinValue;
 
     public LoggerService(string logDir, int maxDays = 30)
     {
-        _logDir = logDir;
+        _logDir = EnsureWritable(logDir);
         _maxDays = maxDays;
-        Directory.CreateDirectory(logDir);
+    }
+
+    /// <summary>确保目录可写，否则回退到 <c>%TEMP%/yopet/logs</c>。</summary>
+    private static string EnsureWritable(string dir)
+    {
+        try
+        {
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+        catch
+        {
+            var fallback = Path.Combine(Path.GetTempPath(), "yopet", "logs");
+            try { Directory.CreateDirectory(fallback); } catch { }
+            return fallback;
+        }
     }
 
     private string TodayFile => Path.Combine(_logDir, $"{DateTime.Now:yyyy-MM-dd}.log");
@@ -35,36 +58,58 @@ public class LoggerService : IDisposable
         var now = DateTime.Now;
         var date = now.ToString("yyyy-MM-dd");
 
-        await _lock.WaitAsync();
+        await _lock.WaitAsync().ConfigureAwait(false);
         try
         {
-            // 跨天时切换文件
+            // 跨天时切换文件（切换前把上一天的内容落盘）
             if (_currentDate != date)
             {
                 _writer?.Dispose();
                 _writer = null;
+                _pendingLines = 0;
                 _currentDate = date;
                 CleanupOldLogs();
             }
 
             _writer ??= new StreamWriter(TodayFile, append: true, Encoding.UTF8)
             {
-                AutoFlush = true
+                AutoFlush = false,
             };
 
-            var line = $"[{now:HH:mm:ss}] [{level}] [{source}] {message}";
-            _writer.WriteLine(line);
+            _writer.Write('[');
+            _writer.Write(now.ToString("HH:mm:ss"));
+            _writer.Write("] [");
+            _writer.Write(level);
+            _writer.Write("] [");
+            _writer.Write(source);
+            _writer.Write("] ");
+            _writer.WriteLine(message);
 
             if (ex != null)
             {
-                _writer.WriteLine($"  Exception: {ex.GetType().Name}: {ex.Message}");
-                _writer.WriteLine($"  StackTrace: {ex.StackTrace}");
+                _writer.Write("  Exception: ");
+                _writer.Write(ex.GetType().Name);
+                _writer.Write(": ");
+                _writer.WriteLine(ex.Message);
+                _writer.Write("  StackTrace: ");
+                _writer.WriteLine(ex.StackTrace);
             }
+
+            _pendingLines++;
+            if (_pendingLines >= FlushEveryLines || now - _lastFlush >= FlushInterval)
+                FlushWriter(now);
         }
         finally
         {
             _lock.Release();
         }
+    }
+
+    private void FlushWriter(DateTime now)
+    {
+        _writer?.Flush();
+        _pendingLines = 0;
+        _lastFlush = now;
     }
 
     /// <summary>清理超过最大保留天数的日志文件</summary>
@@ -84,7 +129,13 @@ public class LoggerService : IDisposable
 
     public void Dispose()
     {
-        _writer?.Dispose();
+        try
+        {
+            _writer?.Flush();
+            _writer?.Dispose();
+        }
+        catch { }
+        _writer = null;
         _lock.Dispose();
     }
 }

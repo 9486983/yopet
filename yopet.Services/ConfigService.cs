@@ -1,10 +1,22 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using yopet.Core.Interfaces;
 using yopet.Core.Models;
 
 namespace yopet.Services;
 
-public class ConfigService : IConfigService
+/// <summary>
+/// 配置服务 —— JSON 持久化。
+///
+/// 性能与安全约束：
+///   - 序列化走源生成（<see cref="ConfigJsonContext"/>），无反射、无运行时元数据构建；
+///   - 写入是原子的：先写 <c>config.json.tmp</c>，再 <c>File.Move(overwrite)</c> 替换，
+///     进程被杀也不会留下半截 JSON；
+///   - 插件逐键写入（<see cref="SetPluginValue"/>）会合并成一次落盘（250ms 窗口），
+///     避免「改一个键 = 全量序列化 + 一次磁盘写」；
+///   - <see cref="Save"/> 仍然同步立即落盘，供设置页/宿主显式保存使用。
+/// </summary>
+public sealed class ConfigService : IConfigService, IDisposable
 {
     private static readonly string ConfigDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -12,16 +24,19 @@ public class ConfigService : IConfigService
 
     private static readonly string ConfigPath = Path.Combine(ConfigDir, "config.json");
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-    };
+    /// <summary>合并写入的等待窗口（毫秒）。</summary>
+    private const int FlushDelayMs = 250;
+
+    private readonly Lock _gate = new();
+    private readonly Timer _flushTimer;
+    private bool _dirty;
 
     public AppConfig Config { get; private set; }
 
     public ConfigService()
     {
         Config = Load();
+        _flushTimer = new Timer(_ => FlushIfDirty(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
     private static AppConfig Load()
@@ -31,7 +46,7 @@ public class ConfigService : IConfigService
             if (File.Exists(ConfigPath))
             {
                 var json = File.ReadAllText(ConfigPath);
-                var cfg = JsonSerializer.Deserialize<AppConfig>(json);
+                var cfg = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.AppConfig);
                 if (cfg != null)
                     return cfg;
             }
@@ -40,13 +55,44 @@ public class ConfigService : IConfigService
         return new AppConfig();
     }
 
+    /// <summary>立即同步落盘（设置页保存、宿主改变全局设置时使用）。</summary>
     public void Save()
+    {
+        lock (_gate)
+        {
+            WriteNow();
+            _dirty = false;
+        }
+    }
+
+    /// <summary>标记为脏，在当前时间窗口结束时统一落盘。</summary>
+    private void MarkDirty()
+    {
+        _dirty = true;
+        _flushTimer.Change(FlushDelayMs, Timeout.Infinite);
+    }
+
+    private void FlushIfDirty()
+    {
+        lock (_gate)
+        {
+            if (!_dirty) return;
+            WriteNow();
+            _dirty = false;
+        }
+    }
+
+    private void WriteNow()
     {
         try
         {
             Directory.CreateDirectory(ConfigDir);
-            var json = JsonSerializer.Serialize(Config, JsonOptions);
-            File.WriteAllText(ConfigPath, json);
+            var json = JsonSerializer.Serialize(Config, ConfigJsonContext.Default.AppConfig);
+
+            // 原子替换：临时文件写完再 rename，避免半截文件
+            var tmpPath = ConfigPath + ".tmp";
+            File.WriteAllText(tmpPath, json);
+            File.Move(tmpPath, ConfigPath, overwrite: true);
         }
         catch (Exception ex)
         {
@@ -63,7 +109,7 @@ public class ConfigService : IConfigService
     public void SetPluginValue(string key, string value)
     {
         Config.PluginValues[key] = value;
-        Save();
+        MarkDirty();
     }
 
     public void SetPluginValuesBatch(IEnumerable<KeyValuePair<string, string?>> values)
@@ -75,6 +121,19 @@ public class ConfigService : IConfigService
             else
                 Config.PluginValues.Remove(key);
         }
-        Save();
+        MarkDirty();
     }
+
+    public void Dispose()
+    {
+        _flushTimer.Dispose();
+        FlushIfDirty();
+    }
+}
+
+/// <summary>配置模型的源生成序列化上下文（避免反射序列化的启动与运行开销）。</summary>
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(AppConfig))]
+internal sealed partial class ConfigJsonContext : JsonSerializerContext
+{
 }

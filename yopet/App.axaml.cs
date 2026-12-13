@@ -41,8 +41,12 @@ public partial class App : Application
             services.AddSingleton<IConfigService, ConfigService>();
             services.AddSingleton<IDispatcherService, AvaloniaDispatcherService>();
             services.AddSingleton<IPetdexService, PetdexService>();
+            // 日志写到用户数据目录：安装目录（Program Files）通常不可写，
+            // 之前写 plugins/logs 会导致装到 Program Files 后日志静默失效。
             services.AddSingleton<IPluginLogger>(_ => new PluginLogger(
-                new LoggerService(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "plugins", "logs")),
+                new LoggerService(Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "yopet", "logs")),
                 "Host"));
             services.AddSingleton<ILocalizer>(_ => new Localizer());
             services.AddSingleton<ISchedulerService, SchedulerService>();
@@ -139,12 +143,13 @@ public partial class App : Application
                     petVm.IsShowingThought = false);
             pluginHost.OnShowReaction = emoji =>
                 petVm.ShowReaction(emoji);
+            // 动画轮换在后台线程推进，绑定属性必须回到 UI 线程再写
             pluginHost.OnStartAnimation = anim =>
-                petVm.AnimCurrentRow = (int)anim;
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => petVm.AnimCurrentRow = (int)anim);
             pluginHost.OnStopAnimation = () =>
-                petVm.AnimCurrentRow = 0;
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => petVm.AnimCurrentRow = 0);
             pluginHost.OnTaskRunningChanged = running =>
-                petVm.IsTaskRunning = running;
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => petVm.IsTaskRunning = running);
             petVm.CancelTaskCallback = () =>
                 pluginHost.CancelCurrentTask();
 
