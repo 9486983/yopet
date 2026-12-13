@@ -21,6 +21,9 @@ public class ListRowAction
     /// <summary>悬停提示</summary>
     public string? Tooltip { get; set; }
 
+    /// <summary>紧凑模式：只显示图标，文字放进 tooltip。</summary>
+    public bool Compact { get; set; }
+
     /// <summary>按钮类型</summary>
     public ListRowActionType Type { get; set; } = ListRowActionType.Button;
 

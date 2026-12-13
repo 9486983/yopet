@@ -119,7 +119,7 @@ public sealed class TodoBoardPlugin : PluginBase
         {
             Title = T("BoardTitle"),
             Emoji = "📋",
-            Width = 360,
+            Width = 460,
             EmptyTitle = T("BoardEmptyTitle"),
             EmptyDescription = T("BoardEmptyDesc"),
             DataSource = () => Task.FromResult(BuildRows()),
@@ -138,18 +138,21 @@ public sealed class TodoBoardPlugin : PluginBase
                         {
                             Label = "@toggleLabel",
                             Emoji = "@toggleEmoji",
+                            Compact = true,
                             Callback = row => ToggleAsync(row.GetValueOrDefault("id", "")),
                         },
                         new()
                         {
                             Label = T("Edit"),
                             Emoji = "📝",
+                            Compact = true,
                             Callback = row => ShowEditorAsync(GetStore().GetById(row.GetValueOrDefault("id", ""))),
                         },
                         new()
                         {
                             Label = T("More"),
                             Emoji = "⋯",
+                            Compact = true,
                             Type = ListRowActionType.Dropdown,
                             Children = new List<ListRowAction>
                             {

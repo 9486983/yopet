@@ -222,9 +222,10 @@ public static class ListDialog
         {
             var menu = new TKCode.Arc.DropdownMenu
             {
-                Label = label,
+                Label = action.Compact ? "" : label,
                 Icon = Lucide.Geometry(kind),
             };
+            if (action.Compact) ToolTip.SetTip(menu, label);
             foreach (var child in action.Children)
             {
                 var childEmoji = ResolveRowToken(child.Emoji, row);
@@ -242,6 +243,27 @@ public static class ListDialog
                 menu.Items.Add(entry);
             }
             return menu;
+        }
+
+        if (action.Compact)
+        {
+            var iconButton = new TKCode.Arc.Button
+            {
+                Variant = ButtonVariant.Ghost,
+                Size = ControlSize.Small,
+                Content = YopetIcons.Create(kind, 14),
+                Width = 28,
+                Height = 28,
+                MinWidth = 0,
+                MinHeight = 0,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(14),
+            };
+            ToolTip.SetTip(iconButton, string.IsNullOrWhiteSpace(action.Tooltip) ? label : action.Tooltip);
+            iconButton.Click += async (_, _) =>
+                await PluginCallbacks.RunAsync(
+                    action.Callback is null ? null : () => action.Callback(row), action.Label);
+            return iconButton;
         }
 
         var button = YopetActions.Secondary(label, icon: kind);
