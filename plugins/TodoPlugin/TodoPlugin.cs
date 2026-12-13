@@ -31,7 +31,6 @@ public sealed class TodoBoardPlugin : PluginBase
     private TodoBoardView? _boardView;
     private TodoStore? _store;
     private string? _storePath;
-    private string _filter = "active";
     private IReadOnlyList<ITodoSource> _sources = Array.Empty<ITodoSource>();
 
     public TodoBoardPlugin(PluginContext context)
@@ -94,7 +93,19 @@ public sealed class TodoBoardPlugin : PluginBase
             Callback = ShowBoardAsync,
         });
 
-        // 右键只保留一个入口；邮件唯一的输入源是 Outlook Web
+        host.RegisterAction(new PluginAction
+        {
+            Name = T("ImportEmail"),
+            Emoji = "📥",
+            Description = T("ActionImportEmailDesc"),
+            Group = T("Group"),
+            Target = ActionTarget.ContextMenu,
+            Display = LocalizedDisplay.Of(
+                name: () => T("ImportEmail"),
+                group: () => T("Group"),
+                description: () => T("ActionImportEmailDesc")),
+            Callback = () => ImportAsync(manual: true),
+        });
     }
 
     private void RegisterConfig(IPluginHost host)
@@ -119,13 +130,10 @@ public sealed class TodoBoardPlugin : PluginBase
         }
 
         var view = new TodoBoardView(
-            load: () => BuildRowData(applyStatusFilter: true),
-            loadAll: () => BuildRowData(applyStatusFilter: false),
-            filterLabel: FilterLabel,
+            load: BuildRowData,
             localize: T,
             add: () => ShowEditorAsync(null),
             import: () => ImportAsync(manual: true),
-            setFilter: SetFilter,
             refresh: () =>
             {
                 GetStore().Reload();
@@ -151,50 +159,33 @@ public sealed class TodoBoardPlugin : PluginBase
         await host.ShowCustomViewAsync(view, T("BoardTitle"));
     }
 
-    private Task SetFilter(string filter)
-    {
-        _filter = filter;
-        return Task.CompletedTask;
-    }
-
-    private string FilterLabel() => _filter switch
-    {
-        "all" => T("FilterAll"),
-        "done" => T("FilterDone"),
-        _ => T("FilterActive"),
-    };
-
-    private IReadOnlyList<TodoRowData> BuildRowData(bool applyStatusFilter)
+    private IReadOnlyList<TodoRowData> BuildRowData()
     {
         var now = Now;
-        var items = GetStore().All.AsEnumerable();
-
-        if (applyStatusFilter)
-        {
-            items = items.Where(item => _filter switch
-            {
-                "all" => true,
-                "done" => TodoStatus.IsClosed(item.Status),
-                _ => !TodoStatus.IsClosed(item.Status),
-            });
-        }
-
-        return items
+        return GetStore().All
+            // 有截止日期的排前面，越接近越靠前；没有截止日期的按收件时间倒序
+            .OrderBy(item => string.IsNullOrWhiteSpace(item.DueAt) ? 1 : 0)
+            .ThenBy(item => item.DueAt, StringComparer.Ordinal)
+            .ThenBy(item => TodoPriority.Order(item.Priority))
+            .ThenByDescending(item => item.ReceivedAt ?? item.CreatedAt)
             .Select(item => new TodoRowData(
                 item.Id,
                 item.Title,
                 BuildMeta(item, now),
                 TodoStatus.IsClosed(item.Status),
-                item.Status == TodoStatus.Done,
-                item.Priority == TodoPriority.High,
-                TodoDraft.NormalizeDueAt(item.DueAt) ?? ""))
+                TodoDraft.NormalizeDueAt(item.DueAt) ?? "",
+                (item.ReceivedAt ?? item.CreatedAt).ToLocalTime().ToString("yyyy-MM-dd"),
+                item.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd"),
+                TodoPriority.Normalize(item.Priority)))
             .ToList();
     }
 
     private string BuildMeta(TodoItem item, DateTimeOffset now)
     {
+        var added = item.CreatedAt.ToLocalTime().ToString("MM-dd");
         var parts = new List<string>
         {
+            T("Added") + " " + added,
             StatusLabel(item.Status),
             PriorityLabel(item.Priority),
         };
@@ -230,6 +221,10 @@ public sealed class TodoBoardPlugin : PluginBase
 
         await host.ShowCustomViewAsync(view, null);
         NotifyBoard();
+
+        // 从看板进入编辑器时，看板先关闭避免压住编辑窗；保存/取消后自动回到看板
+        if (_boardView is { IsOpen: false }) _boardView = null;
+        if (_boardView is null) _ = ShowBoardAsync();
     }
 
     private Task<bool> SaveTodoAsync(TodoItem item)
@@ -241,6 +236,7 @@ public sealed class TodoBoardPlugin : PluginBase
             throw new InvalidOperationException(T("TitleRequired"));
 
         if (string.IsNullOrWhiteSpace(item.Source)) item.Source = "manual";
+        item.ReceivedAt ??= Now;
 
         var store = GetStore();
         if (store.GetById(item.Id) is null)
@@ -408,9 +404,18 @@ public sealed class TodoBoardPlugin : PluginBase
                 }
             }
 
-            if (!manual && added == 0 && updated == 0) return;
+            // 同事回复“已修复/已解决”的邮件：把此前导入的待办自动置为 Done
+            var autoClosed = 0;
+            foreach (var key in result.AutoClosedSourceKeys.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (store.SetStatusBySourceKey(key, TodoStatus.Done, now)) autoClosed++;
+            }
+
+            if (!manual && added == 0 && updated == 0 && autoClosed == 0) return;
 
             var message = string.Format(T("ImportDoneMsg"), result.ScannedMails, result.Drafts.Count, added, updated, skipped);
+            if (autoClosed > 0)
+                message += "\n" + string.Format(T("AutoClosedLine"), autoClosed);
             if (!string.IsNullOrWhiteSpace(result.Note))
                 message += "\n" + string.Format(T("EngineLine"), result.Note);
             if (warnings.Count > 0)

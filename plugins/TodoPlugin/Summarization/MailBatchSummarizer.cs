@@ -62,8 +62,37 @@ public static class MailBatchSummarizer
         {
             cancellationToken.ThrowIfCancellationRequested();
             var draft = TodoDraftFactory.FromSummary(summary);
-            if (draft is not null) result.Drafts.Add(draft);
+            if (draft is not null)
+            {
+                result.Drafts.Add(draft);
+                continue;
+            }
+
+            // 已有待办对应的邮件如果被同事回复“已修复/已解决”，导入时自动置为 Done
+            if (ShouldAutoClose(summary))
+                result.AutoClosedSourceKeys.Add("email:" + summary.Mail.Id);
         }
+    }
+
+    private static bool ShouldAutoClose(MailSummary summary)
+    {
+        if (summary.NeedMe == SummaryVocabulary.Yes) return false;
+        if (SummaryVocabulary.IsClosedStatus(summary.Status)) return true;
+
+        var text = summary.Summary + " " + summary.StatusNote + " " + summary.Mail.Body;
+
+        // 否定句优先，避免把“尚未修复”误判成已修复
+        if (text.Contains("not fixed", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("not resolved", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("未修复", StringComparison.Ordinal)
+            || text.Contains("尚未解决", StringComparison.Ordinal)
+            || text.Contains("还没修", StringComparison.Ordinal))
+            return false;
+
+        return text.Contains("已修复", StringComparison.Ordinal)
+               || text.Contains("已解决", StringComparison.Ordinal)
+               || text.Contains("fixed", StringComparison.OrdinalIgnoreCase)
+               || text.Contains("resolved", StringComparison.OrdinalIgnoreCase);
     }
 
     private static IMailSummarizer? CreateSummarizer(TodoSourceContext context, TodoSourceResult result)

@@ -38,6 +38,9 @@ public sealed class TodoSourceResult
 
     public List<string> Warnings { get; } = new();
 
+    /// <summary>同事回复已修复/已解决的邮件 SourceKey；导入后把已有待办置为 Done。</summary>
+    public List<string> AutoClosedSourceKeys { get; } = new();
+
     /// <summary>本次使用的汇总引擎等说明（用于气泡展示）。</summary>
     public string Note { get; set; } = "";
 

@@ -239,6 +239,38 @@ public class TodoPluginTests
     }
 
     [Fact]
+    public void Store_completes_by_source_key_when_a_reply_says_fixed()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "yopet-todo-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+
+        try
+        {
+            var store = new TodoStore(Path.Combine(directory, "todos.json"));
+            var draft = new TodoDraft
+            {
+                Title = "修复 BOM",
+                Source = "email",
+                SourceKey = "email:mail-1",
+            };
+
+            Assert.Equal(TodoDraftResult.Added, store.AddOrUpdate(draft, Now));
+            Assert.True(store.SetStatusBySourceKey("email:mail-1", TodoStatus.Done, Now.AddMinutes(1)));
+
+            var item = Assert.Single(store.All);
+            Assert.Equal(TodoStatus.Done, item.Status);
+            Assert.NotNull(item.CompletedAt);
+
+            // 已经完成的不会被重复“自动完成”
+            Assert.False(store.SetStatusBySourceKey("email:mail-1", TodoStatus.Done, Now.AddMinutes(2)));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Digest_renderer_lists_open_items_and_completed_items()
     {
         var store = new TodoStore(Path.Combine(Path.GetTempPath(), "yopet-todo-tests", Guid.NewGuid().ToString("N"), "todos.json"));

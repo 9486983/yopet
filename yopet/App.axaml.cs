@@ -283,14 +283,16 @@ public partial class App : Application
                     $"宽度={content.Width}，外壳准备 {prepareWatch.ElapsedMilliseconds} ms");
 
                 var popup = PetWindow.ShowDialogOn(petWindow, content);
+                var closed = new TaskCompletionSource();
                 popup.Opened += (_, _) => pluginHost.Logger.Info(
                     $"[宿主] 自定义页已显示：窗口 {popup.Width:0}×{popup.Height:0}");
                 popup.Closed += (_, _) =>
                 {
                     // 关闭后释放插件页面引用，避免插件 ALC / 图片资源长期驻留
                     popup.Content = null;
+                    closed.TrySetResult();
                 };
-                return Task.CompletedTask;
+                return closed.Task;
             };
 
             desktop.MainWindow = petWindow;

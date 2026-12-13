@@ -73,6 +73,9 @@ public sealed class TodoItem
 
     public bool Focus { get; set; }
 
+    /// <summary>邮件收到时间（手动待办为创建时间）；看板日期筛选按 CreatedAt（加入应用的时间）。</summary>
+    public DateTimeOffset? ReceivedAt { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.Now;
 
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.Now;
@@ -95,6 +98,7 @@ public sealed class TodoItem
         DueAt = DueAt,
         Category = Category,
         Focus = Focus,
+        ReceivedAt = ReceivedAt,
         CreatedAt = CreatedAt,
         UpdatedAt = UpdatedAt,
         CompletedAt = CompletedAt,
@@ -129,6 +133,9 @@ public sealed class TodoDraft
 
     public string? DueAt { get; init; }
 
+    /// <summary>邮件收到时间；手动待办为空，落盘时回退到创建时间。</summary>
+    public DateTimeOffset? ReceivedAt { get; init; }
+
     public string Priority { get; init; } = TodoPriority.Normal;
 
     public IReadOnlyList<string> Tags { get; init; } = Array.Empty<string>();
@@ -156,6 +163,7 @@ public sealed class TodoDraft
             DueAt = NormalizeDueAt(DueAt),
             Category = Category,
             Focus = Focus,
+            ReceivedAt = ReceivedAt ?? now,
             CreatedAt = now,
             UpdatedAt = now,
             CompletedAt = TodoStatus.IsClosed(status) ? now : null,

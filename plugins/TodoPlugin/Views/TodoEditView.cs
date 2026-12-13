@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -20,7 +22,7 @@ public sealed class TodoEditView : UserControl
     private readonly Func<string, string> _t;
 
     private readonly TKCode.Arc.Input _title;
-    private readonly TextBox _description;
+    private readonly TKCode.Arc.Textarea _description;
     private readonly TKCode.Arc.Select _status;
     private readonly TKCode.Arc.Select _priority;
     private readonly TKCode.Arc.Input _due;
@@ -48,22 +50,19 @@ public sealed class TodoEditView : UserControl
         };
         AutomationProperties.SetName(_title, _t("FieldTitle"));
 
-        _description = new TextBox
+        _description = new TKCode.Arc.Textarea
         {
+            Label = _t("FieldDescription"),
             Text = existing?.Description ?? "",
-            AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap,
-            Height = 104,
-            PlaceholderText = _t("EditDescriptionPlaceholder"),
-            IsReadOnly = false,
-            Focusable = true,
-            IsEnabled = true,
-            Padding = new Thickness(9, 7, 9, 7),
+            Placeholder = _t("EditDescriptionPlaceholder"),
+            FrameHeight = 104,
+            IsResizable = false,
         };
-        ArcTokens.Bind(_description, TextBox.ForegroundProperty, ArcDesignTokenKind.Foreground);
-        ArcTokens.Bind(_description, TextBox.BackgroundProperty, ArcDesignTokenKind.SurfaceRaised);
-        ArcTokens.Bind(_description, TextBox.BorderBrushProperty, ArcDesignTokenKind.Border);
         AutomationProperties.SetName(_description, _t("FieldDescription"));
+        _description.AddHandler(
+            PointerPressedEvent,
+            (_, _) => _description.Focus(),
+            RoutingStrategies.Tunnel);
 
         _status = new TKCode.Arc.Select
         {
@@ -116,7 +115,7 @@ public sealed class TodoEditView : UserControl
 
         var form = new StackPanel { Spacing = 10 };
         form.Children.Add(_title);
-        form.Children.Add(Field(_t("FieldDescription"), _description));
+        form.Children.Add(_description);
 
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*") };
         Grid.SetColumn(_status, 0);

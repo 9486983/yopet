@@ -57,6 +57,11 @@ public static class TodoConfigSchema
                     new() { Label = t("CronDaily0800"), Value = "0 8 * * *" },
                     new() { Label = t("CronDaily0900"), Value = "0 9 * * *" },
                     new() { Label = t("CronWeekday0830"), Value = "30 8 * * MON-FRI" },
+                    new() { Label = t("CronInterval15"), Value = "*/15 * * * *" },
+                    new() { Label = t("CronInterval30"), Value = "*/30 * * * *" },
+                    new() { Label = t("CronInterval60"), Value = "0 * * * *" },
+                    new() { Label = t("CronInterval120"), Value = "0 */2 * * *" },
+                    new() { Label = t("CronInterval240"), Value = "0 */4 * * *" },
                 },
             },
             new()

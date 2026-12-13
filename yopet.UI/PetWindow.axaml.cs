@@ -529,21 +529,19 @@ public partial class PetWindow : Window
                 action.Display?.Group?.Invoke(),
             }.Where(text => !string.IsNullOrWhiteSpace(text)));
 
-        static bool IsTodoAction(PetActionConfig action)
-        {
-            var text = ActionText(action);
-            return text.Contains("待办", StringComparison.Ordinal)
-                   || text.Contains("Todo", StringComparison.OrdinalIgnoreCase);
-        }
+        static bool IsTodoText(string text) =>
+            text.Contains("待办", StringComparison.Ordinal)
+            || text.Contains("Todo", StringComparison.OrdinalIgnoreCase);
 
-        static bool IsBookshelfAction(PetActionConfig action)
-        {
-            var text = ActionText(action);
-            return text.Contains("书架", StringComparison.Ordinal)
-                   || text.Contains("Bookshelf", StringComparison.OrdinalIgnoreCase)
-                   || text.Contains("电子书", StringComparison.Ordinal)
-                   || text.Contains("Ebooks", StringComparison.OrdinalIgnoreCase);
-        }
+        static bool IsBookshelfText(string text) =>
+            text.Contains("书架", StringComparison.Ordinal)
+            || text.Contains("Bookshelf", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("电子书", StringComparison.Ordinal)
+            || text.Contains("Ebooks", StringComparison.OrdinalIgnoreCase);
+
+        static bool IsTodoAction(PetActionConfig action) => IsTodoText(ActionText(action));
+
+        static bool IsBookshelfAction(PetActionConfig action) => IsBookshelfText(ActionText(action));
 
         void AddHeading(string text, LucideIconKind? icon = null)
         {
@@ -627,19 +625,7 @@ public partial class PetWindow : Window
         _vm.RefreshActionsCallback?.Invoke();
         if (_vm.Actions.Count > 0)
         {
-            // 待办放到书架前面：右键菜单的顺序跟随动作列表，这里只调整这两项
-            var orderedActions = _vm.Actions.ToList();
-            var todoIndex = orderedActions.FindIndex(IsTodoAction);
-            var bookshelfIndex = orderedActions.FindIndex(IsBookshelfAction);
-            if (todoIndex >= 0 && bookshelfIndex >= 0 && todoIndex > bookshelfIndex)
-            {
-                var todo = orderedActions[todoIndex];
-                orderedActions.RemoveAt(todoIndex);
-                bookshelfIndex = orderedActions.FindIndex(IsBookshelfAction);
-                orderedActions.Insert(bookshelfIndex, todo);
-            }
-
-            var groups = orderedActions
+            var groups = _vm.Actions
                 .GroupBy(a => string.IsNullOrEmpty(a.Display?.Group?.Invoke() ?? a.Group)
                     ? ""
                     : (a.Display?.Group?.Invoke() ?? a.Group))
@@ -647,7 +633,23 @@ public partial class PetWindow : Window
                 {
                     Key = group.Key,
                     Actions = group.ToList(),
-                });
+                })
+                .ToList();
+
+            // 整个待办分组（待办清单 + 导入邮件）移动到书架分组之前
+            var todoGroup = groups.FirstOrDefault(group =>
+                IsTodoText(group.Key) || group.Actions.Any(IsTodoAction));
+            var bookshelfGroup = groups.FirstOrDefault(group =>
+                IsBookshelfText(group.Key) || group.Actions.Any(IsBookshelfAction));
+
+            if (todoGroup is not null
+                && bookshelfGroup is not null
+                && !ReferenceEquals(todoGroup, bookshelfGroup))
+            {
+                groups.Remove(todoGroup);
+                var index = groups.IndexOf(bookshelfGroup);
+                if (index >= 0) groups.Insert(index, todoGroup);
+            }
 
             foreach (var group in groups)
             {
@@ -667,7 +669,7 @@ public partial class PetWindow : Window
         }
 
         AddRow(T("Localization.PetWindow.MenuClose"), Close,
-            danger: true, icon: LucideIconKind.CircleStop);
+            danger: true, icon: LucideIconKind.Power);
 
         var surface = new YopetSurface
         {

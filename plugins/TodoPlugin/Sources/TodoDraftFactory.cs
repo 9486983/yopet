@@ -40,6 +40,7 @@ public static class TodoDraftFactory
             SourceKey = "email:" + summary.Mail.Id,
             SourceRef = summary.Mail.Link,
             DueAt = summary.DueDate,
+            ReceivedAt = summary.Mail.Date,
             Priority = summary.Focus ? TodoPriority.High : TodoPriority.Normal,
             Tags = tags,
             Category = summary.Category,

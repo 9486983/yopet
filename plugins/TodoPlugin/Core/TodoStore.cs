@@ -95,6 +95,7 @@ public sealed class TodoStore
             existing.Title = string.IsNullOrWhiteSpace(draft.Title) ? existing.Title : draft.Title.Trim();
             if (!string.IsNullOrWhiteSpace(draft.Description)) existing.Description = draft.Description.Trim();
             if (!string.IsNullOrWhiteSpace(draft.DueAt)) existing.DueAt = TodoDraft.NormalizeDueAt(draft.DueAt);
+            existing.ReceivedAt ??= draft.ReceivedAt;
             existing.Priority = TodoPriority.Normalize(string.IsNullOrWhiteSpace(draft.Priority) ? existing.Priority : draft.Priority);
             existing.Tags = existing.Tags
                 .Concat(draft.Tags)
@@ -180,6 +181,27 @@ public sealed class TodoStore
             var items = LoadUnsafe();
             var item = items.FirstOrDefault(existing => existing.Id == id);
             if (item is null) return false;
+
+            item.Status = TodoStatus.Normalize(status);
+            item.UpdatedAt = now;
+            item.CompletedAt = TodoStatus.IsClosed(item.Status) ? now : null;
+
+            SaveUnsafe(items);
+            return true;
+        }
+    }
+
+    /// <summary>按来源键更新状态；用于同事回复“已修复”时自动完成原有待办。</summary>
+    public bool SetStatusBySourceKey(string sourceKey, string status, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(sourceKey)) return false;
+
+        lock (_gate)
+        {
+            var items = LoadUnsafe();
+            var item = items.FirstOrDefault(existing =>
+                existing.SourceKey.Equals(sourceKey, StringComparison.OrdinalIgnoreCase));
+            if (item is null || TodoStatus.IsClosed(item.Status)) return false;
 
             item.Status = TodoStatus.Normalize(status);
             item.UpdatedAt = now;

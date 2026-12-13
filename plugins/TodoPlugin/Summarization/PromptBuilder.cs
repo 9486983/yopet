@@ -41,6 +41,7 @@ public static class PromptBuilder
                      重点关注：主题或正文涉及本人职责、系统、模块，或属于 bug / 权限 / 接口 / 数据 / 审批 / 需求澄清等技术或需求问题时为 true。
                      状态：有本人回复且对方无后续新消息 → 已闭环；问题已明确解决 → 已解决；证据不足 → 待确认。
                      会议类：若正文含具体会议日期，dueDate 用该日期（yyyy-MM-dd）。
+                     如果最新回复（尤其同事）明确说已修复 / 已解决 / 已处理，status=已解决、needMe=否、todoTitle 留空；只是回复但问题仍在，保持未闭环。
                      只有需要本人采取行动时才生成 todoTitle；FYI 的 todoTitle 留空。
 
                      硬性要求：

@@ -1,5 +1,5 @@
+using System.Globalization;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -8,37 +8,42 @@ using Avalonia.Media;
 using TKCode.Arc;
 using TKCode.Arc.DesignTokens;
 using TKCode.Arc.Icons.Lucide;
+using TodoPlugin.Core;
 using yopet.UI.Animation;
 using yopet.UI.Components;
 
 namespace TodoPlugin.Views;
 
-/// <summary>看板一行：标题、状态/优先级/截止信息、状态与日期。</summary>
+public enum TodoDateHealth
+{
+    Green,
+    Yellow,
+    Red,
+}
+
+/// <summary>看板一行：标题、状态/优先级/截止信息、是否已完成、收件日期、优先级。</summary>
 public sealed record TodoRowData(
     string Id,
     string Title,
     string Meta,
-    bool Closed,
-    bool Completed,
-    bool High,
-    string DueKey);
+    bool Done,
+    string DueKey,
+    string ReceivedDate,
+    string CreatedDate,
+    string Priority);
 
 /// <summary>
 /// 待办看板 —— 尺寸/字体/行布局对齐 Agent Hooks；
-/// 行本身不响应点击，完成/编辑/更多都是右侧独立图标按钮；
-/// 下拉统一用 Automation 的 MenuSurface + 图标按钮；
-/// 顶部日期胶囊按完成情况着色。
+/// 状态筛选项直接放在页面里；日期筛选用 DatePicker，口径是记录加入应用的日期；
+/// 行本身不响应点击，完成/编辑/更多都是右侧独立图标按钮。
 /// </summary>
 public sealed class TodoBoardView : UserControl
 {
     private readonly Func<IReadOnlyList<TodoRowData>> _load;
-    private readonly Func<IReadOnlyList<TodoRowData>> _loadAll;
-    private readonly Func<string> _filterLabel;
     private readonly Func<string, string> _t;
 
     private readonly Func<Task> _add;
     private readonly Func<Task> _import;
-    private readonly Func<string, Task> _setFilter;
     private readonly Func<Task> _refresh;
     private readonly Func<Task> _export;
     private readonly Func<Task> _openSettings;
@@ -47,20 +52,19 @@ public sealed class TodoBoardView : UserControl
     private readonly Func<string, Task> _openSource;
     private readonly Func<string, Task> _delete;
 
-    private readonly StackPanel _listBody;
-    private readonly WrapPanel _dateStrip;
+    private readonly Grid _filterBar;
+    private readonly StackPanel _rows;
     private readonly YopetDialogCard _card;
 
-    private string? _selectedDate;
+    private string _statusFilter = "active";
+    private string? _selectedDate = DateTime.Today.ToString("yyyy-MM-dd"); // 默认今天
+    private IReadOnlyList<TodoRowData> _all = Array.Empty<TodoRowData>();
 
     public TodoBoardView(
         Func<IReadOnlyList<TodoRowData>> load,
-        Func<IReadOnlyList<TodoRowData>> loadAll,
-        Func<string> filterLabel,
         Func<string, string> localize,
         Func<Task> add,
         Func<Task> import,
-        Func<string, Task> setFilter,
         Func<Task> refresh,
         Func<Task> export,
         Func<Task> openSettings,
@@ -70,12 +74,9 @@ public sealed class TodoBoardView : UserControl
         Func<string, Task> delete)
     {
         _load = load ?? throw new ArgumentNullException(nameof(load));
-        _loadAll = loadAll ?? throw new ArgumentNullException(nameof(loadAll));
-        _filterLabel = filterLabel ?? throw new ArgumentNullException(nameof(filterLabel));
         _t = localize ?? throw new ArgumentNullException(nameof(localize));
         _add = add;
         _import = import;
-        _setFilter = setFilter;
         _refresh = refresh;
         _export = export;
         _openSettings = openSettings;
@@ -86,24 +87,30 @@ public sealed class TodoBoardView : UserControl
 
         Width = 300;
 
-        _listBody = new StackPanel { Spacing = 8 };
-        _dateStrip = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+        _filterBar = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 2,
+            Height = 32,
+            Margin = new Thickness(0, 0, 0, 6),
+        };
+        _rows = new StackPanel { Spacing = 8 };
 
         var scroll = new ScrollViewer
         {
-            Content = _listBody,
+            Content = _rows,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
 
         var body = new Grid
         {
-            RowDefinitions = new RowDefinitions("Auto,*"),
             Height = yopet.UI.Theme.YopetLayout.DialogBodyHeight,
+            RowDefinitions = new RowDefinitions("Auto,*"),
         };
-        Grid.SetRow(_dateStrip, 0);
+        Grid.SetRow(_filterBar, 0);
         Grid.SetRow(scroll, 1);
-        body.Children.Add(_dateStrip);
+        body.Children.Add(_filterBar);
         body.Children.Add(scroll);
 
         _card = new YopetDialogCard
@@ -119,135 +126,29 @@ public sealed class TodoBoardView : UserControl
         AttachedToVisualTree += (_, _) => Reload();
     }
 
+    public bool IsOpen => TopLevel.GetTopLevel(this) is not null;
+
     public void Reload()
     {
-        var all = _loadAll();
-        var groups = BuildDateGroups(all);
+        _all = _load();
 
-        if (_selectedDate is not null && groups.All(group => group.Key != _selectedDate))
-            _selectedDate = null;
+        var dateItems = _all.Where(MatchesDate).ToList();
+        BuildFilterBar(dateItems);
 
-        RenderDateStrip(groups);
+        var items = dateItems.Where(MatchesStatus).ToList();
 
-        // 选中某个日期时展示该日期的全部状态（包括已完成），
-        // 否则绿色日期点进去会被「待办中」筛选藏掉。
-        var items = _selectedDate is null
-            ? _load()
-            : _loadAll().Where(item => item.DueKey == _selectedDate).ToList();
-
-        _card.Description = _selectedDate is null
-            ? $"{_filterLabel()} · {items.Count}"
-            : $"{DateLabel(_selectedDate)} · {items.Count}";
-
-        _listBody.Children.Clear();
+        _rows.Children.Clear();
         if (items.Count == 0)
         {
-            _listBody.Children.Add(BuildEmpty());
+            _rows.Children.Add(BuildEmpty(dateItems.Count, _all.Count));
             return;
         }
 
         foreach (var item in items)
-            _listBody.Children.Add(BuildRow(item));
+            _rows.Children.Add(BuildRow(item));
 
-        MotionKit.Reveal(_listBody, 6, 0);
+        MotionKit.Reveal(_rows, 6, 0);
     }
-
-    private void RenderDateStrip(IReadOnlyList<DateGroup> groups)
-    {
-        _dateStrip.Children.Clear();
-        _dateStrip.IsVisible = groups.Count > 0;
-        if (groups.Count == 0) return;
-
-        _dateStrip.Children.Add(BuildDateChip(
-            key: null,
-            label: _t("FilterAll"),
-            selected: _selectedDate is null,
-            tone: ArcDesignTokenKind.TextMuted,
-            count: groups.Sum(group => group.Items.Count)));
-
-        foreach (var group in groups)
-        {
-            _dateStrip.Children.Add(BuildDateChip(
-                key: group.Key,
-                label: group.Label(_t("NoDueDate")),
-                selected: _selectedDate == group.Key,
-                tone: group.Tone,
-                count: group.Items.Count));
-        }
-    }
-
-    private Control BuildDateChip(
-        string? key,
-        string label,
-        bool selected,
-        ArcDesignTokenKind tone,
-        int count)
-    {
-        var dot = new Border
-        {
-            Width = 6,
-            Height = 6,
-            CornerRadius = new CornerRadius(3),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        ArcTokens.Bind(dot, Border.BackgroundProperty, tone);
-
-        var text = new TextBlock
-        {
-            Text = label,
-            FontSize = 9,
-            FontWeight = selected ? FontWeight.SemiBold : FontWeight.Normal,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        ArcTokens.Bind(
-            text,
-            TextBlock.ForegroundProperty,
-            selected ? ArcDesignTokenKind.Foreground : ArcDesignTokenKind.TextMuted);
-
-        var content = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 5,
-            Children = { dot, text },
-        };
-
-        var chip = new Border
-        {
-            Padding = new Thickness(7, 3, 7, 3),
-            Margin = new Thickness(0, 0, 4, 4),
-            CornerRadius = new CornerRadius(10),
-            BorderThickness = new Thickness(1),
-            Cursor = new Cursor(StandardCursorType.Hand),
-            Child = content,
-        };
-        ArcTokens.Bind(chip, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceRaised);
-        ArcTokens.Bind(
-            chip,
-            Border.BorderBrushProperty,
-            selected ? ArcDesignTokenKind.Accent : ArcDesignTokenKind.Border);
-
-        var tooltip = string.Format(_t("DateItemCount"), count);
-        ToolTip.SetTip(chip, tooltip);
-        AutomationProperties.SetName(chip, $"{label} · {tooltip}");
-        chip.PointerPressed += (_, e) =>
-        {
-            _selectedDate = key;
-            Reload();
-            e.Handled = true;
-        };
-
-        return chip;
-    }
-
-    private string DateLabel(string key) =>
-        key.Length == 0 ? _t("NoDueDate") : (key.Length >= 10 ? key[5..] : key);
-
-    private static IReadOnlyList<DateGroup> BuildDateGroups(IReadOnlyList<TodoRowData> items) =>
-        items
-            .GroupBy(item => string.IsNullOrWhiteSpace(item.DueKey) ? "" : item.DueKey)
-            .Select(group => new DateGroup(group.Key, group.ToList()))
-            .OrderBy(group => group.SortKey)
-            .ToList();
 
     private Control BuildHeader()
     {
@@ -261,8 +162,8 @@ public sealed class TodoBoardView : UserControl
         var add = IconButton(LucideIconKind.Plus, _t("Add"));
         add.Click += async (_, _) =>
         {
+            CloseHost();
             await _add();
-            Reload();
         };
         panel.Children.Add(add);
 
@@ -275,21 +176,11 @@ public sealed class TodoBoardView : UserControl
         panel.Children.Add(import);
 
         panel.Children.Add(MenuButton(
-            LucideIconKind.List,
-            _t("Filter"),
-            new (string Header, LucideIconKind Icon, Func<Task> Action)[]
-            {
-                (_t("FilterActive"), LucideIconKind.Clock, SetFilterAsync("active")),
-                (_t("FilterAll"), LucideIconKind.List, SetFilterAsync("all")),
-                (_t("FilterDone"), LucideIconKind.CircleCheck, SetFilterAsync("done")),
-            }));
-
-        panel.Children.Add(MenuButton(
             LucideIconKind.Rows3,
             _t("More"),
             new (string Header, LucideIconKind Icon, Func<Task> Action)[]
             {
-                (_t("Refresh"), LucideIconKind.RefreshCw, RefreshAsync),
+                (_t("Refresh"), LucideIconKind.RefreshCw, () => RefreshAsync()),
                 (_t("BoardExport"), LucideIconKind.FileText, _export),
                 (_t("BoardSettings"), LucideIconKind.Settings, _openSettings),
             }));
@@ -297,17 +188,198 @@ public sealed class TodoBoardView : UserControl
         return panel;
     }
 
-    private Func<Task> SetFilterAsync(string filter) => async () =>
+    private void BuildFilterBar(IReadOnlyList<TodoRowData> dateItems)
     {
-        await _setFilter(filter);
-        Reload();
-    };
+        _filterBar.Children.Clear();
+
+        var activeCount = dateItems.Count(item => !item.Done);
+        var allCount = dateItems.Count;
+        var doneCount = dateItems.Count(item => item.Done);
+
+        var chips = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        chips.Children.Add(StatusChip("active", $"{_t("FilterActive")} {activeCount}"));
+        chips.Children.Add(StatusChip("all", $"{_t("FilterAll")} {allCount}"));
+        chips.Children.Add(StatusChip("done", $"{_t("FilterDone")} {doneCount}"));
+        Grid.SetColumn(chips, 0);
+        _filterBar.Children.Add(chips);
+
+        var dateArea = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        var dateText = new TextBlock
+        {
+            Text = _selectedDate is null ? _t("AllDates") : FormatDate(_selectedDate),
+            FontSize = 9,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        var health = HealthFor(_selectedDate);
+        if (health is { } value)
+            dateText.Foreground = HealthBrush(value);
+        else
+            ArcTokens.Bind(dateText, TextBlock.ForegroundProperty, ArcDesignTokenKind.TextSecondary);
+
+        var dateButton = new TKCode.Arc.Button
+        {
+            Variant = ButtonVariant.Ghost,
+            Size = ControlSize.Small,
+            Height = 24,
+            MinWidth = 0,
+            MinHeight = 0,
+            Padding = new Thickness(4, 0, 4, 0),
+            CornerRadius = new CornerRadius(12),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 3,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new LucideIcon
+                    {
+                        Kind = LucideIconKind.CalendarClock,
+                        Size = 11,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
+                    dateText,
+                },
+            },
+        };
+        ToolTip.SetTip(dateButton, _t("DateFilter"));
+
+        var calendar = new Avalonia.Controls.Calendar
+        {
+            Width = 236,
+            Height = 220,
+            SelectedDate = _selectedDate is null
+                ? null
+                : ParseDate(_selectedDate).ToDateTime(TimeOnly.MinValue),
+            DisplayDate = _selectedDate is null
+                ? DateTime.Today
+                : ParseDate(_selectedDate).ToDateTime(TimeOnly.MinValue),
+        };
+        var flyout = new Flyout { Content = calendar, Placement = PlacementMode.Bottom };
+        calendar.SelectedDatesChanged += (_, _) =>
+        {
+            _selectedDate = calendar.SelectedDate?.ToString("yyyy-MM-dd");
+            flyout.Hide();
+            Reload();
+        };
+        dateButton.Click += (_, _) =>
+        {
+            if (flyout.IsOpen) flyout.Hide();
+            else flyout.ShowAt(dateButton);
+        };
+        dateArea.Children.Add(dateButton);
+
+        if (_selectedDate is not null)
+        {
+            var clear = IconButton(LucideIconKind.X, _t("AllDates"));
+            clear.Width = 18;
+            clear.Height = 18;
+            clear.Click += (_, _) =>
+            {
+                _selectedDate = null;
+                Reload();
+            };
+            dateArea.Children.Add(clear);
+        }
+
+        Grid.SetColumn(dateArea, 1);
+        _filterBar.Children.Add(dateArea);
+    }
+
+    private Control StatusChip(string key, string label)
+    {
+        var selected = _statusFilter == key;
+        var text = new TextBlock
+        {
+            Text = label,
+            FontSize = 8.5,
+            FontWeight = selected ? FontWeight.SemiBold : FontWeight.Normal,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        ArcTokens.Bind(
+            text,
+            TextBlock.ForegroundProperty,
+            selected ? ArcDesignTokenKind.Foreground : ArcDesignTokenKind.TextMuted);
+
+        var button = new TKCode.Arc.Button
+        {
+            Variant = ButtonVariant.Ghost,
+            Size = ControlSize.Small,
+            Content = text,
+            Height = 24,
+            MinWidth = 0,
+            MinHeight = 0,
+            Padding = new Thickness(2, 0, 2, 0),
+            CornerRadius = new CornerRadius(12),
+        };
+        button.Click += (_, _) =>
+        {
+            _statusFilter = key;
+            Reload();
+        };
+        return button;
+    }
 
     private async Task RefreshAsync()
     {
         await _refresh();
         Reload();
     }
+
+    private bool MatchesStatus(TodoRowData item) => _statusFilter switch
+    {
+        "all" => true,
+        "done" => item.Done,
+        _ => !item.Done,
+    };
+
+    private bool MatchesDate(TodoRowData item) =>
+        _selectedDate is null || item.CreatedDate == _selectedDate;
+
+    private TodoDateHealth? HealthFor(string? date)
+    {
+        if (date is null) return null;
+
+        var items = _all.Where(item => item.CreatedDate == date).ToList();
+        if (items.Count == 0) return null;
+
+        if (items.Any(item =>
+                !item.Done
+                && string.Equals(item.Priority, TodoPriority.High, StringComparison.OrdinalIgnoreCase)))
+            return TodoDateHealth.Red;
+
+        return items.All(item => item.Done)
+            ? TodoDateHealth.Green
+            : TodoDateHealth.Yellow;
+    }
+
+    private static DateOnly ParseDate(string key) =>
+        DateOnly.ParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static string FormatDate(string key) =>
+        DateOnly.TryParse(key, out var date) ? date.ToString("MM-dd") : key;
+
+    private static IBrush HealthBrush(TodoDateHealth health) => new SolidColorBrush(
+        Color.Parse(health switch
+        {
+            TodoDateHealth.Green => "#22C55E",
+            TodoDateHealth.Yellow => "#EAB308",
+            _ => "#EF4444",
+        }));
 
     private Control BuildRow(TodoRowData data)
     {
@@ -324,21 +396,21 @@ public sealed class TodoBoardView : UserControl
         ArcTokens.Bind(
             dot,
             Border.BackgroundProperty,
-            data.Closed ? ArcDesignTokenKind.Success : ArcDesignTokenKind.TextMuted);
+            data.Done ? ArcDesignTokenKind.Success : ArcDesignTokenKind.TextMuted);
 
         var text = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
         var title = new TextBlock
         {
             Text = data.Title,
             FontSize = 12,
-            FontWeight = data.Closed ? FontWeight.Normal : FontWeight.SemiBold,
+            FontWeight = data.Done ? FontWeight.Normal : FontWeight.SemiBold,
             TextWrapping = TextWrapping.NoWrap,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         ArcTokens.Bind(
             title,
             TextBlock.ForegroundProperty,
-            data.Closed ? ArcDesignTokenKind.TextMuted : ArcDesignTokenKind.Foreground);
+            data.Done ? ArcDesignTokenKind.TextMuted : ArcDesignTokenKind.Foreground);
 
         var meta = new TextBlock
         {
@@ -360,8 +432,8 @@ public sealed class TodoBoardView : UserControl
         };
 
         var toggle = IconButton(
-            data.Closed ? LucideIconKind.CircleCheck : LucideIconKind.Check,
-            data.Closed ? _t("Reopen") : _t("Complete"));
+            data.Done ? LucideIconKind.CircleCheck : LucideIconKind.Check,
+            data.Done ? _t("Reopen") : _t("Complete"));
         toggle.Click += async (_, _) =>
         {
             await _toggle(data.Id);
@@ -372,8 +444,8 @@ public sealed class TodoBoardView : UserControl
         var edit = IconButton(LucideIconKind.Pencil, _t("Edit"));
         edit.Click += async (_, _) =>
         {
+            CloseHost();
             await _edit(data.Id);
-            Reload();
         };
         actions.Children.Add(edit);
 
@@ -400,7 +472,7 @@ public sealed class TodoBoardView : UserControl
         };
     }
 
-    private Control BuildEmpty()
+    private Control BuildEmpty(int dateCount, int totalCount)
     {
         var panel = new StackPanel
         {
@@ -408,9 +480,10 @@ public sealed class TodoBoardView : UserControl
             Margin = new Thickness(0, 10, 0, 10),
         };
 
+        var isDateEmpty = totalCount > 0 && dateCount == 0;
         var title = new TextBlock
         {
-            Text = _t("BoardEmptyTitle"),
+            Text = isDateEmpty ? _t("NoTodosThisDate") : _t("BoardEmptyTitle"),
             FontSize = 12,
             FontWeight = FontWeight.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -419,7 +492,7 @@ public sealed class TodoBoardView : UserControl
 
         var description = new TextBlock
         {
-            Text = _t("BoardEmptyDesc"),
+            Text = isDateEmpty ? _t("NoTodosThisDateDesc") : _t("BoardEmptyDesc"),
             FontSize = 9,
             TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center,
@@ -429,6 +502,19 @@ public sealed class TodoBoardView : UserControl
 
         panel.Children.Add(title);
         panel.Children.Add(description);
+
+        if (isDateEmpty)
+        {
+            var all = YopetActions.Ghost(_t("ViewAllDates"));
+            all.HorizontalAlignment = HorizontalAlignment.Center;
+            all.Click += (_, _) =>
+            {
+                _selectedDate = null;
+                Reload();
+            };
+            panel.Children.Add(all);
+        }
+
         return panel;
     }
 
@@ -461,6 +547,11 @@ public sealed class TodoBoardView : UserControl
         return button;
     }
 
+    private void CloseHost()
+    {
+        if (TopLevel.GetTopLevel(this) is Window window) window.Close();
+    }
+
     private static TKCode.Arc.Button IconButton(LucideIconKind kind, string tooltip)
     {
         var icon = new LucideIcon { Kind = kind, Size = 13 };
@@ -479,25 +570,6 @@ public sealed class TodoBoardView : UserControl
             CornerRadius = new CornerRadius(12),
         };
         ToolTip.SetTip(button, tooltip);
-        AutomationProperties.SetName(button, tooltip);
         return button;
-    }
-
-    private sealed record DateGroup(string Key, IReadOnlyList<TodoRowData> Items)
-    {
-        public string Label(string noDateLabel) =>
-            Key.Length == 0 ? noDateLabel : (Key.Length >= 10 ? Key[5..] : Key);
-
-        public DateTime SortKey =>
-            DateTime.TryParse(Key, out var date) ? date : DateTime.MaxValue;
-
-        public bool HighOpen => Items.Any(item => item.High && !item.Closed);
-
-        public bool AllDone => Items.Count > 0 && Items.All(item => item.Completed);
-
-        public ArcDesignTokenKind Tone =>
-            HighOpen ? ArcDesignTokenKind.Danger
-            : AllDone ? ArcDesignTokenKind.Success
-            : ArcDesignTokenKind.Warning;
     }
 }
