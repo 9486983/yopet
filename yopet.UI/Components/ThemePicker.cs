@@ -1,4 +1,4 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -18,6 +18,7 @@ public sealed class ThemePicker : UserControl
     private readonly Dictionary<string, Border> _cards = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, TextBlock> _labels = new(StringComparer.OrdinalIgnoreCase);
     private readonly TextBlock _title;
+    private readonly UniformGrid _grid;
     private string _selectedId;
 
     public ThemePicker(
@@ -37,11 +38,14 @@ public sealed class ThemePicker : UserControl
         ArcTokens.Bind(_title, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
         ArcTokens.Bind(_title, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeSM);
 
-        var grid = new UniformGrid
+        // 列数随可用宽度自适应：一行放得下就一行，放不下就 3+3 两行，
+        // 不要把整页宽度撑大（那会逼得所有字段框都变宽）
+        _grid = new UniformGrid
         {
             Columns = Math.Max(1, choices.Count),
-            ColumnSpacing = 8,
+            ColumnSpacing = yopet.UI.Theme.YopetLayout.Gap,
         };
+        var grid = _grid;
 
         foreach (var choice in choices)
         {
@@ -102,6 +106,25 @@ public sealed class ThemePicker : UserControl
         };
 
         UpdateSelection();
+    }
+
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        UpdateColumns(e.NewSize.Width);
+    }
+
+    private void UpdateColumns(double width)
+    {
+        if (width <= 0 || _choices.Count == 0) return;
+
+        var need = _choices.Count * yopet.UI.Theme.YopetLayout.SwatchMinWidth
+                   + (_choices.Count - 1) * yopet.UI.Theme.YopetLayout.Gap;
+        var columns = width >= need
+            ? _choices.Count
+            : Math.Max(1, Math.Min(_choices.Count, width >= need / 2d ? (_choices.Count + 1) / 2 : 1));
+
+        if (_grid.Columns != columns) _grid.Columns = columns;
     }
 
     public void Select(string id)

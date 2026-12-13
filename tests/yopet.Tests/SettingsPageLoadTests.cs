@@ -145,7 +145,36 @@ public class SettingsPageLoadTests
         Assert.Equal(TKCode.Arc.Icons.Lucide.LucideIconKind.Settings, card.Icon);
 
         // 宽度必须来自页面声明，不能靠「未挂载时测量」——那样会量成 100 多像素，窗口被压窄、内容两侧被裁
-        Assert.Equal(480, card.Width);
+        Assert.Equal(yopet.UI.Theme.YopetLayout.DialogWidth, card.Width);
+    }
+
+    [AvaloniaFact]
+    public void Settings_page_has_no_horizontal_overflow_at_global_width()
+    {
+        var host = CreateHost(1);
+        var page = new yopet.UI.Views.UnifiedSettingsView(host);
+        var card = (yopet.UI.Components.YopetDialogCard)
+            yopet.UI.Components.DialogPageHost.Prepare(page, "设置中心");
+
+        var window = new Window { Width = yopet.UI.Theme.YopetLayout.DialogWidth, Height = 800, Content = card };
+        window.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        var overflows = page.GetVisualDescendants().OfType<ScrollViewer>()
+            .Where(sv => sv.Extent.Width > sv.Viewport.Width + 0.5)
+            .Select(sv => $"{sv.Extent.Width:0.#} > {sv.Viewport.Width:0.#}")
+            .ToList();
+        var picker = page.GetVisualDescendants().OfType<yopet.UI.Components.ThemePicker>().FirstOrDefault();
+        var pickerOverflow = picker is not null && picker.DesiredSize.Width > page.Bounds.Width + 0.5
+            ? $"{picker.DesiredSize.Width:0.#} > {page.Bounds.Width:0.#}"
+            : null;
+
+        window.Close();
+
+        // 全局宽度下不允许出现横向滚动 / 内容超宽（色卡会自动换成两行）
+        Assert.Empty(overflows);
+        Assert.Null(pickerOverflow);
     }
 
     [AvaloniaFact]

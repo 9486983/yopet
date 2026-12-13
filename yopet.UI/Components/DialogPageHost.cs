@@ -21,7 +21,7 @@ public interface IDialogPage
     /// 期望的窗口宽度。**不要靠"未挂载时测量内容"来决定宽度** —— 控件还没有主题/模板时
     /// 量出来接近 0（实测卡片会被算成 108 宽），窗口就变得极窄、内容被裁。
     /// </summary>
-    double? PreferredWidth => null;
+    double? PreferredWidth => yopet.UI.Theme.YopetLayout.DialogWidth;
 }
 
 /// <summary>
