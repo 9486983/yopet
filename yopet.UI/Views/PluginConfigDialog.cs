@@ -23,7 +23,8 @@ public static class PluginConfigDialog
     {
         var fields = new Dictionary<string, Func<string?>>(StringComparer.OrdinalIgnoreCase);
         var inputs = new Dictionary<string, Control>(StringComparer.OrdinalIgnoreCase);
-        var body = new StackPanel { Spacing = 10 };
+        var scaffold = new DialogScaffoldView(maxBodyHeight: 430, contentSpacing: 10, rightPadding: 12);
+        var body = scaffold.ContentHost;
         var status = new TextBlock
         {
             IsVisible = false,
@@ -63,28 +64,12 @@ public static class PluginConfigDialog
             Localization.T("Localization.Dialogs.Confirm"),
             icon: LucideIconKind.Check);
 
-        var card = new YopetDialogCard
-        {
-            Title = section.Title,
-            Icon = YopetIcons.Resolve(section.Emoji, LucideIconKind.Settings),
-            Width = 420,
-            Body = new ScrollViewer
-            {
-                Content = new Border
-                {
-                    Padding = new Thickness(0, 0, 12, 0),
-                    Child = body,
-                },
-                MaxHeight = 430,
-                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            },
-            Actions = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 8,
-                Children = { closeButton, saveButton },
-            },
-        };
+        var card = scaffold;
+        card.Title = section.Title;
+        card.Icon = YopetIcons.Resolve(section.Emoji, LucideIconKind.Settings);
+        card.Width = 420;
+        scaffold.ActionsHost.Children.Add(closeButton);
+        scaffold.ActionsHost.Children.Add(saveButton);
 
         var popup = PetWindow.ShowDialogOn(owner, card);
         closeButton.Click += (_, _) => popup.Close();

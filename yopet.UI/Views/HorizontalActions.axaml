@@ -1,0 +1,9 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="yopet.Views.HorizontalActions"
+             x:CompileBindings="False">
+
+  <!-- 一行水平排列的操作控件（按钮 / 下拉菜单）。排版在 XAML，内容由调用方追加。 -->
+  <StackPanel Name="Panel" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" />
+
+</UserControl>

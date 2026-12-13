@@ -1,4 +1,4 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -19,7 +19,8 @@ public static class PromptDialog
     public static async Task<IReadOnlyList<string>?> ShowAsync(Window owner, PromptDialogConfig config)
     {
         var result = new TaskCompletionSource<IReadOnlyList<string>?>();
-        var body = new StackPanel { Spacing = 6 };
+        var scaffold = new DialogScaffoldView(maxBodyHeight: 300);
+        var body = scaffold.ContentHost;
         var checkboxes = new List<(PromptOption Option, TKCode.Arc.Checkbox Box)>();
         var validation = new TextBlock
         {
@@ -84,13 +85,10 @@ public static class PromptDialog
             result.TrySetResult(values);
         }
 
-        var actions = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Children = { YopetActions.Secondary(config.CancelLabel, icon: LucideIconKind.X) },
-        };
-        ((TKCode.Arc.Button)actions.Children[0]).Click += (_, _) => result.TrySetResult(null);
+        var actions = scaffold.ActionsHost;
+        var cancel = YopetActions.Secondary(config.CancelLabel, icon: LucideIconKind.X);
+        cancel.Click += (_, _) => result.TrySetResult(null);
+        actions.Children.Add(cancel);
 
         if (config.AllowMultiple || config.AllowCustom)
         {
@@ -106,21 +104,11 @@ public static class PromptDialog
                 Submit();
         };
 
-        var card = new YopetDialogCard
-        {
-            Title = config.Title,
-            Icon = LucideIconKind.MessageCircleQuestion,
-            Description = config.Description,
-            Width = 380,
-            Compact = true,
-            Body = new ScrollViewer
-            {
-                Content = body,
-                MaxHeight = 300,
-                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            },
-            Actions = actions,
-        };
+        var card = scaffold;
+        card.Title = config.Title;
+        card.Icon = LucideIconKind.MessageCircleQuestion;
+        card.Description = config.Description;
+        card.Width = 380;
 
         var revealControls = body.Children
             .OfType<Control>()

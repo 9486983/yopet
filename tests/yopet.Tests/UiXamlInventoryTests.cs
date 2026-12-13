@@ -21,10 +21,11 @@ public class UiXamlInventoryTests
     private static readonly Dictionary<string, int> Quota = new(StringComparer.OrdinalIgnoreCase)
     {
         // 径向菜单的扇形定位是几何计算，本来就不该进 XAML
+        // 径向菜单：扇形坐标是运行时算出来的，容器本身也参与定位
         ["FileRadialMenu.cs"] = 6,
-        ["PromptDialog.cs"] = 4,
-        ["PluginConfigDialog.cs"] = 4,
-        ["ListDialog.cs"] = 2,          // 标题行操作 + 行内操作
+        // 选项按钮里的「标题 + 说明」两行叠放
+        ["PromptDialog.cs"] = 1,
+        // 固定 448×72 的状态条外壳（高度跟随动画的锚点）
         ["AgentApprovalView.cs"] = 1,
     };
 

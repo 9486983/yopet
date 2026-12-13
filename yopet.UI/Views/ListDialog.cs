@@ -107,15 +107,9 @@ public static class ListDialog
     {
         if (config.ToolbarActions.Count == 0) return null;
 
-        var panel = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-
+        var panel = new HorizontalActions();
         foreach (var action in config.ToolbarActions)
-            panel.Children.Add(BuildToolbarAction(action));
+            panel.Add(BuildToolbarAction(action));
         return panel;
     }
 
@@ -202,13 +196,8 @@ public static class ListDialog
 
             if (actionButtons.Count > 0)
             {
-                var panel = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 2,
-                    VerticalAlignment = VerticalAlignment.Center,
-                };
-                foreach (var button in actionButtons) panel.Children.Add(button);
+                var panel = new HorizontalActions { Spacing = 2 };
+                foreach (var button in actionButtons) panel.Add(button);
                 actions = panel;
             }
 

@@ -1,0 +1,25 @@
+<c:YopetDialogCard xmlns="https://github.com/avaloniaui"
+                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                   xmlns:c="clr-namespace:yopet.UI.Components"
+                   x:Class="yopet.Views.DialogScaffoldView"
+                   x:CompileBindings="False"
+                   Compact="True">
+
+  <!-- 弹窗通用骨架：标题 + 可滚动内容区 + 底部操作条。
+       内容与按钮由调用方追加，排版（滚动、内边距、间距、对齐）统一在这里。 -->
+  <c:YopetDialogCard.Body>
+    <ScrollViewer Name="Scroller" HorizontalScrollBarVisibility="Disabled">
+      <Border Name="ContentBorder" Padding="0,0,8,0">
+        <StackPanel Name="ContentPanel" Spacing="6" />
+      </Border>
+    </ScrollViewer>
+  </c:YopetDialogCard.Body>
+
+  <c:YopetDialogCard.Actions>
+    <StackPanel Name="ActionsPanel"
+                Orientation="Horizontal"
+                Spacing="8"
+                HorizontalAlignment="Right" />
+  </c:YopetDialogCard.Actions>
+
+</c:YopetDialogCard>

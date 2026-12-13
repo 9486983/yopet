@@ -70,6 +70,30 @@ public class XamlDialogTests
     }
 
     [AvaloniaFact]
+    public void Dialog_scaffold_hosts_content_and_actions()
+    {
+        var scaffold = new DialogScaffoldView(maxBodyHeight: 280, contentSpacing: 10, rightPadding: 12);
+        scaffold.Title = "配置";
+        scaffold.ContentHost.Children.Add(new TextBlock { Text = "字段一" });
+        scaffold.ActionsHost.Children.Add(new TKCode.Arc.Button { Content = "保存" });
+
+        var window = new Window { Width = 420, Height = 360, Content = scaffold };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        var texts = scaffold.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
+        Assert.Contains("字段一", texts);
+        Assert.NotEmpty(scaffold.GetVisualDescendants().OfType<TKCode.Arc.Button>());
+
+        var scroller = scaffold.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        Assert.NotNull(scroller);
+        Assert.Equal(280, scroller!.MaxHeight);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void List_dialog_view_renders_rows_from_view_model()
     {
         var selected = "";
