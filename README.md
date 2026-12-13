@@ -54,9 +54,11 @@ Hot-loadable plugin system with a rich SDK. Plugins are loaded from `plugins/` d
 | 🖼️ **SessionDemoPlugin** | Demo of session workflow — drag a folder, then drag images for auto-collection |
 | ⚙️ **SettingPlugin** | Settings hub — auto-start (cross-platform), pet animation speed, dark mode, plugin list |
 
-### ⏱️ Unified Scheduling (Quartz.NET)
-- A single in-memory **Quartz.NET 4.x** scheduler (`SchedulerService`) is registered in DI and injected through constructors; the main app and every plugin share it via `host.Scheduler`.
-- Supports cron (5-field Unix and 6/7-field Quartz), fixed intervals, and one-shot delays, with pause/resume/remove.
+### ⏱️ Unified Scheduling (built-in)
+- A single **built-in** scheduler (`SchedulerService`) is registered in DI and injected through constructors; the main app and every plugin share it via `host.Scheduler`. No Quartz.NET, no extra thread pool: idle cost is one suspended `await`.
+- Supports cron (5-field Unix and 6/7-field Quartz, with `*/n`, ranges, lists and `MON-FRI` style names), fixed intervals, and one-shot delays, with pause/resume/remove.
+- Registration and control APIs are synchronous and non-blocking (no `GetAwaiter().GetResult()` under a lock); the same job never runs concurrently.
+- Unsupported Quartz tokens (`L`, `W`, `#`) throw at registration instead of silently never firing.
 - Plugins must not create their own timers; auto-query, reminders, hover refresh, timeouts, and cleanup jobs all run through this global scheduler.
 
 ### 🧩 Plugin Dependency Injection
@@ -113,7 +115,7 @@ yopet.sln
 │   ├── ActivityMonitor.cs        AI event monitoring
 │   ├── PluginLoader.cs           Plugin discovery & loading
 │   ├── PluginHostImpl.cs         Plugin host implementation (incl. host settings API)
-│   └── SchedulerService.cs       Global Quartz.NET scheduler (DI singleton, shared by plugins)
+│   └── SchedulerService.cs       Global built-in scheduler (DI singleton, shared by plugins)
 ├── yopet.ViewModels/     MVVM ViewModels
 │   └── PetViewModel.cs           Pet logic + interaction
 └── yopet/                Avalonia UI layer
@@ -136,7 +138,7 @@ yopet.sln
 | Avalonia | 12.1.4 (FluentTheme) |
 | CommunityToolkit.Mvvm | 8.4.0 (source generators) |
 | SkiaSharp | 3.119.4-preview.1.1 |
-| Quartz.NET | 4.7.1 (in-memory global scheduler) |
+| Scheduler | built-in (`SchedulerService`) — cron + interval + one-shot |
 | Target Platform | Windows (x64) · macOS (osx-x64/osx-arm64) · Linux |
 
 ---
@@ -149,6 +151,9 @@ dotnet build yopet.sln
 
 # Run
 dotnet run --project yopet\yopet.csproj
+
+# Test (cron parsing + scheduler semantics)
+dotnet test tests\yopet.Tests\yopet.Tests.csproj
 ```
 
 ### MSI Installer

@@ -58,9 +58,12 @@ public class LoggerService : IDisposable
         var now = DateTime.Now;
         var date = now.ToString("yyyy-MM-dd");
 
-        await _lock.WaitAsync().ConfigureAwait(false);
+        var acquired = false;
         try
         {
+            await _lock.WaitAsync().ConfigureAwait(false);
+            acquired = true;
+
             // 跨天时切换文件（切换前把上一天的内容落盘）
             if (_currentDate != date)
             {
@@ -99,9 +102,14 @@ public class LoggerService : IDisposable
             if (_pendingLines >= FlushEveryLines || now - _lastFlush >= FlushInterval)
                 FlushWriter(now);
         }
+        catch
+        {
+            // 日志写入失败（磁盘满、权限、锁）不能影响调用方：
+            // 这里是 fire-and-forget 任务，异常抛出去只会变成未观察异常。
+        }
         finally
         {
-            _lock.Release();
+            if (acquired) _lock.Release();
         }
     }
 

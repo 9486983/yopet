@@ -4,6 +4,30 @@
 > 基线：`dotnet build yopet.sln -c Debug` → 0 warning / 0 error（.NET SDK 10.0.403，net10.0）
 > 勘察范围：全部 18 个工程、26,165 行 C#、3 个 axaml、docs/ 现有设计文档
 
+## 执行进度（本分支已落地）
+
+| 项 | 状态 | 证据 |
+| --- | --- | --- |
+| 配置原子写 + 合并落盘 + 源生成序列化 | ✅ | `ConfigService.cs` |
+| 日志落点改 `%LocalAppData%`、批量 flush、失败不影响调用方 | ✅ | `LoggerService.cs` |
+| 气泡队列改 `Channel`（去掉 500ms 忙等） | ✅ | `PluginHostImpl.cs` |
+| `RunWithAnimation` 结构化、重入安全、UI 线程安全 | ✅ | `PluginHostImpl.cs` + `App.axaml.cs` |
+| 精灵图零编解码（去掉 PNG 二次编码 + 72 次 SKBitmap 分配） | ✅ | `SpritesheetView.cs` |
+| 进度环改 `RenderTransform`（不再触发布局） | ✅ | `PetWindow.axaml.cs` |
+| Quartz.NET → 内置调度器（-3.7MB、无线程池、无同步阻塞） | ✅ | `SchedulerService.cs` + `Scheduling/CronSchedule.cs` |
+| cron / 调度器测试 | ✅ | `tests/yopet.Tests`（26 项） |
+| 精灵图 headless UI 测试（Avalonia.Headless） | ✅ | 顺带发现并修掉「属性赋值顺序不同导致精灵图静默加载失败」的旧 bug |
+| CI 流水线（build `-warnaserror` + test） | ✅ | `.github/workflows/ci.yml` |
+| 全解决方案 0 warning / 0 error | ✅ | 顺手清掉电子书插件的两处死代码 |
+| `IPluginHost` 按职责拆成 7 个接口 | ✅ | `yopet.Sdk/Interfaces/Host/*` |
+| 删除死代码（ActivityMonitor / IActivityMonitor / AgentEvent） | ✅ | — |
+| 滚动条高频路径去掉视觉树遍历 | ✅ | `App.axaml.cs` |
+| 发布启用 ReadyToRun（可 `-NoReadyToRun` 关闭） | ✅ | `installer/pack.ps1` |
+| UI/Arc 归一（去 FluentTheme、6 套弹窗外壳收成 1 套、硬编码 token 化） | ⏳ 未做 | 需逐屏视觉验证，改动面大 |
+| 扩展模型 v2（贡献点 / 文件管线 / 强类型事件总线） | ⏳ 未做 | 会破坏 12 个插件的 API |
+| 失败隔离 / 插件健康页 / 权限声明 | ⏳ 未做 | — |
+| CI 流水线 | ⏳ 未做 | 测试工程已就位，接 GH Actions 即可 |
+
 ---
 
 ## 0. 一句话结论

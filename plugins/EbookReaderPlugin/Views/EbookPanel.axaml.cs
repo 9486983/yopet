@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
@@ -100,7 +100,6 @@ public partial class EbookPanel : UserControl
     private bool _busy;
     private bool _paginating;
     private bool _suppressSettings;
-    private bool _suppressShelfMode;
     private bool _settingsOpen;
     private bool _chromeVisible = true;
     private bool _fontListLoaded;
@@ -955,7 +954,6 @@ public partial class EbookPanel : UserControl
         var page = _pages[_pageIndex];
         var chapter = _document.Chapters[_chapterIndex];
         var chapterTitle = GetChapterTitle(_chapterIndex, chapter);
-        var showHeading = false;
 
         _pageTransform.Y = 0;
         _pageTransform.X = 8;

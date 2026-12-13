@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -89,6 +89,15 @@ public class SpritesheetView : Control
     /// <summary>第一帧非空白像素在帧坐标系中的 Y 坐标</summary>
     public int ContentTopY { get; private set; } = -1;
 
+    /// <summary>精灵图是否已成功解码为可绘制位图（自检 / 测试用）。</summary>
+    public bool IsSheetLoaded => _sheet != null;
+
+    /// <summary>每一行的有效帧数（自检 / 测试用）。</summary>
+    public IReadOnlyList<int> FramesPerRow => _framesPerRow;
+
+    /// <summary>最近一次加载失败的原因（成功时为 null；自检 / 测试用）。</summary>
+    public string? LoadError { get; private set; }
+
     public SpritesheetView() { ClipToBounds = true; }
 
     static SpritesheetView()
@@ -102,6 +111,13 @@ public class SpritesheetView : Control
 
         if (change.Property == SpritesheetProperty)
             OnSpritesheetChanged();
+        else if (change.Property == FrameWidthProperty || change.Property == FrameHeightProperty)
+        {
+            // 帧尺寸决定「怎么切帧」，后设也要重新解码：
+            // 否则 XAML/代码里属性赋值顺序不同就会静默加载失败（原来就是这样）。
+            if (!string.IsNullOrEmpty(Spritesheet))
+                OnSpritesheetChanged();
+        }
         else if (change.Property == CurrentRowProperty)
         {
             _currentFrame = 0;
@@ -124,9 +140,11 @@ public class SpritesheetView : Control
         _framesPerRow = [];
         ContentTopY = -1;
 
+        LoadError = null;
         var path = Spritesheet;
         if (string.IsNullOrEmpty(path) || !File.Exists(path))
         {
+            LoadError = $"文件不存在: {path}";
             InvalidateVisual();
             return;
         }
@@ -134,18 +152,23 @@ public class SpritesheetView : Control
         try
         {
             using var decoded = SKBitmap.Decode(path);
-            if (decoded == null) { InvalidateVisual(); return; }
+            if (decoded == null) { LoadError = "SKBitmap.Decode 返回 null"; InvalidateVisual(); return; }
 
             var fw = FrameWidth;
             var fh = FrameHeight;
-            if (fw <= 0 || fh <= 0) { InvalidateVisual(); return; }
+            if (fw <= 0 || fh <= 0) { LoadError = $"帧尺寸非法: {fw}x{fh}"; InvalidateVisual(); return; }
 
             // 动态计算实际行列数，不硬编码
             var width = decoded.Width;
             var height = decoded.Height;
             var actualRows = height / fh;
             var actualCols = width / fw;
-            if (actualRows < 1 || actualCols < 1) { InvalidateVisual(); return; }
+            if (actualRows < 1 || actualCols < 1)
+            {
+                LoadError = $"精灵图 {width}x{height} 小于单帧 {fw}x{fh}";
+                InvalidateVisual();
+                return;
+            }
 
             // 统一成 BGRA/Premul：直接读像素，不再「解码 → 编码 PNG → 再解码」
             SKBitmap? converted = null;
@@ -159,6 +182,7 @@ public class SpritesheetView : Control
                 else
                 {
                     // 转换失败就不要继续：按 Bgra8888 解释别的排布会画错颜色
+                    LoadError = $"像素格式转换失败: {decoded.ColorType}/{decoded.AlphaType}";
                     converted.Dispose();
                     InvalidateVisual();
                     return;
@@ -182,7 +206,8 @@ public class SpritesheetView : Control
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[SpritesheetView] 加载失败: {ex.Message}");
+            LoadError = ex.ToString();
+            System.Diagnostics.Debug.WriteLine($"[SpritesheetView] 加载失败: {ex}");
         }
     }
 

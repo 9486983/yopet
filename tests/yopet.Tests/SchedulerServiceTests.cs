@@ -14,7 +14,7 @@ public class SchedulerServiceTests
         while (DateTime.UtcNow < deadline)
         {
             if (condition()) return;
-            await Task.Delay(20);
+            await Task.Delay(20, TestContext.Current.CancellationToken);
         }
         Assert.Fail("等待超时");
     }
@@ -48,7 +48,7 @@ public class SchedulerServiceTests
         }, runImmediately: false);
         scheduler.Start();
 
-        await Task.Delay(100);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
         Assert.Equal(0, Volatile.Read(ref count));
 
         await WaitUntilAsync(() => Volatile.Read(ref count) >= 1);
@@ -68,7 +68,7 @@ public class SchedulerServiceTests
         scheduler.Start();
 
         await WaitUntilAsync(() => Volatile.Read(ref count) == 1);
-        await Task.Delay(200);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
 
         Assert.Equal(1, Volatile.Read(ref count));
         Assert.DoesNotContain(scheduler.GetJobs(), job => job.JobId == "t.once");
@@ -90,9 +90,9 @@ public class SchedulerServiceTests
         await WaitUntilAsync(() => Volatile.Read(ref count) >= 1);
 
         scheduler.PauseJob("t.pause");
-        await Task.Delay(100);          // 让可能在途的一次跑完
+        await Task.Delay(100, TestContext.Current.CancellationToken);   // 让可能在途的一次跑完
         var afterPause = Volatile.Read(ref count);
-        await Task.Delay(250);
+        await Task.Delay(250, TestContext.Current.CancellationToken);
         Assert.Equal(afterPause, Volatile.Read(ref count));
 
         scheduler.ResumeJob("t.pause");
@@ -115,9 +115,9 @@ public class SchedulerServiceTests
         await WaitUntilAsync(() => Volatile.Read(ref count) >= 1);
         scheduler.RemoveJob("t.remove");
 
-        await Task.Delay(100);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
         var snapshot = Volatile.Read(ref count);
-        await Task.Delay(200);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
 
         Assert.Equal(snapshot, Volatile.Read(ref count));
         Assert.DoesNotContain(scheduler.GetJobs(), job => job.JobId == "t.remove");
@@ -137,7 +137,7 @@ public class SchedulerServiceTests
         });
         scheduler.Start();
 
-        var completed = await Task.WhenAny(fired.Task, Task.Delay(Timeout));
+        var completed = await Task.WhenAny(fired.Task, Task.Delay(Timeout, TestContext.Current.CancellationToken));
         Assert.Same(fired.Task, completed);
     }
 

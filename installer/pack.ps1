@@ -3,7 +3,10 @@
 param(
     [switch]$InPlace,
     [string]$InstallDir,
-    [string]$Version = ""
+    [string]$Version = "",
+    # ReadyToRun 预编译：启动更快，发布目录大约 +25%，MSI 压缩后约 +3-5MB。
+    # 需要最小体积时传 -NoReadyToRun。
+    [switch]$NoReadyToRun
 )
 
 $ErrorActionPreference = "Stop"
@@ -103,8 +106,10 @@ if (-not (Get-Command wix.exe -ErrorAction SilentlyContinue)) {
 
 # ── 2. Publish main project ──
 Write-Host "[2/5] Publishing main project..."
+$readyToRun = if ($NoReadyToRun) { "false" } else { "true" }
 dotnet publish (Join-Path $ProjectRoot "yopet\yopet.csproj") `
-    --configuration $Configuration --runtime $Runtime --self-contained false -p:NuGetAudit=false
+    --configuration $Configuration --runtime $Runtime --self-contained false `
+    -p:NuGetAudit=false -p:PublishReadyToRun=$readyToRun
 if ($LASTEXITCODE -ne 0) { throw "Publish failed" }
 
 # ── 3. Build plugins and copy to publish/plugins/ ──
