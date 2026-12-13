@@ -47,8 +47,8 @@ public class TodoPluginTests
         Assert.NotNull(attribute);
         Assert.NotNull(type.GetConstructor(new[] { typeof(PluginContext) }));
         Assert.True(attribute!.Permissions.HasFlag(PluginPermissions.Filesystem));
-        Assert.False(attribute.Permissions.HasFlag(PluginPermissions.Network),
-            "待办插件通过宿主 AI 能力联网，自身不应申请网络权限");
+        Assert.True(attribute.Permissions.HasFlag(PluginPermissions.Network),
+            "Edge CDP 通道需要连接本机回环端口");
     }
 
     [Fact]

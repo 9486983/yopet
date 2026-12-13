@@ -18,8 +18,8 @@ namespace TodoPlugin;
 /// 新增来源只需实现 <see cref="ITodoSource"/>，界面与存储不需要改。
 /// </summary>
 [Plugin("待办清单", Version = "1.0.0",
-    Description = "个人待办：从邮件提取待办，支持展示、编辑描述、完成与日报导出",
-    Permissions = PluginPermissions.Filesystem
+    Description = "个人待办：从 Outlook Web 提取待办，支持展示、编辑描述、完成与日报导出",
+    Permissions = PluginPermissions.Filesystem | PluginPermissions.Network
                   | PluginPermissions.Ui | PluginPermissions.Scheduler | PluginPermissions.Process)]
 public sealed class TodoBoardPlugin : PluginBase
 {

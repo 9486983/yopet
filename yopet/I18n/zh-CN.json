@@ -661,7 +661,7 @@
     },
     "TodoPlugin": {
       "Name": "待办清单",
-      "Description": "个人待办：从邮件提取待办，支持展示、编辑描述、完成与日报导出",
+      "Description": "个人待办：从 Outlook Web 提取待办，支持展示、编辑描述、完成与日报导出",
       "Group": "📋 待办",
       "ActionBoard": "待办清单",
       "ActionBoardDesc": "查看、编辑、完成或删除待办",
@@ -691,7 +691,7 @@
       "BoardExport": "导出待办日报",
       "BoardSettings": "设置",
       "BoardEmptyTitle": "还没有待办",
-      "BoardEmptyDesc": "先在 Alma 侧边浏览器登录 Outlook，然后点「导入邮件」。",
+      "BoardEmptyDesc": "先在 Alma 侧边浏览器或弹出的 Edge 窗口登录 Outlook，然后点「导入邮件」。",
       "OutlookUnavailableTitle": "Outlook 未就绪",
       "NothingToExportTitle": "还没有待办",
       "NothingToExportMsg": "先从邮件导入或新增一条待办，再导出日报。",

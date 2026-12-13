@@ -16,13 +16,13 @@
 插件**不读本地 `.eml` 文件夹，也不直接调用 Outlook / Microsoft Graph API**。它复用已经登录的 Outlook Web 页面：
 
 - 地址：`https://outlook.cloud.microsoft/mail/inbox/` 与 `/sentitems`
-- 当前浏览器通道：**Alma 内置浏览器（`alma iab`）**
+- 浏览器通道：优先 **Alma 内置浏览器（`alma iab`）**；没有 Alma 时自动使用 **Edge 独立配置目录**（`%LOCALAPPDATA%\yopet\edge-outlook`，首次弹窗登录一次，之后保留登录态）
 - 收件箱：读取 `[role="option"][data-convid]` 行，提取发件人、主题、时间、摘要，并按 `convId` 去重
 - 已发送：读取主题，用于判断「本人是否已经回复」
 - 邮件链接：`https://outlook.cloud.microsoft/mail/inbox/id/<URL-encoded convId>`
 - 登录失效 / 页面停在 `login.microsoftonline.com` 时明确报错，不编造邮件内容
 
-> 其他用户没有 Alma 时，当前版本会提示 Outlook 不可用，**不会退回本地文件**。后续会补 Edge 独立配置目录通道（内置 Edge CDP）。
+> 两条通道都不可用时明确提示登录 / 安装 Edge，**不会退回本地文件**。
 
 ### 已实现 / 待实现（对照提示词文档）
 
@@ -133,7 +133,8 @@ TodoPlugin ──IAiChatService──> Quota Board
 
 ## 已知边界
 
-- 当前版本依赖 Alma 内置浏览器已登录 Outlook；其他用户需要等 Edge 通道
+- 需要 Alma 内置浏览器或 Edge 独立配置目录已登录 Outlook
 - 不直接驱动 Outlook 网页以外的客户端，不读取 `.eml` / `.msg`
+- Edge 登录态保存在 `%LOCALAPPDATA%\yopet\edge-outlook`，只用于读取 Outlook
 - 未闭环状态由模型根据单封邮件与已发送主题判断，不会回查历史会话
 - 邮件链接需要登录对应邮箱后才能打开

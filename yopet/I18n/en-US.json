@@ -661,7 +661,7 @@
     },
     "TodoPlugin": {
       "Name": "Todo List",
-      "Description": "Personal todos: extract action items from email, edit descriptions, complete, and export a daily digest",
+      "Description": "Personal todos: extract action items from Outlook Web, edit descriptions, complete, and export a daily digest",
       "Group": "📋 Todo",
       "ActionBoard": "Todo List",
       "ActionBoardDesc": "View, edit, complete or delete todos",
@@ -691,7 +691,7 @@
       "BoardExport": "Export todo digest",
       "BoardSettings": "Settings",
       "BoardEmptyTitle": "No todos yet",
-      "BoardEmptyDesc": "Sign in to Outlook in Alma's sidebar browser, then tap Import Email.",
+      "BoardEmptyDesc": "Sign in to Outlook in Alma's sidebar browser or the Edge window, then tap Import Email.",
       "OutlookUnavailableTitle": "Outlook not ready",
       "NothingToExportTitle": "Nothing to export",
       "NothingToExportMsg": "Import emails or add a todo first, then export the digest.",
