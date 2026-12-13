@@ -141,11 +141,7 @@ public class SettingsPageLoadTests
         var card = Assert.IsType<yopet.UI.Components.YopetDialogCard>(prepared);
 
         // 外壳和其它插件页是同一个类型（圆角/内边距/标题行都由它统一提供）
-        // 内容被一层等比缩放包着（全局 DialogContentScale），所以这里判的是它的 Child
-        var scaled = Assert.IsType<LayoutTransformControl>(card.Body);
-        Assert.Same(page, scaled.Child);
-        Assert.Equal(yopet.UI.Theme.YopetLayout.DialogContentScale,
-            Assert.IsType<ScaleTransform>(scaled.LayoutTransform).ScaleX, 3);
+        Assert.Same(page, card.Body);
         Assert.True(card.Compact);
         Assert.NotNull(card.Actions);   // 保存按钮来自页面，通过 IDialogPage 交回外壳
         Assert.Equal(TKCode.Arc.Icons.Lucide.LucideIconKind.Settings, card.Icon);
@@ -222,28 +218,32 @@ public class SettingsPageLoadTests
     }
 
     [AvaloniaFact]
-    public void Dialog_content_is_scaled_globally()
+    public void Dialog_fields_use_compact_density()
     {
         var host = CreateHost(1);
         var page = new yopet.UI.Views.UnifiedSettingsView(host);
         var card = (yopet.UI.Components.YopetDialogCard)
             yopet.UI.Components.DialogPageHost.Prepare(page, "设置中心");
 
-        var window = new Window { Width = card.Width, Height = 900, Content = card };
+        var window = new Window { Width = card.Width, Height = card.Height, Content = card };
         window.Show();
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
 
-        // 页面内部的 100 个单位，渲染到窗口里应该只剩 100×scale
-        var top = page.TranslatePoint(new Point(0, 0), window)!.Value.Y;
-        var down = page.TranslatePoint(new Point(0, 100), window)!.Value.Y;
-        var rendered = down - top;
+        // 下拉框走 Arc 自带的 Small；文本框/数字框统一到 FieldHeight
+        var selects = page.GetVisualDescendants().OfType<TKCode.Arc.Select>().ToList();
+        var inputs = page.GetVisualDescendants().OfType<TKCode.Arc.Input>().ToList();
+        var selectHeight = selects.FirstOrDefault()?.Bounds.Height ?? 0;
+        var inputHeight = inputs.FirstOrDefault()?.Bounds.Height ?? 0;
 
         window.Close();
 
-        var expected = 100 * yopet.UI.Theme.YopetLayout.DialogContentScale;
-        Assert.True(Math.Abs(rendered - expected) < 1.5,
-            $"内容没有被等比缩放：100 逻辑像素渲染成 {rendered:0.#}，应为 {expected:0.#}");
+        Assert.True(selects.All(sel => sel.Size == TKCode.Arc.ControlSize.Small), string.Join(" | ", selects.Select(sel => $"size={sel.Size},h={sel.Bounds.Height:0.#},parent={sel.Parent?.GetType().Name}")));
+        // 60 = 标签行 + 34 的触发器（Arc 默认是 68）；这里只守住「确实变矮了」
+        Assert.True(selectHeight is > 0 and < 66, $"下拉框高度 {selectHeight:0.#} 仍然偏大");
+        if (inputs.Count > 0)
+            Assert.True(inputHeight <= yopet.UI.Theme.YopetLayout.FieldHeight + 1,
+                $"文本框高度 {inputHeight:0.#} 没被压到 {yopet.UI.Theme.YopetLayout.FieldHeight}");
     }
 
     [AvaloniaFact]

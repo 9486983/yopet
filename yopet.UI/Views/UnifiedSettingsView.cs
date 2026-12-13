@@ -58,6 +58,7 @@ public sealed class UnifiedSettingsView : UserControl, yopet.UI.Components.IDial
             HorizontalAlignment = HorizontalAlignment.Stretch,
             // 列表长时内部滚动：展开高度超过窗口会把弹层顶到窗口外面
             MaxDropDownHeight = yopet.UI.Theme.YopetLayout.DropDownMaxHeight,
+            Size = TKCode.Arc.ControlSize.Small,
         };
         _selector.SelectionChanged += (_, _) => OnSectionChanged();
 

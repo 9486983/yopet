@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using TKCode.Arc;
 using TKCode.Arc.DesignTokens;
+using yopet.UI.Components;
 
 namespace yopet.UI.Theme;
 
@@ -31,6 +32,43 @@ public static class ArcFallbackThemes
         application.Resources[typeof(Thumb)] = BuildThumbTheme();
         application.Resources[typeof(ScrollBar)] = BuildScrollBarTheme();
         application.Resources[typeof(Separator)] = BuildSeparatorTheme();
+
+        InstallDialogDensity(application);
+    }
+
+    /// <summary>
+    /// 弹窗里的表单控件用紧凑尺寸。Arc 的默认尺寸是按全屏页面设计的，
+    /// 放进 300 宽的弹窗里，文本框/下拉框比标题还高。
+    /// 这里用控件自带的 <c>Size</c>/<c>Height</c>/<c>FontSize</c>，**不用整体缩放变换** ——
+    /// 变换会把 overlay 层的下拉列表和触发器错位，表现为列表底部被裁掉。
+    /// </summary>
+    private static void InstallDialogDensity(Application application)
+    {
+        application.Styles.Add(DialogStyle<TKCode.Arc.Select>(
+            x => x.OfType<YopetDialogCard>().Descendant().OfType<TKCode.Arc.Select>(),
+            (TKCode.Arc.Select.SizeProperty, TKCode.Arc.ControlSize.Small)));
+
+        AddFieldStyle<TKCode.Arc.Input>(application);
+        AddFieldStyle<TKCode.Arc.NumberField>(application);
+        AddFieldStyle<TKCode.Arc.Textarea>(application);
+    }
+
+    private static void AddFieldStyle<T>(Application application) where T : Control
+    {
+        application.Styles.Add(DialogStyle<T>(
+            x => x.OfType<YopetDialogCard>().Descendant().OfType<T>(),
+            (Control.HeightProperty, yopet.UI.Theme.YopetLayout.FieldHeight),
+            (TemplatedControl.FontSizeProperty, yopet.UI.Theme.YopetLayout.FieldTextSize)));
+    }
+
+    private static Style DialogStyle<T>(
+        Func<Selector?, Selector> selector,
+        params (AvaloniaProperty Property, object Value)[] setters) where T : Control
+    {
+        var style = new Style(selector);
+        foreach (var (property, value) in setters)
+            style.Setters.Add(new Setter(property, value));
+        return style;
     }
 
     private static ControlTheme BuildToolTipTheme()

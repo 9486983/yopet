@@ -24,10 +24,9 @@ public static class YopetLayout
     /// <summary>控件之间的统一间距。</summary>
     public const double Gap = 8;
 
-    /// <summary>
-    /// 弹窗内容整体的缩放系数。Arc 的文本框/下拉框本身是给全屏页面设计的尺寸，
-    /// 放进 300 宽的弹窗里偏大，这里统一等比缩小（字号、控件高度、内边距一起缩）。
-    /// 只缩内容，不缩标题行和关闭按钮 —— 那两样要和其它页面保持一致。
-    /// </summary>
-    public const double DialogContentScale = 0.85;
+    /// <summary>弹窗里文本框/下拉框的高度（Arc 默认 40+，弹窗里偏大）。</summary>
+    public const double FieldHeight = 34;
+
+    /// <summary>弹窗里表单控件的字号（Arc 默认 14）。</summary>
+    public const double FieldTextSize = 13;
 }

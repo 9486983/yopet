@@ -42,14 +42,12 @@ public static class DialogPageHost
     {
         if (view is YopetDialogCard ownCard)
         {
-            ScaleContent(ownCard);
             return view;
         }
 
         // UserControl 的 Content 就是卡片时也认为页面已经自带外壳
         if (view is ContentControl { Content: YopetDialogCard wrapped })
         {
-            ScaleContent(wrapped);
             return view;
         }
 
@@ -60,7 +58,6 @@ public static class DialogPageHost
         var existingCard = view.GetLogicalDescendants().OfType<YopetDialogCard>().FirstOrDefault();
         if (existingCard is not null)
         {
-            ScaleContent(existingCard);
             return view;
         }
 
@@ -82,27 +79,7 @@ public static class DialogPageHost
 
         if (double.IsNaN(card.Width) && view is Control { Width: > 0 and var width }) card.Width = width;
 
-        ScaleContent(card);
         return card;
     }
 
-    /// <summary>
-    /// 把卡片内容等比缩小（<see cref="yopet.UI.Theme.YopetLayout.DialogContentScale"/>）。
-    /// 用 LayoutTransformControl 而不是逐个改字号/高度：控件是 Arc 的，属性各有各的默认值，
-    /// 逐个覆盖必然漏；整块变换是唯一的「全局」做法，输入命中也不受影响。
-    /// </summary>
-    private static void ScaleContent(YopetDialogCard card)
-    {
-        var scale = yopet.UI.Theme.YopetLayout.DialogContentScale;
-        if (Math.Abs(scale - 1d) < 0.001) return;
-        if (card.Body is LayoutTransformControl) return;
-        if (card.Body is not Control body) return;
-
-        card.Body = null;   // 先摘下来，否则新父级会报「already has a parent」
-        card.Body = new LayoutTransformControl
-        {
-            LayoutTransform = new ScaleTransform(scale, scale),
-            Child = body,
-        };
-    }
 }
