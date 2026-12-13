@@ -201,7 +201,9 @@ public override Task InitializeAsync(IPluginHost host)
 |---|---|
 | **外壳** | 一律用 `yopet.UI.Components.ArcDialogCard`。标题 + 内容 + 底部操作，别自己拼 Surface |
 | **右上角操作** | 放进 `ArcDialogCard.HeaderActions`，只放**图标按钮**：`Variant=Ghost`、`24×24`、`MinWidth/MinHeight=0`、`CornerRadius=6`、`Padding=0`、配 `ToolTip`。不要用带文字的大按钮（Settings / Refresh 那种） |
-| **与关闭按钮对齐** | 由 `DialogChrome.CloseTop` + `ArcDialogCard.SyncChrome()` 自动完成：关闭按钮 32×32、距窗口右 6px，标题行图标按钮与它**同圆心**、间隙同样 6px（`reservedRight = 32 + 6*2 - 1`）。一个按钮还是多个都走这套，**不要**手动调 margin |
+| **与关闭按钮对齐** | 由 `DialogChrome.CloseTop` + `ArcDialogCard.SyncChrome()` 自动完成：关闭按钮 32×32、距窗口右 6px，标题行图标按钮与它**同圆心**（`cy` 相同）、间隙同样 6px（`reservedRight = 32 + 6*2 - 1`）。一个按钮还是多个都走这套，**不要**手动调 margin |
+| **左上角操作** | 返回、面包屑之类的**前置**按钮放 `ArcDialogCard.LeadingActions`（和标题同一行、同样 24×24），不要自己往标题文本里塞箭头 |
+| **页面外壳** | 页面自己有 `ArcDialogCard` 就直接用；没有的话宿主会包一层（`DialogPageHost.Prepare`），标题行/关闭按钮/边距因此全局一致，页面内不要再画第二条标题栏 |
 | **窗口拖动** | 标题行自己处理 `BeginMoveDrag`。宿主那条透明拖拽条已默认关闭（`DialogChrome.HostDragBar=false`）—— 它会吃掉顶部点击 |
 | **加载态** | 用 `SkeletonPlaceholder.Cards(...)` / `Rows(...)`，占位高度必须等于真实内容高度，保证数据回来窗口不跳。慢 IO 才用，内存数据不要铺 |
 | **列表弹窗** | 走 `ListDialog.ShowAsync`；异步数据源若要骨架，设 `ListDialogConfig.ShowSkeleton = true` |
@@ -232,4 +234,6 @@ var view = new MyView();                    // 自己用 ArcDialogCard 组好
 await host.ShowCustomViewAsync(view, "标题"); // 宿主负责窗口、关闭按钮、定位
 ```
 
-宿主会自动处理：透明窗口、关闭按钮对齐、ESC 关闭、点击外部关闭、释放引用。
+宿主会自动处理：透明窗口、页面外壳（没有 `ArcDialogCard` 时自动包一层）、关闭按钮对齐、**窗口底部对齐气泡底部**（气泡开着就贴气泡平底，没气泡就贴宠物头顶 -26）、ESC 关闭、点击外部关闭、释放引用。
+
+> 底部对齐是硬编码行为，没有开关：所有页面都从同一个位置往上「长」，页面高度不同也不会飘。

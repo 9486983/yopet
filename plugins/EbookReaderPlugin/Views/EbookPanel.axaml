@@ -3,117 +3,72 @@
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
              xmlns:primitives="using:Avalonia.Controls.Primitives"
+             xmlns:ui="using:yopet.UI.Components"
              x:Class="EbookReaderPlugin.Views.EbookPanel"
              x:CompileBindings="False"
-             Width="408"
-             Height="548"
+             Width="300"
+             Height="380"
              Focusable="True"
              Background="Transparent"
+             PointerMoved="OnReaderPointerMoved"
+             PointerWheelChanged="OnReaderWheel"
              PointerPressed="OnRootSurfacePressed"
              KeyDown="OnRootKeyDown">
-  <Border x:Name="RootBorder"
-          Margin="24"
-          BoxShadow="{arc:ArcDesignTokenResource ShadowRaised}"
-          PointerMoved="OnReaderPointerMoved"
-          PointerWheelChanged="OnReaderWheel"
-          Background="{arc:ArcDesignTokenResource SurfaceRaised}"
-          BorderBrush="{arc:ArcDesignTokenResource Border}"
-          BorderThickness="1"
-          CornerRadius="16"
-          ClipToBounds="False">
-    <Grid x:Name="FormLayout" RowDefinitions="44,*">
-      <Grid x:Name="FormChrome"
-            Grid.Row="0"
-            Background="Transparent"
-            PointerPressed="OnFormChromePointerPressed">
-        <Border x:Name="ReaderHeaderOverlay"
-                IsVisible="False"
-                Background="{arc:ArcDesignTokenResource SurfaceRaised}"
-                BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                BorderThickness="0,0,0,1"
-                CornerRadius="15,15,0,0"
-                ClipToBounds="True">
-          <Grid ColumnDefinitions="Auto,*,32" Margin="10,0">
-            <arc:Button x:Name="ReaderBackButton"
-                        Variant="Ghost"
-                        Size="Small"
-                        Width="32" Height="32"
-                        Padding="0"
-                        VerticalAlignment="Center"
-                        HorizontalContentAlignment="Center"
-                        VerticalContentAlignment="Center"
-                        Click="OnBackClick">
-              <lucide:LucideIcon x:Name="ReaderBackIcon" Kind="ChevronLeft" Size="16" Foreground="{arc:ArcDesignTokenResource Foreground}" />
-            </arc:Button>
-            <StackPanel Grid.Column="1" Margin="8,0" VerticalAlignment="Center">
-              <TextBlock x:Name="ReaderTitle"
-                         Text="书名"
-                         FontSize="{arc:ArcDesignTokenResource TypeBase}"
-                         FontWeight="SemiBold"
-                         Foreground="{arc:ArcDesignTokenResource Foreground}"
-                         TextTrimming="CharacterEllipsis" />
-            </StackPanel>
-          </Grid>
-        </Border>
-      </Grid>
+    <ui:ArcDialogCard x:Name="Card"
+                    Width="300"
+                    Compact="True"
+                    Title="书架">
+    <ui:ArcDialogCard.LeadingActions>
+      <arc:Button x:Name="BackButton"
+                  Variant="Ghost"
+                  Size="Small"
+                  Width="24" Height="24"
+                  MinWidth="0" MinHeight="0"
+                  Padding="0"
+                  CornerRadius="12"
+                  HorizontalContentAlignment="Center"
+                  VerticalContentAlignment="Center"
+                  IsVisible="False"
+                  Click="OnBackClick">
+        <lucide:LucideIcon Kind="ChevronLeft" Size="14" Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+      </arc:Button>
+    </ui:ArcDialogCard.LeadingActions>
 
-      <Grid x:Name="RootContent" Grid.Row="1" RowDefinitions="Auto,*,Auto" Margin="14,0,14,12">
+    <ui:ArcDialogCard.HeaderActions>
+      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <arc:Button x:Name="ShelfModeButton"
+                    Variant="Ghost"
+                    Size="Small"
+                    Width="24" Height="24"
+                    MinWidth="0" MinHeight="0"
+                    Padding="0"
+                    CornerRadius="12"
+                    HorizontalContentAlignment="Center"
+                    VerticalContentAlignment="Center"
+                    Click="OnShelfModeClick">
+          <lucide:LucideIcon x:Name="ShelfModeIcon" Kind="Library" Size="14" Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+        </arc:Button>
+
+        <arc:Button x:Name="ImportButton"
+                    Variant="Ghost"
+                    Size="Small"
+                    Width="24" Height="24"
+                    MinWidth="0" MinHeight="0"
+                    Padding="0"
+                    CornerRadius="12"
+                    HorizontalContentAlignment="Center"
+                    VerticalContentAlignment="Center"
+                    Click="OnImportClick">
+          <lucide:LucideIcon Kind="Plus" Size="14" Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+        </arc:Button>
+      </StackPanel>
+    </ui:ArcDialogCard.HeaderActions>
+
+    <ui:ArcDialogCard.Body>
+      <Grid x:Name="RootContent" RowDefinitions="Auto,*,Auto">
 
       <!-- 顶部栏 -->
-      <Border x:Name="HeaderPanel"
-              Grid.Row="0"
-              Background="{arc:ArcDesignTokenResource SurfaceRaised}"
-              BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-              BorderThickness="1"
-              CornerRadius="10"
-              Padding="8,6"
-              Margin="0,0,0,10">
-        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-          <arc:Button x:Name="BackButton"
-                      Variant="Ghost"
-                      Size="Small"
-                      Width="32" Height="32"
-                      Padding="0"
-                      HorizontalContentAlignment="Center"
-                      VerticalContentAlignment="Center"
-                      IsVisible="False"
-                      Click="OnBackClick">
-            <lucide:LucideIcon Kind="ChevronLeft" Size="18" Foreground="{arc:ArcDesignTokenResource Foreground}" />
-          </arc:Button>
-
-          <StackPanel Grid.Column="1" Margin="6,0,6,0" VerticalAlignment="Center" Spacing="1">
-            <TextBlock x:Name="HeaderTitle"
-                       Text="书架"
-                       FontSize="{arc:ArcDesignTokenResource TypeLG}"
-                       FontWeight="SemiBold"
-                       Foreground="{arc:ArcDesignTokenResource Foreground}"
-                       TextTrimming="CharacterEllipsis" />
-            <TextBlock x:Name="HeaderSubtitle"
-                       Text="点击封面开始阅读"
-                       FontSize="{arc:ArcDesignTokenResource TypeXS}"
-                       Foreground="{arc:ArcDesignTokenResource TextSecondary}"
-                       TextTrimming="CharacterEllipsis" />
-          </StackPanel>
-
-          <arc:SegmentedControl x:Name="ShelfModeControl"
-                                Grid.Column="2"
-                                Width="126"
-                                Margin="0,0,6,0"
-                                VerticalAlignment="Center"
-                                SelectionChanged="OnShelfModeChanged" />
-
-          <arc:Button x:Name="ImportButton"
-                      Grid.Column="3"
-                      Variant="Primary"
-                      Size="Small"
-                      Click="OnImportClick">
-            <StackPanel Orientation="Horizontal" Spacing="4">
-              <lucide:LucideIcon Kind="Plus" Size="14" Foreground="#FFFFFF" />
-              <TextBlock x:Name="ImportButtonText" Text="导入" VerticalAlignment="Center" />
-            </StackPanel>
-          </arc:Button>
-        </Grid>
-      </Border>
+      
 
       <!-- 主体 -->
       <Grid Grid.Row="1">
@@ -129,7 +84,7 @@
             <ScrollViewer x:Name="ShelfScrollViewer"
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto">
-              <StackPanel x:Name="ShelfHost" Spacing="10" Margin="10" />
+              <StackPanel x:Name="ShelfHost" Spacing="10" Margin="6" />
             </ScrollViewer>
           </Border>
 
@@ -180,7 +135,7 @@
                   ClipToBounds="True">
             <Grid>
               <Grid x:Name="PageContentGrid"
-                    Margin="18,8"
+                    Margin="28,8"
                     RowDefinitions="Auto,*"
                     SizeChanged="OnPageContentSizeChanged">
                 <Border x:Name="PageImageFrame"
@@ -293,12 +248,10 @@
       <Border x:Name="ReaderStatusBar"
               Grid.Row="2"
               IsVisible="False"
-              Background="{arc:ArcDesignTokenResource SurfaceRaised}"
-              BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-              BorderThickness="0,1,0,0"
-              CornerRadius="8"
-              Padding="10,4"
-              Margin="4,4,4,0">
+              Background="Transparent"
+              BorderThickness="0"
+              Padding="2,4"
+              Margin="0,4,0,0">
         <Grid ColumnDefinitions="*,Auto">
           <TextBlock x:Name="ReaderChapterTitle"
                      Text="章节"
@@ -664,7 +617,8 @@
           </ScrollViewer>
         </Grid>
       </Border>
-    </Grid>
-    </Grid>
-  </Border>
+    
+      </Grid>
+    </ui:ArcDialogCard.Body>
+  </ui:ArcDialogCard>
 </UserControl>

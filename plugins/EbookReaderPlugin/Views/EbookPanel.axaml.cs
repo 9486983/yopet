@@ -16,6 +16,7 @@ using Avalonia.VisualTree;
 using EbookReaderPlugin.Core;
 using TKCode.Arc;
 using TKCode.Arc.DesignTokens;
+using TKCode.Arc.Icons.Lucide;
 using yopet.Sdk;
 using HAlign = Avalonia.Layout.HorizontalAlignment;
 using VAlign = Avalonia.Layout.VerticalAlignment;
@@ -35,9 +36,10 @@ public partial class EbookPanel : UserControl
     private const string GrayscaleImagesKey = "ebook.grayscale_images";
     private const double DialogInset = 24;
 
+    private const double ShelfHeight = 380;
     private const int CoverColumns = 3;
     private const int SpinesPerShelf = 6;
-    private const double CoverWidth = 80;
+    private const double CoverWidth = 76;
     private const double CoverHeight = 112;
 
     private static readonly IBrush PageShadowBrush = new SolidColorBrush(Color.Parse("#22000000"));
@@ -163,9 +165,8 @@ public partial class EbookPanel : UserControl
         ReaderListHost.ItemTemplate = new FuncDataTemplate<ReaderListRowModel>(
             (row, _) => CreateReaderListRow(row),
             supportsRecycling: false);
-        DialogChrome.SetInset(this, DialogInset);
-        DialogChrome.SetHostDragBar(this, false);
-        DialogChrome.SetButtonInset(this, 10);
+        // 页面现在直接用宿主的 ArcDialogCard 外壳，不再自己留 24px 边框，
+        // 关闭按钮的间距也该回到全局默认（右边距 6、与标题行同圆心）。
 
         PageText.AddHandler(InputElement.PointerReleasedEvent, OnPageTextPointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);
 
@@ -184,10 +185,6 @@ public partial class EbookPanel : UserControl
         ShelfHost.Transitions = new Transitions
         {
             new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(160), Easing = new CubicEaseOut() },
-        };
-        HeaderPanel.Transitions = new Transitions
-        {
-            new DoubleTransition { Property = Visual.OpacityProperty, Duration = quickFade, Easing = new CubicEaseOut() },
         };
         ReaderFooter.RenderTransform = _readerFooterTransform;
         ReaderFooter.Transitions = new Transitions
@@ -388,11 +385,10 @@ public partial class EbookPanel : UserControl
 
     private void ApplyLocalization()
     {
-        ImportButtonText.Text = L("ImportButton", "导入");
+        ToolTip.SetTip(ImportButton, L("ImportButton", "导入"));
         EmptyImportButton.Content = L("ImportEmptyButton", "导入电子书");
         EmptyTitleText.Text = L("LibraryEmpty", "书架还是空的");
         EmptyHintText.Text = L("EmptyHint", "把电子书拖到宠物上，或点击下方按钮导入");
-        LibraryFooter.Text = L("LibraryFooter", "单击阅读 · 右键管理 · 滚轮浏览");
 
         FontLabelText.Text = L("FontLabel", "字体");
         FontSizeLabelText.Text = L("FontSizeLabel", "字号");
@@ -410,7 +406,7 @@ public partial class EbookPanel : UserControl
             UpdateReaderListTitle();
 
         if (!ReaderPanel.IsVisible)
-            HeaderTitle.Text = L("LibraryTitle", "书架");
+            Card.Title = L("LibraryTitle", "书架");
 
         InitializeShelfMode();
         InitializeSettingsUi();
@@ -428,7 +424,8 @@ public partial class EbookPanel : UserControl
         if (ReaderPanel.IsVisible)
         {
             if (_book is not null)
-                ReaderTitle.Text = _book.Title;
+                Card.Title = _book.Title;
+        Card.Description = null;
             if (_document is not null &&
                 _chapterIndex >= 0 &&
                 _chapterIndex < _document.Chapters.Count)
@@ -445,21 +442,12 @@ public partial class EbookPanel : UserControl
 
     private void InitializeShelfMode()
     {
-        ShelfModeControl.ItemsSource = new[]
-        {
-            new SegmentedOption("cover", L("ShelfModeCover", "封面"), null),
-            new SegmentedOption("spine", L("ShelfModeSpine", "书脊"), null),
-        };
-
-        _suppressShelfMode = true;
-        try
-        {
-            ShelfModeControl.SelectedIndex = _shelfMode;
-        }
-        finally
-        {
-            _suppressShelfMode = false;
-        }
+        // 封面 / 书脊 两态用一个图标按钮切换，省掉 126px 的分段控件（标题会被挤没）
+        var cover = _shelfMode == 0;
+        ShelfModeIcon.Kind = cover ? LucideIconKind.Library : LucideIconKind.Rows3;
+        ToolTip.SetTip(ShelfModeButton, cover
+            ? L("ShelfModeSwitchToSpine", "切换书脊视图")
+            : L("ShelfModeSwitchToCover", "切换封面视图"));
     }
 
     private void InitializeSettingsUi()
@@ -537,9 +525,6 @@ public partial class EbookPanel : UserControl
         PageText.LineHeight = _fontSize * _lineSpacing;
 
         var headingSize = Math.Clamp(_fontSize + 4, 16, 32);
-        PageChapterHeading.FontFamily = fontFamily;
-        PageChapterHeading.FontSize = headingSize;
-        PageChapterHeading.LineHeight = headingSize * 1.5;
     }
 
     private void ApplyTypographyAndRepaginate()
@@ -573,12 +558,11 @@ public partial class EbookPanel : UserControl
         PageFrame.BorderThickness = new Thickness(0);
         PageFrame.CornerRadius = new CornerRadius(0);
         PageText.Foreground = foregroundBrush;
-        PageChapterHeading.Foreground = foregroundBrush;
         PageText.SelectionBrush = CreateSelectionBrush();
 
         if (_document is not null)
         {
-            RootBorder.Background = new SolidColorBrush(
+            Card.Background = new SolidColorBrush(
                 Color.FromArgb(alpha, pageColor.R, pageColor.G, pageColor.B));
         }
 
@@ -610,7 +594,7 @@ public partial class EbookPanel : UserControl
             return;
 
         _busy = true;
-        HeaderSubtitle.Text = L("Opening", "正在打开…");
+        Card.Description = L("Opening", "正在打开…");
 
         try
         {
@@ -641,7 +625,7 @@ public partial class EbookPanel : UserControl
         }
         catch (Exception ex)
         {
-            HeaderSubtitle.Text = L("OpenFailed", "打开失败");
+            Card.Description = L("OpenFailed", "打开失败");
             _host.ShowThought(L("OpenFailedTitle", "电子书打开失败"), ex.Message);
         }
         finally
@@ -656,7 +640,7 @@ public partial class EbookPanel : UserControl
             return;
 
         _busy = true;
-        HeaderSubtitle.Text = L("Importing", "正在导入…");
+        Card.Description = L("Importing", "正在导入…");
 
         BookRecord? toOpen = null;
         EbookDocument? toOpenDocument = null;
@@ -671,16 +655,16 @@ public partial class EbookPanel : UserControl
 
             if (result.Errors.Count > 0)
             {
-                HeaderSubtitle.Text = result.Errors[0];
+                Card.Description = result.Errors[0];
                 _host.ShowThought(L("ImportFailedTitle", "电子书导入失败"), string.Join("\n", result.Errors));
             }
             else if (result.Imported.Count == 0 && result.Skipped.Count > 0)
             {
-                HeaderSubtitle.Text = L("AlreadyInShelf", "这些书已经在书架中了");
+                Card.Description = L("AlreadyInShelf", "这些书已经在书架中了");
             }
             else
             {
-                HeaderSubtitle.Text = string.Format(
+                Card.Description = string.Format(
                     L("ImportedCount", "已导入 {0} 本"),
                     result.Imported.Count);
                 _host.ShowReaction("📚");
@@ -697,7 +681,7 @@ public partial class EbookPanel : UserControl
         }
         catch (Exception ex)
         {
-            HeaderSubtitle.Text = ex.Message;
+            Card.Description = ex.Message;
             _host.ShowThought(L("ImportFailedTitle", "电子书导入失败"), ex.Message);
         }
         finally
@@ -717,16 +701,14 @@ public partial class EbookPanel : UserControl
         CloseImageSettingsMenu();
         LibraryPanel.IsVisible = false;
         ReaderPanel.IsVisible = true;
+        Height = ShelfHeight;
         LibraryFooter.IsVisible = false;
         SettingsStrip.IsVisible = false;
         _settingsOpen = false;
         _chromeVisible = false;
         _chromeHideTimer.Stop();
-        HeaderPanel.IsVisible = false;
-        ReaderHeaderOverlay.IsVisible = true;
         ReaderFooter.IsVisible = false;
         ReaderStatusBar.IsVisible = true;
-        ReaderHeaderOverlay.Opacity = 1;
         _readerFooterTransform.Y = 8;
         ReaderFooter.Opacity = 0;
         ReaderListOverlay.IsVisible = false;
@@ -734,14 +716,16 @@ public partial class EbookPanel : UserControl
         PageImageFrame.IsVisible = false;
         PageText.Opacity = 1;
         PageText.IsHitTestVisible = true;
-        RootContent.Margin = new Thickness(10, 0, 10, 8);
+        RootContent.Margin = new Thickness(0);
         BackButton.IsVisible = true;
-        ShelfModeControl.IsVisible = false;
+        ShelfModeButton.IsVisible = false;
         ImportButton.IsVisible = false;
-        ReaderTitle.Text = _book.Title;
+        Card.Title = _book.Title;
+        Card.Description = null;
         ReaderChapterTitle.Text = _document.Chapters.Count > 0
             ? _document.Chapters[_chapterIndex].Title
             : "";
+        // 副标题跟章节走，和书架页「N 本电子书」是同一行位置，不额外占空间
 
         ApplyTypography();
         ApplyTheme();
@@ -769,32 +753,29 @@ public partial class EbookPanel : UserControl
         _chromeHideTimer.Stop();
 
         ReaderPanel.IsVisible = false;
-        PageChapterHeading.IsVisible = false;
         ReaderFooter.IsVisible = false;
         ReaderStatusBar.IsVisible = false;
-        ReaderHeaderOverlay.IsVisible = false;
         _readerFooterTransform.Y = 8;
         ReaderFooter.Opacity = 0;
-        ReaderHeaderOverlay.Opacity = 1;
         ReaderListOverlay.IsVisible = false;
         ClearReaderList();
         SelectionToolbar.IsVisible = false;
         _selectionStart = 0;
         _selectionEnd = 0;
         LibraryPanel.IsVisible = true;
-        LibraryFooter.IsVisible = true;
-        HeaderPanel.IsVisible = true;
-        HeaderPanel.Opacity = 1;
-        ArcTokens.Bind(RootBorder, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceRaised);
-        ArcTokens.Bind(RootBorder, Border.BorderBrushProperty, ArcDesignTokenKind.Border);
-        RootBorder.BorderThickness = new Thickness(1);
-        RootContent.Margin = new Thickness(14, 0, 14, 12);
+        LibraryFooter.IsVisible = false;
+        // 首页固定高度：跟着内容走会被书架内容撐到整屏
+        Height = ShelfHeight;
+        ArcTokens.Bind(Card, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceRaised);
+        ArcTokens.Bind(Card, Border.BorderBrushProperty, ArcDesignTokenKind.Border);
+        Card.BorderThickness = new Thickness(1);
+        RootContent.Margin = new Thickness(0);
         SettingsStrip.IsVisible = false;
         _settingsOpen = false;
         BackButton.IsVisible = false;
-        ShelfModeControl.IsVisible = true;
+        ShelfModeButton.IsVisible = true;
         ImportButton.IsVisible = true;
-        HeaderTitle.Text = L("LibraryTitle", "书架");
+        Card.Title = L("LibraryTitle", "书架");
         RebuildShelf(reloadItems: !_shelfLoaded);
         if (restoreFocus)
             Dispatcher.UIThread.Post(() => Focus(), DispatcherPriority.Input);
@@ -863,11 +844,11 @@ public partial class EbookPanel : UserControl
         if (ReaderListOverlay.IsVisible || SelectionToolbar.IsVisible)
             return;
 
-        if (e.GetCurrentPoint(RootBorder).Properties.IsLeftButtonPressed)
+        if (e.GetCurrentPoint(Card).Properties.IsLeftButtonPressed)
             return;
 
-        var position = e.GetPosition(RootBorder);
-        var nearEdge = position.Y >= RootBorder.Bounds.Height - 32;
+        var position = e.GetPosition(Card);
+        var nearEdge = position.Y >= Card.Bounds.Height - 32;
         var overChrome = ReaderFooter.IsPointerOver || ReaderStatusBar.IsPointerOver;
 
         if (nearEdge || overChrome)
@@ -945,7 +926,7 @@ public partial class EbookPanel : UserControl
                 fontFamily,
                 _fontSize,
                 _lineSpacing,
-                GetChapterHeadingHeight(chapterTitle),
+                0,
                 _showImages ? chapter.Images : Array.Empty<BookImage>(),
                 image => GetImageNaturalHeight(image, PageContentGrid.Bounds.Width)));
 
@@ -974,11 +955,9 @@ public partial class EbookPanel : UserControl
         var page = _pages[_pageIndex];
         var chapter = _document.Chapters[_chapterIndex];
         var chapterTitle = GetChapterTitle(_chapterIndex, chapter);
-        var showHeading = _pageIndex == 0 && page.Image is null;
+        var showHeading = false;
 
-        PageChapterHeading.Text = chapterTitle;
-        PageChapterHeading.IsVisible = showHeading;
-        _pageTransform.Y = showHeading ? GetChapterHeadingHeight(chapterTitle) : 0;
+        _pageTransform.Y = 0;
         _pageTransform.X = 8;
         var hasPageText = page.Text.Trim().Length > 0;
         if (page.Image is { } image)
@@ -1031,15 +1010,6 @@ public partial class EbookPanel : UserControl
         string.IsNullOrWhiteSpace(chapter.Title)
             ? $"第 {chapterIndex + 1} 章"
             : chapter.Title;
-
-    private double GetChapterHeadingHeight(string? chapterTitle)
-    {
-        if (string.IsNullOrWhiteSpace(chapterTitle))
-            return 0;
-
-        var headingSize = Math.Clamp(_fontSize + 4, 16, 32);
-        return headingSize * 1.5 + 8;
-    }
 
     private double GetImageNaturalHeight(BookImage image, double width)
     {
@@ -1345,13 +1315,11 @@ public partial class EbookPanel : UserControl
         ImageSettingsPopup.IsOpen = false;
     }
 
-    private void OnShelfModeChanged(object? sender, SelectionChangedEventArgs e)
+    private void OnShelfModeClick(object? sender, RoutedEventArgs e)
     {
-        if (_suppressShelfMode)
-            return;
-
-        _shelfMode = ShelfModeControl.SelectedIndex == 1 ? 1 : 0;
+        _shelfMode = _shelfMode == 0 ? 1 : 0;
         SaveSetting(ShelfModeKey, _shelfMode.ToString(CultureInfo.InvariantCulture));
+        InitializeShelfMode();
         RebuildShelf(reloadItems: false);
     }
 
@@ -1388,7 +1356,7 @@ public partial class EbookPanel : UserControl
         }
         catch (Exception ex)
         {
-            HeaderSubtitle.Text = ex.Message;
+            Card.Description = ex.Message;
         }
     }
 
@@ -1534,15 +1502,12 @@ public partial class EbookPanel : UserControl
         e.Handled = true;
     }
 
-    private void OnFormChromePointerPressed(object? sender, PointerPressedEventArgs e)
+    private void OnCardPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (_readerWindow is not { } window)
             return;
 
-        if (!e.GetCurrentPoint(FormChrome).Properties.IsLeftButtonPressed)
-            return;
-
-        if (e.Source is Visual source && IsWithin(source, ReaderBackButton))
+        if (!e.GetCurrentPoint(Card).Properties.IsLeftButtonPressed)
             return;
 
         window.BeginMoveDrag(e);
@@ -1554,14 +1519,12 @@ public partial class EbookPanel : UserControl
         if (_document is null || !ReaderPanel.IsVisible || !_closeOnOutsideClick)
             return;
 
-        if (!e.GetCurrentPoint(RootBorder).Properties.IsLeftButtonPressed)
+        if (!e.GetCurrentPoint(Card).Properties.IsLeftButtonPressed)
             return;
 
-        var point = e.GetPosition(RootBorder);
+        var point = e.GetPosition(Card);
         if (IsInside(PageFrame, point) ||
-            IsInside(FormChrome, point) ||
             (ReaderStatusBar.IsVisible && IsInside(ReaderStatusBar, point)) ||
-            (HeaderPanel.IsVisible && IsInside(HeaderPanel, point)) ||
             (ReaderFooter.IsVisible && IsInside(ReaderFooter, point)))
             return;
 
@@ -1574,7 +1537,7 @@ public partial class EbookPanel : UserControl
         if (!control.IsVisible || control.Bounds.Width <= 0 || control.Bounds.Height <= 0)
             return false;
 
-        var origin = control.TranslatePoint(new Point(0, 0), RootBorder);
+        var origin = control.TranslatePoint(new Point(0, 0), Card);
         return origin is { } position && new Rect(position, control.Bounds.Size).Contains(point);
     }
 

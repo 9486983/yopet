@@ -1,4 +1,4 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -106,19 +106,22 @@ public partial class PetWindow : Window
     public Window ShowDialog(Control content) =>
         CreateDialogWindow(this, content);
 
+    /// <summary>
+    /// 在宠物旁边打开一个页面窗口。
+    /// 默认把窗口底部对齐到气泡底部（没有气泡时对齐到宠物头顶），
+    /// 这样所有页面看上去都是从同一个位置「长」出来的。
+    /// </summary>
     public static Window ShowDialogOn(
         Window owner,
         Control content,
         bool showClose = true,
-        bool alignToBubbleBottom = false,
         Func<double>? bottomInset = null) =>
-        CreateDialogWindow(owner, content, showClose, alignToBubbleBottom, bottomInset);
+        CreateDialogWindow(owner, content, showClose, bottomInset);
 
     private static Window CreateDialogWindow(
         Window owner,
         Control content,
         bool showClose = true,
-        bool alignToBubbleBottom = false,
         Func<double>? bottomInset = null)
     {
         var screen = owner.Screens.ScreenFromWindow(owner);
@@ -225,7 +228,8 @@ public partial class PetWindow : Window
             var x = owner.Position.X + (int)(owner.Bounds.Width * scaling / 2 - actualWidth / 2.0);
             var y = owner.Position.Y - (int)Math.Clamp(actualHeight + 24, 180, bounds.Height - 40);
 
-            if (alignToBubbleBottom && owner is PetWindow pet)
+            // 所有页面统一：底部对齐气泡底部（没有气泡时对齐宠物头顶）
+            if (owner is PetWindow pet)
             {
                 try
                 {
