@@ -23,7 +23,7 @@ using VAlign = Avalonia.Layout.VerticalAlignment;
 
 namespace EbookReaderPlugin.Views;
 
-public partial class EbookPanel : UserControl
+public partial class EbookPanel : UserControl, yopet.UI.Components.IDialogPage
 {
     private const string FontFamilyKey = "ebook.font_family";
     private const string FontSizeKey = "ebook.font_size";
@@ -35,6 +35,19 @@ public partial class EbookPanel : UserControl
     private const string ShowImagesKey = "ebook.show_images";
     private const string GrayscaleImagesKey = "ebook.grayscale_images";
     private const double DialogInset = 24;
+
+    private yopet.UI.Components.YopetDialogCard? _shell;
+    private StackPanel? _headerActions;
+    private TKCode.Arc.Button? _backButton;
+    private TKCode.Arc.Button? _shelfModeButton;
+    private LucideIcon? _shelfModeIcon;
+    private TKCode.Arc.Button? _importButton;
+
+    // 外壳由宿主 DialogPageHost 创建并回传（见 AttachShell）。
+    // 构造期就会写标题/说明（那时还没挂到窗口），所以先写进一个暂存卡片，
+    // 外壳就绪时再整体搬过去 —— 页面绝不自己决定外壳长什么样。
+    private readonly yopet.UI.Components.YopetDialogCard _pendingShell = new();
+    private yopet.UI.Components.YopetDialogCard Card => _shell ?? _pendingShell;
 
     private const double ShelfHeight = 380;
     private const int CoverColumns = 3;
@@ -118,9 +131,25 @@ public partial class EbookPanel : UserControl
     private ReaderListMode _readerListMode;
 
     /// <summary>供 Avalonia XAML 编译器/设计器使用；运行时请调用带参数的构造函数。</summary>
+    // ── IDialogPage：外壳、标题行图标与操作全部交给宿主，页面不再自建卡片 ──
+    public Control? LeadingActions => _backButton;
+
+    public Control? HeaderActions => _headerActions;
+
+    public double? PreferredWidth => yopet.UI.Theme.YopetLayout.DialogWidth;
+
+    public void AttachShell(yopet.UI.Components.YopetDialogCard card)
+    {
+        _shell = card;
+        card.Title = _pendingShell.Title;
+        card.Description = _pendingShell.Description;
+        card.BorderThickness = _pendingShell.BorderThickness;
+    }
+
     public EbookPanel()
     {
         InitializeComponent();
+        BuildHeaderActions();
         ImageSettingsPopup.PlacementTarget = ImageMenuAction;
         _host = null!;
         _service = null!;
@@ -160,6 +189,7 @@ public partial class EbookPanel : UserControl
         };
 
         InitializeComponent();
+        BuildHeaderActions();
         ImageSettingsPopup.PlacementTarget = ImageMenuAction;
         ReaderListHost.ItemTemplate = new FuncDataTemplate<ReaderListRowModel>(
             (row, _) => CreateReaderListRow(row),
@@ -382,9 +412,61 @@ public partial class EbookPanel : UserControl
         }
     }
 
+
+    /// <summary>
+    /// 标题行操作：返回 / 封面-书脊切换 / 导入。
+    /// 原来写在页面自带的 YopetDialogCard 里，现在交给宿主外壳承载（IDialogPage.HeaderActions）。
+    /// </summary>
+    private void BuildHeaderActions()
+    {
+        _backButton = CreateIconButton(LucideIconKind.ChevronLeft, "Back", OnBackClick);
+        _backButton.IsVisible = false;
+
+        _shelfModeButton = CreateIconButton(LucideIconKind.Library, "ShelfModeSwitchToSpine", OnShelfModeClick);
+        _shelfModeIcon = _shelfModeButton.Content as LucideIcon;
+
+        _importButton = CreateIconButton(LucideIconKind.Plus, "_importButton", OnImportClick);
+
+        _headerActions = new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+        };
+        _headerActions.Children.Add(_shelfModeButton);
+        _headerActions.Children.Add(_importButton);
+    }
+
+    private TKCode.Arc.Button CreateIconButton(
+        LucideIconKind kind,
+        string tooltipKey,
+        EventHandler<RoutedEventArgs> onClick)
+    {
+        var icon = new LucideIcon { Kind = kind, Size = 14 };
+        ArcTokens.Bind(icon, LucideIcon.ForegroundProperty, ArcDesignTokenKind.TextSecondary);
+
+        var button = new TKCode.Arc.Button
+        {
+            Variant = TKCode.Arc.ButtonVariant.Ghost,
+            Size = ControlSize.Small,
+            Width = 24,
+            Height = 24,
+            MinWidth = 0,
+            MinHeight = 0,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(12),
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Content = icon,
+        };
+        button.Click += onClick;
+        ToolTip.SetTip(button, L(tooltipKey, tooltipKey));
+        return button;
+    }
+
     private void ApplyLocalization()
     {
-        ToolTip.SetTip(ImportButton, L("ImportButton", "导入"));
+        ToolTip.SetTip(_importButton, L("_importButton", "导入"));
         EmptyImportButton.Content = L("ImportEmptyButton", "导入电子书");
         EmptyTitleText.Text = L("LibraryEmpty", "书架还是空的");
         EmptyHintText.Text = L("EmptyHint", "把电子书拖到宠物上，或点击下方按钮导入");
@@ -443,8 +525,8 @@ public partial class EbookPanel : UserControl
     {
         // 封面 / 书脊 两态用一个图标按钮切换，省掉 126px 的分段控件（标题会被挤没）
         var cover = _shelfMode == 0;
-        ShelfModeIcon.Kind = cover ? LucideIconKind.Library : LucideIconKind.Rows3;
-        ToolTip.SetTip(ShelfModeButton, cover
+        _shelfModeIcon!.Kind = cover ? LucideIconKind.Library : LucideIconKind.Rows3;
+        ToolTip.SetTip(_shelfModeButton!, cover
             ? L("ShelfModeSwitchToSpine", "切换书脊视图")
             : L("ShelfModeSwitchToCover", "切换封面视图"));
     }
@@ -553,17 +635,15 @@ public partial class EbookPanel : UserControl
         var foregroundColor = Color.Parse(foreground);
         var foregroundBrush = new SolidColorBrush(foregroundColor);
         var alpha = (byte)Math.Round(Math.Clamp(_pageOpacity, 0.1, 1.0) * 255);
-        PageFrame.Background = Brushes.Transparent;
+        // 纸张色只涂「阅读页」，**绝不涂外壳**：外壳的背景由 Arc token 决定（深色主题就应该是深的）。
+        // 之前把纸张色刷到 Card 上，退出阅读后整个书架变成纸白色，和 App 主题脱节。
+        PageFrame.Background = _document is null
+            ? Brushes.Transparent
+            : new SolidColorBrush(Color.FromArgb(alpha, pageColor.R, pageColor.G, pageColor.B));
         PageFrame.BorderThickness = new Thickness(0);
         PageFrame.CornerRadius = new CornerRadius(0);
         PageText.Foreground = foregroundBrush;
         PageText.SelectionBrush = CreateSelectionBrush();
-
-        if (_document is not null)
-        {
-            Card.Background = new SolidColorBrush(
-                Color.FromArgb(alpha, pageColor.R, pageColor.G, pageColor.B));
-        }
 
         var zoneBrush = Brush.Parse(_themeIndex == 2 ? "#8A8F9A" : "#8B6B3E");
         LeftZoneHint.Foreground = zoneBrush;
@@ -716,9 +796,9 @@ public partial class EbookPanel : UserControl
         PageText.Opacity = 1;
         PageText.IsHitTestVisible = true;
         RootContent.Margin = new Thickness(0);
-        BackButton.IsVisible = true;
-        ShelfModeButton.IsVisible = false;
-        ImportButton.IsVisible = false;
+        _backButton!.IsVisible = true;
+        _shelfModeButton!.IsVisible = false;
+        _importButton.IsVisible = false;
         Card.Title = _book.Title;
         Card.Description = null;
         ReaderChapterTitle.Text = _document.Chapters.Count > 0
@@ -765,15 +845,15 @@ public partial class EbookPanel : UserControl
         LibraryFooter.IsVisible = false;
         // 首页固定高度：跟着内容走会被书架内容撐到整屏
         Height = ShelfHeight;
-        ArcTokens.Bind(Card, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceRaised);
-        ArcTokens.Bind(Card, Border.BorderBrushProperty, ArcDesignTokenKind.Border);
-        Card.BorderThickness = new Thickness(1);
+        
+        
+        // 外壳的形状/颜色/边框都属于宿主规范，页面不碰
         RootContent.Margin = new Thickness(0);
         SettingsStrip.IsVisible = false;
         _settingsOpen = false;
-        BackButton.IsVisible = false;
-        ShelfModeButton.IsVisible = true;
-        ImportButton.IsVisible = true;
+        _backButton!.IsVisible = false;
+        _shelfModeButton!.IsVisible = true;
+        _importButton.IsVisible = true;
         Card.Title = L("LibraryTitle", "书架");
         RebuildShelf(reloadItems: !_shelfLoaded);
         if (restoreFocus)
@@ -847,7 +927,7 @@ public partial class EbookPanel : UserControl
             return;
 
         var position = e.GetPosition(Card);
-        var nearEdge = position.Y >= Card.Bounds.Height - 32;
+        var nearEdge = position.Y >= Bounds.Height - 32;
         var overChrome = ReaderFooter.IsPointerOver || ReaderStatusBar.IsPointerOver;
 
         if (nearEdge || overChrome)

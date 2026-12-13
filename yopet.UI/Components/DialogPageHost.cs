@@ -14,10 +14,25 @@ namespace yopet.UI.Components;
 public interface IDialogPage
 {
     /// <summary>底部操作区（保存/取消等）；null 表示不需要。</summary>
-    Control? Actions { get; }
+    Control? Actions => null;
+
+    /// <summary>标题行右侧的操作（导入、切换视图等）；null 表示不需要。</summary>
+    Control? HeaderActions => null;
+
+    /// <summary>标题行左侧的操作（返回等）；null 表示不需要。</summary>
+    Control? LeadingActions => null;
+
+    /// <summary>标题行下方的说明文字；null 表示不需要。</summary>
+    string? Description => null;
+
+    /// <summary>
+    /// 外壳就绪回调。页面需要改标题/说明（例如「正在导入…」、书名）时，
+    /// 通过它拿到宿主建好的卡片，而不是自己造一张。
+    /// </summary>
+    void AttachShell(YopetDialogCard card) { }
 
     /// <summary>标题行左侧图标；null 表示不显示。</summary>
-    LucideIconKind? Icon { get; }
+    LucideIconKind? Icon => null;
 
     /// <summary>
     /// 期望的窗口宽度。**不要靠"未挂载时测量内容"来决定宽度** —— 控件还没有主题/模板时
@@ -42,12 +57,14 @@ public static class DialogPageHost
     {
         if (view is YopetDialogCard ownCard)
         {
+            Wire(ownCard, view);
             return view;
         }
 
         // UserControl 的 Content 就是卡片时也认为页面已经自带外壳
         if (view is ContentControl { Content: YopetDialogCard wrapped })
         {
+            Wire(wrapped, view);
             return view;
         }
 
@@ -58,6 +75,7 @@ public static class DialogPageHost
         var existingCard = view.GetLogicalDescendants().OfType<YopetDialogCard>().FirstOrDefault();
         if (existingCard is not null)
         {
+            Wire(existingCard, view);
             return view;
         }
 
@@ -68,18 +86,31 @@ public static class DialogPageHost
             Body = view,
         };
 
-        // 页面自带的底部操作/标题图标交回给外壳，避免每个页面各搭一套卡片
-        if (view is IDialogPage page)
+        Wire(card, view);
+        return card;
+    }
+
+    /// <summary>把页面声明的东西接到宿主外壳上（操作区、图标、尺寸、标题回写）。</summary>
+    private static void Wire(YopetDialogCard card, Control view)
+    {
+        if (view is not IDialogPage page)
         {
-            if (page.Actions is { } actions) card.Actions = actions;
-            if (page.Icon is { } icon) card.Icon = icon;
-            if (page.PreferredWidth is { } preferred) card.Width = preferred;
-            if (page.PreferredHeight is { } preferredHeight) card.Height = preferredHeight;
+            if (double.IsNaN(card.Width) && view is Control { Width: > 0 and var fallbackWidth }) card.Width = fallbackWidth;
+            return;
         }
 
-        if (double.IsNaN(card.Width) && view is Control { Width: > 0 and var width }) card.Width = width;
+        if (page.Actions is { } actions) card.Actions = actions;
+        if (page.HeaderActions is { } headerActions) card.HeaderActions = headerActions;
+        if (page.LeadingActions is { } leadingActions) card.LeadingActions = leadingActions;
+        if (page.Icon is { } icon) card.Icon = icon;
+        if (page.Description is { } description) card.Description = description;
 
-        return card;
+        if (page.PreferredWidth is { } preferredWidth) card.Width = preferredWidth;
+        else if (double.IsNaN(card.Width) && view is Control { Width: > 0 and var width }) card.Width = width;
+
+        if (page.PreferredHeight is { } preferredHeight) card.Height = preferredHeight;
+
+        page.AttachShell(card);
     }
 
 }

@@ -1,70 +1,16 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
              xmlns:primitives="using:Avalonia.Controls.Primitives"
-             xmlns:ui="using:yopet.UI.Components"
-             x:Class="EbookReaderPlugin.Views.EbookPanel"
+                          x:Class="EbookReaderPlugin.Views.EbookPanel"
              x:CompileBindings="False"
-             Width="300"
-             Height="380"
              Focusable="True"
              Background="Transparent"
              PointerMoved="OnReaderPointerMoved"
              PointerWheelChanged="OnReaderWheel"
              PointerPressed="OnRootSurfacePressed"
              KeyDown="OnRootKeyDown">
-    <ui:YopetDialogCard x:Name="Card"
-                    Width="300"
-                    Compact="True"
-                    Title="书架">
-    <ui:YopetDialogCard.LeadingActions>
-      <arc:Button x:Name="BackButton"
-                  Variant="Ghost"
-                  Size="Small"
-                  Width="24" Height="24"
-                  MinWidth="0" MinHeight="0"
-                  Padding="0"
-                  CornerRadius="12"
-                  HorizontalContentAlignment="Center"
-                  VerticalContentAlignment="Center"
-                  IsVisible="False"
-                  Click="OnBackClick">
-        <lucide:LucideIcon Kind="ChevronLeft" Size="14" Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
-      </arc:Button>
-    </ui:YopetDialogCard.LeadingActions>
-
-    <ui:YopetDialogCard.HeaderActions>
-      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-        <arc:Button x:Name="ShelfModeButton"
-                    Variant="Ghost"
-                    Size="Small"
-                    Width="24" Height="24"
-                    MinWidth="0" MinHeight="0"
-                    Padding="0"
-                    CornerRadius="12"
-                    HorizontalContentAlignment="Center"
-                    VerticalContentAlignment="Center"
-                    Click="OnShelfModeClick">
-          <lucide:LucideIcon x:Name="ShelfModeIcon" Kind="Library" Size="14" Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
-        </arc:Button>
-
-        <arc:Button x:Name="ImportButton"
-                    Variant="Ghost"
-                    Size="Small"
-                    Width="24" Height="24"
-                    MinWidth="0" MinHeight="0"
-                    Padding="0"
-                    CornerRadius="12"
-                    HorizontalContentAlignment="Center"
-                    VerticalContentAlignment="Center"
-                    Click="OnImportClick">
-          <lucide:LucideIcon Kind="Plus" Size="14" Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
-        </arc:Button>
-      </StackPanel>
-    </ui:YopetDialogCard.HeaderActions>
-
-    <ui:YopetDialogCard.Body>
       <Grid x:Name="RootContent" RowDefinitions="Auto,*,Auto">
 
       <!-- 顶部栏 -->
@@ -619,6 +565,4 @@
       </Border>
     
       </Grid>
-    </ui:YopetDialogCard.Body>
-  </ui:YopetDialogCard>
 </UserControl>
