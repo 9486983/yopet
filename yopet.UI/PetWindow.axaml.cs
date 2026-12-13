@@ -140,7 +140,10 @@ public partial class PetWindow : Window
             // 否则固定 420 会把「卡片写了 MinWidth」的页面从两侧裁掉
             content.Measure(new Size(maxWidth, maxHeight));
             var desiredWidth = content.DesiredSize.Width;
-            width = double.IsNaN(desiredWidth) || desiredWidth <= 0
+
+            // 未挂载的控件量出来可能接近 0（没有主题/模板时），低于下限就按默认宽度开窗，
+            // 否则会出现「窗口只有 100 多像素、内容两侧全被裁」的情况
+            width = double.IsNaN(desiredWidth) || desiredWidth < 320
                 ? 420
                 : Math.Min(desiredWidth, maxWidth);
         }

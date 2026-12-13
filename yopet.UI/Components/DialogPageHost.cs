@@ -16,6 +16,12 @@ public interface IDialogPage
 
     /// <summary>标题行左侧图标；null 表示不显示。</summary>
     LucideIconKind? Icon { get; }
+
+    /// <summary>
+    /// 期望的窗口宽度。**不要靠"未挂载时测量内容"来决定宽度** —— 控件还没有主题/模板时
+    /// 量出来接近 0（实测卡片会被算成 108 宽），窗口就变得极窄、内容被裁。
+    /// </summary>
+    double? PreferredWidth => null;
 }
 
 /// <summary>
@@ -52,9 +58,10 @@ public static class DialogPageHost
         {
             if (page.Actions is { } actions) card.Actions = actions;
             if (page.Icon is { } icon) card.Icon = icon;
+            if (page.PreferredWidth is { } preferred) card.Width = preferred;
         }
 
-        if (view is Control { Width: > 0 and var width }) card.Width = width;
+        if (double.IsNaN(card.Width) && view is Control { Width: > 0 and var width }) card.Width = width;
         return card;
     }
 }

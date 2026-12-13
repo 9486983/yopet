@@ -142,6 +142,9 @@ public class SettingsPageLoadTests
         Assert.True(card.Compact);
         Assert.NotNull(card.Actions);   // 保存按钮来自页面，通过 IDialogPage 交回外壳
         Assert.Equal(TKCode.Arc.Icons.Lucide.LucideIconKind.Settings, card.Icon);
+
+        // 宽度必须来自页面声明，不能靠「未挂载时测量」——那样会量成 100 多像素，窗口被压窄、内容两侧被裁
+        Assert.Equal(480, card.Width);
     }
 
     [AvaloniaFact]

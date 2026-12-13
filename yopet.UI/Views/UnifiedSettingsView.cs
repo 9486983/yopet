@@ -171,6 +171,9 @@ public sealed class UnifiedSettingsView : UserControl, yopet.UI.Components.IDial
 
     public TKCode.Arc.Icons.Lucide.LucideIconKind? Icon => TKCode.Arc.Icons.Lucide.LucideIconKind.Settings;
 
+    /// <summary>固定宽度：内容（表单）不需要更宽，也不该被测量误差压窄。</summary>
+    public double? PreferredWidth => 480;
+
     private void OnSectionChanged()
     {
         if (_suppressSelection) return;
