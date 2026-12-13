@@ -1,0 +1,20 @@
+<c:YopetDialogCard xmlns="https://github.com/avaloniaui"
+                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                   xmlns:c="clr-namespace:yopet.UI.Components"
+                   xmlns:vm="clr-namespace:yopet.Views"
+                   x:Class="yopet.Views.ConfirmDialogView"
+                   x:DataType="vm:ConfirmDialogViewModel"
+                   Title="{Binding Title}"
+                   Icon="CircleHelp"
+                   Description="{Binding Description}"
+                   Compact="True"
+                   Width="300">
+
+  <!-- 布局在 XAML 里，值来自 ViewModel；宿主外壳（标题行/关闭按钮）由 YopetDialogCard 统一负责 -->
+  <c:YopetDialogCard.Actions>
+    <!-- 按钮由 YopetActions 统一构造：Arc 的 Primary 变体不会自动套用用户主题色，
+         那一步在 YopetActions 里做（读 ArcUi.CurrentTheme）。XAML 负责布局与排版。 -->
+    <ContentControl Name="ActionsHost" HorizontalAlignment="Right" />
+  </c:YopetDialogCard.Actions>
+
+</c:YopetDialogCard>

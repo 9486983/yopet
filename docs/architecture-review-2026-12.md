@@ -34,6 +34,8 @@
 | UI 归一：自建组件改名去撞名 | ✅ | `YopetDialogCard` / `YopetSurface` / `YopetActions` |
 | 插件权限声明（声明 + 加载日志 + 列表列） | ✅ | `PluginPermissions`、`[Plugin(Permissions=...)]`、10 个插件已声明 |
 | 插件权限**静态核验**（元数据扫描 vs 声明） | ✅ | `PluginPermissionAudit`：检测 Process/Filesystem/Network/Clipboard 引用，未声明即告警 |
+| UI 归一：弹窗外壳属性改 `StyledProperty` | ✅ | XAML 里赋 `Title/Body/Actions/Compact` 现在真的生效（之前是 CLR 属性会被静默忽略） |
+| UI 归一：弹窗 XAML 化（确认框 / 输入框） | ✅ | `ConfirmDialogView.axaml`、`InputDialogView.axaml`（ViewModel + 编译绑定），3 项 headless 测试 |
 
 ---
 
@@ -88,10 +90,14 @@ Quartz 的线程池在这个量级上并不吃内存，真正的开销是它的�
 
 **已完成的**：FluentTheme 删除、字号 token 化（7→0）、自建 `Arc*` 改名 `Yopet*`、弹窗外壳核实为 1 套。
 
-**真正剩余的**：主要页面 XAML 化（`UnifiedSettingsView` 548 行 / `ListDialog` 371 行目前是 C# 构建）。
-前置条件：`YopetDialogCard` 的 `Title/Body/Actions/Compact` 目前是**普通 CLR 属性**，
-XAML 绑定不生效；要先改成 `StyledProperty` 或给每个弹窗建 ViewModel —— 这会动到全部 5 个弹窗，
-属于组件改版而非纯搬家，且必须逐屏截图比对（headless 只验证结构，不验证像素）。
+**已打通的前置条件**：`YopetDialogCard` 的 `Title/Icon/Compact/Description/Body/Actions/LeadingActions/HeaderActions`
+已全部改成 `StyledProperty`；并已用这条路径把 `ConfirmDialog`、`InputDialog` 完整搬到 XAML
+（ViewModel + 编译绑定 + headless 断言），证明模式可用。
+
+**真正剩余的**：`ListDialog`(371) 与 `UnifiedSettingsView`(548) 的 XAML 化。
+两者都是**配置驱动的动态界面**（列/行/操作由 `ListDialogConfig` 运行时决定），
+需要先建行 ViewModel + `ItemsControl` + `DataTemplate`，属于重写渲染层，
+且必须逐屏截图比对（headless 只验证结构，不验证像素）——不适合盲改。
 
 ### FluentTheme：先误判，后实测删掉（含更正）
 

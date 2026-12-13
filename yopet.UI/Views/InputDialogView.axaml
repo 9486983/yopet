@@ -1,0 +1,26 @@
+<c:YopetDialogCard xmlns="https://github.com/avaloniaui"
+                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                   xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+                   xmlns:c="clr-namespace:yopet.UI.Components"
+                   xmlns:vm="clr-namespace:yopet.Views"
+                   x:Class="yopet.Views.InputDialogView"
+                   x:DataType="vm:InputDialogViewModel"
+                   Title="{Binding Title}"
+                   Icon="Pencil"
+                   Compact="True"
+                   Width="340">
+
+  <c:YopetDialogCard.Body>
+    <StackPanel Spacing="6">
+      <arc:Input Name="ValueInput"
+                 Label="{Binding Title}"
+                 Placeholder="{Binding Placeholder}"
+                 Text="{Binding Value, Mode=TwoWay}" />
+    </StackPanel>
+  </c:YopetDialogCard.Body>
+
+  <c:YopetDialogCard.Actions>
+    <ContentControl Name="ActionsHost" HorizontalAlignment="Right" />
+  </c:YopetDialogCard.Actions>
+
+</c:YopetDialogCard>

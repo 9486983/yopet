@@ -21,7 +21,6 @@ public class YopetDialogCard : YopetSurface
     private readonly ContentControl _actions;
     private readonly ContentControl _headerActions;
     private readonly ContentControl _leadingActions;
-    private string? _descriptionText;
     private bool _compact;
 
     public YopetDialogCard()
@@ -165,87 +164,147 @@ public class YopetDialogCard : YopetSurface
         _headerActions.Margin = new Thickness(0, 0, Math.Max(0, reservedRight - pad.Right), 0);
     }
 
+    // ── 可绑定属性 ──
+    //
+    // 这些属性必须是 StyledProperty：XAML 里的 `Title="..."`、`{Binding ...}` 只认 StyledProperty，
+    // 普通 CLR 属性在 XAML 里赋值会被静默忽略。改成 StyledProperty 之后，
+    // 代码侧的 object initializer 写法保持不变（CLR 包装仍在）。
+
+    public static readonly StyledProperty<string?> TitleProperty =
+        AvaloniaProperty.Register<YopetDialogCard, string?>(nameof(Title));
+
+    public static readonly StyledProperty<LucideIconKind?> IconProperty =
+        AvaloniaProperty.Register<YopetDialogCard, LucideIconKind?>(nameof(Icon));
+
+    public static readonly StyledProperty<bool> CompactProperty =
+        AvaloniaProperty.Register<YopetDialogCard, bool>(nameof(Compact));
+
+    public static readonly StyledProperty<string?> DescriptionProperty =
+        AvaloniaProperty.Register<YopetDialogCard, string?>(nameof(Description));
+
+    public static readonly StyledProperty<Control?> BodyProperty =
+        AvaloniaProperty.Register<YopetDialogCard, Control?>(nameof(Body));
+
+    public static readonly StyledProperty<Control?> ActionsProperty =
+        AvaloniaProperty.Register<YopetDialogCard, Control?>(nameof(Actions));
+
+    public static readonly StyledProperty<Control?> LeadingActionsProperty =
+        AvaloniaProperty.Register<YopetDialogCard, Control?>(nameof(LeadingActions));
+
+    public static readonly StyledProperty<Control?> HeaderActionsProperty =
+        AvaloniaProperty.Register<YopetDialogCard, Control?>(nameof(HeaderActions));
+
     public string? Title
     {
-        get => _title.Text;
-        set => _title.Text = YopetIcons.DisplayText(value);
+        get => GetValue(TitleProperty);
+        set => SetValue(TitleProperty, value);
     }
 
     public LucideIconKind? Icon
     {
-        get => _titleIcon.IsVisible ? _titleIcon.Kind : null;
-        set
-        {
-            _titleIcon.IsVisible = value.HasValue;
-            // 只有真显示图标时才给标题让出间距，避免无图标的弹窗标题莫名缩进
-            _title.Margin = value.HasValue ? new Thickness(8, 0, 0, 0) : default;
-            if (value is { } kind)
-                _titleIcon.Kind = kind;
-        }
+        get => GetValue(IconProperty);
+        set => SetValue(IconProperty, value);
     }
 
     public bool Compact
     {
-        get => _compact;
-        set
-        {
-            _compact = value;
-            Padding = new Thickness(value ? 16 : 20);
-            _description.Margin = new Thickness(0, value ? 4 : 6, 0, 0);
-            _description.LineHeight = value ? 18 : double.NaN;
-            _body.Margin = new Thickness(0, value ? 12 : 16, 0, 0);
-            _actions.Height = value ? 44 : 56;
-            _actions.Margin = new Thickness(0, value ? 4 : 8, 0, 0);
-            SyncChrome();
-        }
+        get => GetValue(CompactProperty);
+        set => SetValue(CompactProperty, value);
     }
 
     public string? Description
     {
-        get => _descriptionText;
-        set
-        {
-            _descriptionText = value;
-            _description.Text = value;
-            _description.IsVisible = !string.IsNullOrWhiteSpace(value);
-        }
+        get => GetValue(DescriptionProperty);
+        set => SetValue(DescriptionProperty, value);
     }
 
     public Control? Body
     {
-        get => _body.Content as Control;
-        set => _body.Content = value;
+        get => GetValue(BodyProperty);
+        set => SetValue(BodyProperty, value);
     }
 
     /// <summary>标题左侧的操作区（返回按钮等），和标题同一行、同一高度。</summary>
     public Control? LeadingActions
     {
-        get => _leadingActions.Content as Control;
-        set
-        {
-            _leadingActions.Content = value;
-            _leadingActions.IsVisible = value is not null;
-        }
+        get => GetValue(LeadingActionsProperty);
+        set => SetValue(LeadingActionsProperty, value);
     }
 
     /// <summary>标题行右侧的紧凑操作区（图标按钮），不占底部空间。</summary>
     public Control? HeaderActions
     {
-        get => _headerActions.Content as Control;
-        set
-        {
-            _headerActions.Content = value;
-            _headerActions.IsVisible = value is not null;
-        }
+        get => GetValue(HeaderActionsProperty);
+        set => SetValue(HeaderActionsProperty, value);
     }
 
     public Control? Actions
     {
-        get => _actions.Content as Control;
-        set
+        get => GetValue(ActionsProperty);
+        set => SetValue(ActionsProperty, value);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+
+        // _title 等子控件在构造函数里创建，属性只会在这之后被设置
+        if (change.Property == TitleProperty)
         {
-            _actions.Content = value;
-            _actions.IsVisible = value is not null;
+            _title.Text = YopetIcons.DisplayText(change.GetNewValue<string?>());
         }
+        else if (change.Property == IconProperty)
+        {
+            var kind = change.GetNewValue<LucideIconKind?>();
+            _titleIcon.IsVisible = kind.HasValue;
+            // 只有真显示图标时才给标题让出间距，避免无图标的弹窗标题莫名缩进
+            _title.Margin = kind.HasValue ? new Thickness(8, 0, 0, 0) : default;
+            if (kind is { } value)
+                _titleIcon.Kind = value;
+        }
+        else if (change.Property == CompactProperty)
+        {
+            ApplyCompact(change.GetNewValue<bool>());
+        }
+        else if (change.Property == DescriptionProperty)
+        {
+            var text = change.GetNewValue<string?>();
+            _description.Text = text;
+            _description.IsVisible = !string.IsNullOrWhiteSpace(text);
+        }
+        else if (change.Property == BodyProperty)
+        {
+            _body.Content = change.GetNewValue<Control?>();
+        }
+        else if (change.Property == ActionsProperty)
+        {
+            var actions = change.GetNewValue<Control?>();
+            _actions.Content = actions;
+            _actions.IsVisible = actions is not null;
+        }
+        else if (change.Property == LeadingActionsProperty)
+        {
+            var leading = change.GetNewValue<Control?>();
+            _leadingActions.Content = leading;
+            _leadingActions.IsVisible = leading is not null;
+        }
+        else if (change.Property == HeaderActionsProperty)
+        {
+            var header = change.GetNewValue<Control?>();
+            _headerActions.Content = header;
+            _headerActions.IsVisible = header is not null;
+        }
+    }
+
+    private void ApplyCompact(bool compact)
+    {
+        _compact = compact;
+        Padding = new Thickness(compact ? 16 : 20);
+        _description.Margin = new Thickness(0, compact ? 4 : 6, 0, 0);
+        _description.LineHeight = compact ? 18 : double.NaN;
+        _body.Margin = new Thickness(0, compact ? 12 : 16, 0, 0);
+        _actions.Height = compact ? 44 : 56;
+        _actions.Margin = new Thickness(0, compact ? 4 : 8, 0, 0);
+        SyncChrome();
     }
 }

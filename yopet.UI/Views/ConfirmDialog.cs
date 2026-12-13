@@ -1,46 +1,28 @@
-﻿using Avalonia.Controls;
-using Avalonia.Layout;
-using TKCode.Arc.Icons.Lucide;
+﻿﻿using Avalonia.Controls;
 using yopet.Sdk;
-using yopet.UI.Components;
 
 namespace yopet.Views;
 
-/// <summary>Pet 气泡确认框，内容全部使用 Arc 组件。</summary>
+/// <summary>
+/// Pet 气泡确认框。界面在 <see cref="ConfirmDialogView"/>（XAML），这里只负责
+/// 拼文案、挂到宿主弹窗上、把结果交回调用方。
+/// </summary>
 public static class ConfirmDialog
 {
     public static async Task<bool> ShowAsync(Window owner, string title, string text)
     {
-        var tcs = new TaskCompletionSource<bool>();
-
-        var yesBtn = YopetActions.Primary(
-            Localization.T("Localization.Dialogs.Confirm"),
-            icon: LucideIconKind.Check);
-        var noBtn = YopetActions.Secondary(
-            Localization.T("Localization.Dialogs.Cancel"),
-            icon: LucideIconKind.X);
-
-        yesBtn.Click += (_, _) => tcs.TrySetResult(true);
-        noBtn.Click += (_, _) => tcs.TrySetResult(false);
-
-        var card = new YopetDialogCard
+        var view = new ConfirmDialogView(new ConfirmDialogViewModel
         {
             Title = title,
-            Icon = LucideIconKind.CircleHelp,
             Description = text,
-            Width = 300,
-            Actions = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 8,
-                Children = { noBtn, yesBtn },
-            },
-        };
+            ConfirmText = Localization.T("Localization.Dialogs.Confirm"),
+            CancelText = Localization.T("Localization.Dialogs.Cancel"),
+        });
 
-        var popup = PetWindow.ShowDialogOn(owner, card);
-        popup.Closed += (_, _) => tcs.TrySetResult(false);
+        var popup = PetWindow.ShowDialogOn(owner, view);
+        popup.Closed += (_, _) => view.Cancel();
 
-        try { return await tcs.Task; }
+        try { return await view.Result; }
         finally { popup.Close(); }
     }
 }
