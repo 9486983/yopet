@@ -129,6 +129,7 @@ public class SettingPlugin : PluginBase
             {
                 new() { Key = "name", Header = T("ColPlugin") },
                 new() { Key = "status", Header = T("ColStatus") },
+                new() { Key = "perms", Header = T("ColPermissions") },
                 new() { Key = "desc", Header = T("ColDesc") },
             },
             DataSource = () => Task.FromResult(
@@ -139,6 +140,7 @@ public class SettingPlugin : PluginBase
                     ["status"] = p.Error is null
                         ? $"✅ {p.InitMs:F0}ms"
                         : $"❌ {p.Error}",
+                    ["perms"] = p.PermissionsText,
                     ["desc"] = p.Description,
                 }).ToList()),
         };

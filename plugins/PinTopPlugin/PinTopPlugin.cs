@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Text;
 using yopet.Core.Models;
 using yopet.Sdk;
@@ -7,7 +7,8 @@ using static PinTopPlugin.Win32Const;
 
 namespace PinTopPlugin;
 
-[Plugin("窗口置顶器", Version = "1.1.0", Description = "Ctrl+Alt+T 置顶/取消置顶当前窗口，带半透明边框指示")]
+[Plugin("窗口置顶器", Version = "1.1.0", Description = "Ctrl+Alt+T 置顶/取消置顶当前窗口，带半透明边框指示",
+    Permissions = PluginPermissions.Ui)]
 public class PinTopPlugin : PluginBase
 {
     private IPluginHost? _host;

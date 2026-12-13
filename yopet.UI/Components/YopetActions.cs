@@ -10,7 +10,7 @@ using TKCode.Arc.Icons.Lucide;
 namespace yopet.UI.Components;
 
 /// <summary>项目内统一语义的 Arc 按钮。</summary>
-public static class ArcActions
+public static class YopetActions
 {
     public static TKCode.Arc.Button Primary(string text, LucideIconKind? icon = null) =>
         Create(text, ButtonVariant.Primary, ControlSize.Small, icon);

@@ -102,13 +102,13 @@ public sealed class ScriptScheduleView : IDialogView<ScriptSchedule?>
             Children = { _kind, _timeRow, _intervalRow, _args, _error },
         };
 
-        var save = ArcActions.Primary(_t("EdSave"), LucideIconKind.Check);
+        var save = YopetActions.Primary(_t("EdSave"), LucideIconKind.Check);
         save.Click += (_, _) => Save();
 
-        var cancel = ArcActions.Ghost(_t("EdCancel"), LucideIconKind.X);
+        var cancel = YopetActions.Ghost(_t("EdCancel"), LucideIconKind.X);
         cancel.Click += (_, _) => Cancel();
 
-        var card = new ArcDialogCard
+        var card = new YopetDialogCard
         {
             Title = string.Format(_t("ScTitle"), scriptName),
             Icon = LucideIconKind.CalendarClock,

@@ -572,7 +572,13 @@ public class PluginHostImpl : IPluginHost,
             LoadMs = p.LoadMs,
             InitMs = p.InitMs,
             Error = p.Error,
+            Permissions = (int)p.Permissions,
+            PermissionsText = FormatPermissions(p.Permissions),
         }).ToList() ?? new List<PluginInfo>();
+
+    /// <summary>把权限位格式化成 "Filesystem, Network" 这样的文本（None 返回空串）。</summary>
+    public static string FormatPermissions(PluginPermissions permissions) =>
+        permissions == PluginPermissions.None ? "" : permissions.ToString();
 
     // ── 热重载 ──
 

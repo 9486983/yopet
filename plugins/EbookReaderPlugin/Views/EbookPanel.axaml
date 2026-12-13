@@ -14,11 +14,11 @@
              PointerWheelChanged="OnReaderWheel"
              PointerPressed="OnRootSurfacePressed"
              KeyDown="OnRootKeyDown">
-    <ui:ArcDialogCard x:Name="Card"
+    <ui:YopetDialogCard x:Name="Card"
                     Width="300"
                     Compact="True"
                     Title="书架">
-    <ui:ArcDialogCard.LeadingActions>
+    <ui:YopetDialogCard.LeadingActions>
       <arc:Button x:Name="BackButton"
                   Variant="Ghost"
                   Size="Small"
@@ -32,9 +32,9 @@
                   Click="OnBackClick">
         <lucide:LucideIcon Kind="ChevronLeft" Size="14" Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
       </arc:Button>
-    </ui:ArcDialogCard.LeadingActions>
+    </ui:YopetDialogCard.LeadingActions>
 
-    <ui:ArcDialogCard.HeaderActions>
+    <ui:YopetDialogCard.HeaderActions>
       <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
         <arc:Button x:Name="ShelfModeButton"
                     Variant="Ghost"
@@ -62,9 +62,9 @@
           <lucide:LucideIcon Kind="Plus" Size="14" Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
         </arc:Button>
       </StackPanel>
-    </ui:ArcDialogCard.HeaderActions>
+    </ui:YopetDialogCard.HeaderActions>
 
-    <ui:ArcDialogCard.Body>
+    <ui:YopetDialogCard.Body>
       <Grid x:Name="RootContent" RowDefinitions="Auto,*,Auto">
 
       <!-- 顶部栏 -->
@@ -619,6 +619,6 @@
       </Border>
     
       </Grid>
-    </ui:ArcDialogCard.Body>
-  </ui:ArcDialogCard>
+    </ui:YopetDialogCard.Body>
+  </ui:YopetDialogCard>
 </UserControl>

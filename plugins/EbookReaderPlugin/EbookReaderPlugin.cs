@@ -1,4 +1,4 @@
-using yopet.Core.Models;
+﻿using yopet.Core.Models;
 using yopet.Sdk;
 using EbookReaderPlugin.Core;
 using EbookReaderPlugin.Views;
@@ -6,7 +6,8 @@ using EbookReaderPlugin.Views;
 namespace EbookReaderPlugin;
 
 [Plugin("电子书阅读器", Version = "1.0.0",
-    Description = "在桌面宠物中阅读 EPUB / TXT / MOBI / AZW3 / FB2 电子书")]
+    Description = "在桌面宠物中阅读 EPUB / TXT / MOBI / AZW3 / FB2 电子书",
+    Permissions = PluginPermissions.Filesystem | PluginPermissions.Ui)]
 public sealed class EbookReaderPlugin : PluginBase
 {
     private readonly EbookService _service = new();

@@ -30,8 +30,9 @@
 | 插件失败隔离（回调异常边界、SDK 不匹配诊断） | ✅ | `PluginCallbacks`、`PluginLifecycleManager` |
 | UI 归一：删 FluentTheme | ❌ 实测不可行 | 见下方「FluentTheme 结论」 |
 | UI 归一：自绘区字号 token 化 | ✅ | 核心 UI 硬编码 `FontSize` 由 7 处降到 0，全部走 `ArcTokens.Bind(...TypeXS/TypeSM)` |
-| UI 归一：6 套弹窗外壳收成 1 套 | ⏳ 未做 | 纯视觉改动，需逐屏比对，见下方计划 |
-| 插件权限声明 | ⏳ 未做 | — |
+| UI 归一：弹窗外壳 | ✅ 已核实本就是 1 套 | 5 个弹窗类型共用 `YopetDialogCard` + `ShowDialogOn` |
+| UI 归一：自建组件改名去撞名 | ✅ | `YopetDialogCard` / `YopetSurface` / `YopetActions` |
+| 插件权限声明（声明 + 加载日志 + 列表列） | ✅ | `PluginPermissions`、`[Plugin(Permissions=...)]`、10 个插件已声明；实测日志见下 |
 
 ---
 
@@ -45,7 +46,8 @@
 
 1. **扩展点太窄**：插件只能"注册菜单动作 + 声明配置表单 + 订阅 4 个字符串事件"。想做文件处理管线、后台任务、数据源、面板、命令面板，一个都插不进去。
 2. **扩展成本太高**：每个插件工程都要手抄一遍 csproj 模板（`CopyToPlugins` target、`CopyLocalLockFileAssemblies`、Avalonia/Arc 版本号），还各自把整棵依赖树拷进 `plugins/`。
-3. **UI 已经用上了 Arc 组件，但还差"单一来源"**：Arc 的 Button/Input/Select/Switch/Checkbox/Textarea/DropdownMenu/MenuSurface/EmptyState/Skeleton/Card/ActionSwap 都在用（XAML 里 36 个 `arc:Button`，代码里约 70 个实例），token 也已大量使用。真实问题是：`FluentTheme` 仍然注册（未显式改成 Arc 的原生控件仍走 Fluent 皮肤）、自建的 `ArcDialogCard`/`ArcSurface`/`ArcActions` 与真实 Arc 组件命名撞车、弹窗外壳有 6 套、主要页面用 C# 手写而非 XAML。
+3. **UI 已经用上了 Arc 组件，但还差"单一来源"**：Arc 的 Button/Input/Select/Switch/Checkbox/Textarea/DropdownMenu/MenuSurface/EmptyState/Skeleton/Card/ActionSwap 都在用（XAML 里 36 个 `arc:Button`，代码里约 70 个实例），token 也已大量使用。真实问题只有两条：`FluentTheme` 仍然注册（原生控件仍走 Fluent 皮肤，且实测**暂时删不掉**）、主要页面用 C# 手写而非 XAML。
+（弹窗外壳本来就是一套：5 个弹窗类型都走 `YopetDialogCard` + `ShowDialogOn`；自建的 `Arc*` 已改名 `Yopet*`。）
 4. **性能上没有一处是"高级范式"，全是可量化浪费**：Quartz.NET 只用来跑几个 cron（3.7 MB dll + 自有线程池），且所有调度 API 都是 `lock` + `.GetAwaiter().GetResult()` 同步阻塞；配置每改一个键就全量序列化写盘；精灵图加载要"解码 → 再编码 PNG → 再解码"；进度环用 16 ms `DispatcherTimer` 改 `Margin` 触发重排。
 
 **勘察时最关键的缺口：0 个测试、0 条 CI**（等于蒙眼改发动机）。
@@ -69,6 +71,17 @@
 
 **诚实结论**：内存基本没动（占用主要在 Avalonia 渲染与 13 个插件自身），**CPU 与冷启动有明确改善**；
 Quartz 的线程池在这个量级上并不吃内存，真正的开销是它的调度线程与同步阻塞 API。
+
+### 权限声明的落地证据（运行时日志）
+
+```
+[INFO] [PluginLoader] 已加载插件 [Automation] <- AutomationPlugin.dll（声明权限: Filesystem, Process, Ui, Scheduler）
+[INFO] [PluginLoader] 已加载插件 [Quota Dashboard] <- AiQuotaPlugin.dll（声明权限: Network, Ui, Scheduler）
+[INFO] [PluginLoader] 已加载插件 [Health Reminder] <- HealthReminder.dll（声明权限: Ui, Scheduler）
+[INFO] [PluginLoader] 已加载插件 [Settings] <- SettingPlugin.dll（无外部权限）
+```
+
+插件列表新增「权限」列，与「状态」列并列。
 
 ### UI 归一的剩余计划（需要人眼确认，未盲改）
 
@@ -207,8 +220,8 @@ Arc 包自述 112 个组件 / 22 组。项目**已经在用**其中相当一部�
 | 问题 | 证据 | 影响 |
 | --- | --- | --- |
 | `FluentTheme` 仍注册 | `App.axaml:12` | 未显式改成 Arc 的原生控件（TextBox/ScrollViewer/Popup 等）走 Fluent 皮肤，两套视觉语言混用 |
-| 自建组件与真组件同名 | `yopet.UI/Components/ArcDialogCard.cs`(251)、`ArcSurface.cs`(19)、`ArcActions.cs`(116) | 名字叫 Arc 但不是 Arc，查文档会踩空 |
-| 弹窗外壳 6 套 | `ArcDialogCard` / `ListDialog`(371) / `PluginConfigDialog`(297) / `PromptDialog`(197) / `InputDialog`(61) / `ConfirmDialog`(46) | 标题行、关闭按钮、圆角各写一遍，改一次视觉要动 6 处 |
+| 自建组件与真组件同名 | 原 `ArcDialogCard`(251) / `ArcSurface`(19) / `ArcActions`(116) | **已改名** `YopetDialogCard` / `YopetSurface` / `YopetActions`（22 个文件，编译期验证） |
+| 弹窗外壳（**已核实：本来就是 1 套**） | 5 个弹窗**类型**（ListDialog 371 / PluginConfigDialog 297 / PromptDialog 197 / InputDialog 61 / ConfirmDialog 46）全部走 `YopetDialogCard` + `PetWindow.ShowDialogOn`，标题行/关闭按钮/圆角只有一份 | 重复的是各自的正文，不是外壳；本轮把自建的 `ArcDialogCard/ArcSurface/ArcActions` 改名为 `Yopet*`，不再与 TKCode.Arc 的真组件撞名 |
 | 硬编码颜色 | 核心 UI 21 处（全部集中在 `ArcUi.cs` 主题表与 `ThemePicker.cs` 预览色，属于**必须**的字面值）+ 插件 53 处 | 核心 UI 其实干净；插件侧是主要违规区 |
 | 硬编码字号 | 核心 UI 7 处（径向菜单 10/11、菜单 11.5/9.5、列表弹窗 12/10） | 属自绘区域，应改为 token |
 | 布局魔术数 | `new Thickness(...)` 36 处 | 间距没有走 token |
@@ -253,7 +266,7 @@ Arc 包自述 112 个组件 / 22 组。项目**已经在用**其中相当一部�
 | 1 | 支持插件扩展，扩展方便、代价小 | ALC 隔离 + PluginContext 是好的；但扩展点只有菜单动作，csproj 模板靠手抄，无 manifest、无脚手架、无单插件热重载 | ⚠️ 半成品 | 新增一个"Hello World"插件 ≤ 5 分钟、≤ 20 行；插件包 < 200 KB；SDK 一行 import |
 | 2 | 使用适合的设计模式 | 分层与 DI 正确；缺 CoR / Registry / State / Mediator，且有 ISP、DIP、SRP 违规 | ⚠️ 半成品 | 每个扩展点一个接口；Core 层零回调、零 static event、可纯单测 |
 | 3 | .NET 高级范式、高性能、极低占用 | 0 处 Span/ArrayPool/源生成/Frozen；Quartz 偏重；同步阻塞调度；配置全量写盘；PNG 二次编解码 | ❌ 基本未做 | 空载内存 ≤ 80 MB、空闲 CPU ≈ 0%、冷启动 ≤ 800 ms、每帧 0 分配 |
-| 4 | UI 高度适配 TKCode.Arc 规范 | Arc 组件已大量使用（XAML 36 个 Button、代码 ~70 实例、token 覆盖 11 个文件）；但 `FluentTheme` 仍注册、6 套弹窗外壳、自建 Arc* 与真组件同名、自绘区 7 处硬编码字号 | ⚠️ 半成品 | 删 FluentTheme；弹窗外壳收成 1 套；字号/间距 token 化（analyzer 强制）；主要页面 XAML 化 |
+| 4 | UI 高度适配 TKCode.Arc 规范 | Arc 组件已大量使用（XAML 36 个 Button、代码 ~70 实例、token 覆盖 11 个文件）；弹窗外壳本就 1 套、自建组件已改名、字号已全部 token 化。**仍差**：`FluentTheme` 不能删（实测原生控件会失去模板）、主要页面仍是 C# 构建 | ⚠️ 大部分到位 | 原生控件换 Arc 组件后删 FluentTheme；主要页面 XAML 化 |
 
 ---
 

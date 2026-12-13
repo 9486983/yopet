@@ -88,13 +88,13 @@ public static class PromptDialog
         {
             Orientation = Orientation.Horizontal,
             Spacing = 8,
-            Children = { ArcActions.Secondary(config.CancelLabel, icon: LucideIconKind.X) },
+            Children = { YopetActions.Secondary(config.CancelLabel, icon: LucideIconKind.X) },
         };
         ((TKCode.Arc.Button)actions.Children[0]).Click += (_, _) => result.TrySetResult(null);
 
         if (config.AllowMultiple || config.AllowCustom)
         {
-            var confirm = ArcActions.Primary(config.ConfirmLabel, icon: LucideIconKind.Check);
+            var confirm = YopetActions.Primary(config.ConfirmLabel, icon: LucideIconKind.Check);
             confirm.Click += (_, _) => Submit();
             actions.Children.Add(confirm);
         }
@@ -106,7 +106,7 @@ public static class PromptDialog
                 Submit();
         };
 
-        var card = new ArcDialogCard
+        var card = new YopetDialogCard
         {
             Title = config.Title,
             Icon = LucideIconKind.MessageCircleQuestion,
@@ -148,9 +148,9 @@ public static class PromptDialog
     {
         var button = option.Kind switch
         {
-            PromptOptionKind.Primary => ArcActions.Primary(option.Label),
-            PromptOptionKind.Danger => ArcActions.Danger(option.Label),
-            _ => ArcActions.Secondary(option.Label),
+            PromptOptionKind.Primary => YopetActions.Primary(option.Label),
+            PromptOptionKind.Danger => YopetActions.Danger(option.Label),
+            _ => YopetActions.Secondary(option.Label),
         };
 
         button.HorizontalAlignment = HorizontalAlignment.Stretch;

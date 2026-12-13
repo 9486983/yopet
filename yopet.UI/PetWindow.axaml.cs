@@ -193,7 +193,7 @@ public partial class PetWindow : Window
             TKCode.Arc.ArcTokens.Bind(closeIcon, TKCode.Arc.ArcGlyph.ForegroundProperty,
                 TKCode.Arc.DesignTokens.ArcDesignTokenKind.Foreground);
 
-            var close = ArcActions.Ghost("");
+            var close = YopetActions.Ghost("");
             close.Content = closeIcon;
             close.Width = 32;
             close.Height = 32;
@@ -486,8 +486,8 @@ public partial class PetWindow : Window
             LucideIconKind? icon = null)
         {
             var button = danger
-                ? ArcActions.Danger(header, icon)
-                : ArcActions.Ghost(header, icon);
+                ? YopetActions.Danger(header, icon)
+                : YopetActions.Ghost(header, icon);
             button.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
             button.HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left;
             button.MinHeight = 28;
@@ -614,7 +614,7 @@ public partial class PetWindow : Window
         AddRow(T("Localization.PetWindow.MenuClose"), Close,
             danger: true, icon: LucideIconKind.Power);
 
-        var surface = new ArcSurface
+        var surface = new YopetSurface
         {
             Width = 212,
             Padding = new Thickness(5, 3, 2, 3),

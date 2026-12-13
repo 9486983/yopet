@@ -1,4 +1,4 @@
-using Automation.Programs;
+﻿using Automation.Programs;
 using Automation.Scripts;
 using Automation.Views;
 using yopet.Core.Models;
@@ -16,7 +16,8 @@ namespace Automation;
 /// 合并时保持原有配置键不变（psp_* / cron_* / event_*），升级后历史数据直接可用。
 /// </summary>
 [Plugin("自动化", Version = "1.0.0",
-    Description = "定时启停程序、按计划或宠物点击运行脚本")]
+    Description = "定时启停程序、按计划或宠物点击运行脚本",
+    Permissions = PluginPermissions.Process | PluginPermissions.Filesystem | PluginPermissions.Ui | PluginPermissions.Scheduler)]
 public sealed class AutomationPlugin : PluginBase
 {
     private readonly PluginContext _context;

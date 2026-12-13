@@ -265,7 +265,7 @@ public partial class App : Application
             // ── 连接插件自定义页面弹窗（插件 dll 内嵌 XAML，点击弹窗外部关闭） ──
             pluginHost.OnShowCustomView = (view, title) =>
             {
-                // 所有插件页面统一走同一个卡片外壳：页面没自带 ArcDialogCard 就由宿主包一层，
+                // 所有插件页面统一走同一个卡片外壳：页面没自带 YopetDialogCard 就由宿主包一层，
                 // 标题、右上角操作区、关闭按钮对齐都交给它，页面不用各写一套。
                 var content = yopet.UI.Components.DialogPageHost.Prepare(view, title);
                 var popup = PetWindow.ShowDialogOn(petWindow, content);

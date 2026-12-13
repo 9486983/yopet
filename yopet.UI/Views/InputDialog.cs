@@ -23,10 +23,10 @@ public static class InputDialog
             Width = 300,
         };
 
-        var okBtn = ArcActions.Primary(
+        var okBtn = YopetActions.Primary(
             Localization.T("Localization.Dialogs.Confirm"),
             icon: LucideIconKind.Check);
-        var cancelBtn = ArcActions.Secondary(
+        var cancelBtn = YopetActions.Secondary(
             Localization.T("Localization.Dialogs.Cancel"),
             icon: LucideIconKind.X);
 
@@ -38,7 +38,7 @@ public static class InputDialog
                 tcs.TrySetResult(input.Text);
         };
 
-        var card = new ArcDialogCard
+        var card = new YopetDialogCard
         {
             Title = title,
             Icon = LucideIconKind.Pencil,

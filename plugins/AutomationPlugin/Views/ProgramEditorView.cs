@@ -54,7 +54,7 @@ public sealed class ProgramEditorView : IDialogView<ScheduleRule?>
             Text = existing?.Path ?? "",
         };
 
-        var browse = ArcActions.Secondary(_t("EdPick"), ControlSize.Small, LucideIconKind.FolderOpen);
+        var browse = YopetActions.Secondary(_t("EdPick"), ControlSize.Small, LucideIconKind.FolderOpen);
         browse.Click += async (_, _) => await PickProgramAsync();
 
         var pathRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
@@ -129,7 +129,7 @@ public sealed class ProgramEditorView : IDialogView<ScheduleRule?>
             Children = { _args, _workDir, _stopStyle },
         };
 
-        var more = ArcActions.Ghost(_t("EdMore"), LucideIconKind.ChevronDown);
+        var more = YopetActions.Ghost(_t("EdMore"), LucideIconKind.ChevronDown);
         more.HorizontalAlignment = HorizontalAlignment.Left;
         more.Click += (_, _) =>
         {
@@ -151,13 +151,13 @@ public sealed class ProgramEditorView : IDialogView<ScheduleRule?>
             Children = { _name, pathRow, _mode, _stopRow, _error, more, _advanced },
         };
 
-        var save = ArcActions.Primary(_t("EdSave"), LucideIconKind.Check);
+        var save = YopetActions.Primary(_t("EdSave"), LucideIconKind.Check);
         save.Click += (_, _) => Save();
 
-        var cancel = ArcActions.Ghost(_t("EdCancel"), LucideIconKind.X);
+        var cancel = YopetActions.Ghost(_t("EdCancel"), LucideIconKind.X);
         cancel.Click += (_, _) => Cancel();
 
-        var card = new ArcDialogCard
+        var card = new YopetDialogCard
         {
             Title = existing == null ? _t("EdTitleNew") : _t("EdTitleEdit"),
             Icon = LucideIconKind.CalendarClock,

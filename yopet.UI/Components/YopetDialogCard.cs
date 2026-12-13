@@ -12,7 +12,7 @@ using TKCode.Arc.Icons.Lucide;
 namespace yopet.UI.Components;
 
 /// <summary>Arc 对话框表面：标题、说明、内容和右侧操作区。</summary>
-public class ArcDialogCard : ArcSurface
+public class YopetDialogCard : YopetSurface
 {
     private readonly TextBlock _title;
     private readonly LucideIcon _titleIcon;
@@ -24,7 +24,7 @@ public class ArcDialogCard : ArcSurface
     private string? _descriptionText;
     private bool _compact;
 
-    public ArcDialogCard()
+    public YopetDialogCard()
     {
         _title = new TextBlock
         {

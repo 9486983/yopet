@@ -22,7 +22,7 @@ public sealed class QuotaDashboardView : UserControl
     private readonly Func<Task<IReadOnlyList<QuotaCardData>>> _load;
     private readonly Func<string, string> _t;
 
-    private readonly ArcDialogCard _card;
+    private readonly YopetDialogCard _card;
     private readonly StackPanel _body;
     private readonly TKCode.Arc.Button _refresh;
     private bool _loading;
@@ -53,7 +53,7 @@ public sealed class QuotaDashboardView : UserControl
         var settings = IconButton(LucideIconKind.Settings, _t("OpenSettings"));
         settings.Click += (_, _) => openSettings();
 
-        _card = new ArcDialogCard
+        _card = new YopetDialogCard
         {
             Title = _t("DashboardTitle"),
             Icon = LucideIconKind.ChartColumn,
@@ -137,7 +137,7 @@ public sealed class QuotaDashboardView : UserControl
 
     private Control BuildCard(QuotaCardData data)
     {
-        var surface = new ArcSurface
+        var surface = new YopetSurface
         {
             Padding = new Thickness(10, 9, 10, 9),
             Child = new StackPanel { Spacing = 7 },

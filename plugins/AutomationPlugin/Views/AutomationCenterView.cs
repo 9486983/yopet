@@ -99,7 +99,7 @@ public sealed class AutomationCenterView : UserControl
             },
         };
 
-        var card = new ArcDialogCard
+        var card = new YopetDialogCard
         {
             Title = _t("CenterTitle"),
             Icon = LucideIconKind.Bot,
@@ -262,7 +262,7 @@ public sealed class AutomationCenterView : UserControl
 
     private static Control Row(string title, string subtitle, Control actions)
     {
-        var surface = new ArcSurface
+        var surface = new YopetSurface
         {
             Padding = new Thickness(9, 7, 8, 7),
             // 固定最小高度 = 确认控件自然高度（36）+ 上下内边距，删除确认出现时行高不跳

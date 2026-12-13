@@ -1,4 +1,4 @@
-namespace yopet.Core.Models;
+﻿namespace yopet.Core.Models;
 
 /// <summary>插件展示与健康信息</summary>
 public class PluginInfo
@@ -18,4 +18,10 @@ public class PluginInfo
 
     /// <summary>是否初始化成功</summary>
     public bool IsHealthy => Error is null;
+
+    /// <summary>插件声明的权限位（由 <c>[Plugin(...)]</c> 声明）</summary>
+    public int Permissions { get; set; }
+
+    /// <summary>权限的人类可读形式，例如 "Filesystem, Network"；None 时为空串</summary>
+    public string PermissionsText { get; set; } = "";
 }

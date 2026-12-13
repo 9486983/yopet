@@ -39,7 +39,7 @@ internal static class DialogHelper
 
     public static TKCode.Arc.Button CreateButton(string text, int width = 90, bool primary = false)
     {
-        var button = primary ? ArcActions.Primary(text) : ArcActions.Secondary(text);
+        var button = primary ? YopetActions.Primary(text) : YopetActions.Secondary(text);
         button.MinWidth = width;
         return button;
     }

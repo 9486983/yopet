@@ -115,7 +115,12 @@ public sealed class PluginLifecycleManager
 
                         // 所有权已转移给 LoadedPlugin，避免 finally 重复释放
                         pluginServices = null;
-                        _logger?.Info($"已加载插件 [{plugin.Name}] <- {Path.GetFileName(dllPath)}");
+                        var declared = plugin.GetType()
+                            .GetCustomAttribute<PluginAttribute>()?.Permissions ?? PluginPermissions.None;
+                        _logger?.Info(
+                            declared == PluginPermissions.None
+                                ? $"已加载插件 [{plugin.Name}] <- {Path.GetFileName(dllPath)}（无外部权限）"
+                                : $"已加载插件 [{plugin.Name}] <- {Path.GetFileName(dllPath)}（声明权限: {declared}）");
                     }
                     catch (Exception ex)
                     {

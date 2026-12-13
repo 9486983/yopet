@@ -59,7 +59,7 @@ public sealed class AgentHooksView : UserControl
         var refresh = IconButton(LucideIconKind.RefreshCw, _t("Refresh"));
         refresh.Click += (_, _) => Reload();
 
-        var card = new ArcDialogCard
+        var card = new YopetDialogCard
         {
             Title = _t("ListTitle"),
             Icon = LucideIconKind.Ghost,
@@ -168,7 +168,7 @@ public sealed class AgentHooksView : UserControl
         var stack = new StackPanel { Spacing = 4 };
         stack.Children.Add(grid);
 
-        return new ArcSurface
+        return new YopetSurface
         {
             Padding = new Thickness(10, 8, 10, 8),
             Child = stack,

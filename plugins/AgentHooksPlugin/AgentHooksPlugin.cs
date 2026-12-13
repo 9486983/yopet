@@ -1,4 +1,4 @@
-using yopet.Core.Models;
+﻿using yopet.Core.Models;
 using yopet.Sdk;
 
 namespace AgentHooksPlugin;
@@ -8,7 +8,8 @@ namespace AgentHooksPlugin;
 /// 每种助手由独立的 HookProvider 实现，可在设置列表中查看和编辑配置。
 /// </summary>
 [Plugin("Agent 钩子", Version = "1.2.0",
-    Description = "统一管理所有 AI 助手的活动监测：Reasonix、Claude Code、opencode、Alma 桌面助手")]
+    Description = "统一管理所有 AI 助手的活动监测：Reasonix、Claude Code、opencode、Alma 桌面助手",
+    Permissions = PluginPermissions.Filesystem | PluginPermissions.Ui)]
 public class AgentHooksPlugin : PluginBase
 {
     public AgentHooksPlugin(PluginContext context)

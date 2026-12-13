@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using yopet.Core.Models;
 using yopet.Sdk;
 
@@ -13,7 +13,8 @@ namespace SessionDemoPlugin;
 ///   3. 实时显示进度和计数
 ///   4. 右键 → "⏹️ 结束图片整理" 结束会话
 /// </summary>
-[Plugin("图片整理器", Version = "1.0.0", Description = "会话工作流示例：拖入文件夹启动，再拖入图片自动整理")]
+[Plugin("图片整理器", Version = "1.0.0", Description = "会话工作流示例：拖入文件夹启动，再拖入图片自动整理",
+    Permissions = PluginPermissions.Filesystem | PluginPermissions.Ui)]
 public class SessionDemoPlugin : PluginBase
 {
     public SessionDemoPlugin(PluginContext context) : base(context)

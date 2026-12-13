@@ -120,6 +120,7 @@
       "Description": "Theme, auto-start, animation speed and unified plugin settings",
       "Group": "⚙️ Settings",
       "PluginList": "Plugin List",
+      "ColPermissions": "Permissions",
       "ColStatus": "Status",
       "ColPlugin": "Plugin",
       "ColDesc": "Description",

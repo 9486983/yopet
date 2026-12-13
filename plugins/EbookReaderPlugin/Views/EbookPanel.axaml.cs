@@ -164,7 +164,7 @@ public partial class EbookPanel : UserControl
         ReaderListHost.ItemTemplate = new FuncDataTemplate<ReaderListRowModel>(
             (row, _) => CreateReaderListRow(row),
             supportsRecycling: false);
-        // 页面现在直接用宿主的 ArcDialogCard 外壳，不再自己留 24px 边框，
+        // 页面现在直接用宿主的 YopetDialogCard 外壳，不再自己留 24px 边框，
         // 关闭按钮的间距也该回到全局默认（右边距 6、与标题行同圆心）。
 
         PageText.AddHandler(InputElement.PointerReleasedEvent, OnPageTextPointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);

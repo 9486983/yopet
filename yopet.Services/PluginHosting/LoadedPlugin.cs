@@ -38,6 +38,10 @@ public sealed class LoadedPlugin
     /// <summary>初始化失败原因（成功为 null）</summary>
     public string? Error { get; internal set; }
 
+    /// <summary>插件在 <c>[Plugin(...)]</c> 上声明的权限</summary>
+    public PluginPermissions Permissions =>
+        Plugin.GetType().GetCustomAttribute<PluginAttribute>()?.Permissions ?? PluginPermissions.None;
+
     internal LoadedPlugin(IPlugin plugin, string dllPath, AssemblyLoadContext alc,
         PluginServiceProvider? services = null)
     {

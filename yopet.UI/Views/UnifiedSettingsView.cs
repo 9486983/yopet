@@ -21,7 +21,7 @@ public sealed class UnifiedSettingsView : UserControl
         _host.Localizer.Get($"Localization.SettingPlugin.{key}");
 
     private readonly IPluginHost _host;
-    private readonly ArcDialogCard _card;
+    private readonly YopetDialogCard _card;
     private readonly ThemePicker _themePicker;
     private readonly TKCode.Arc.Select _selector;
     private readonly ScrollViewer _contentScroll;
@@ -75,8 +75,8 @@ public sealed class UnifiedSettingsView : UserControl
         TKCode.Arc.ArcTokens.Bind(_status, TextBlock.FontSizeProperty,
             TKCode.Arc.DesignTokens.ArcDesignTokenKind.TypeSM);
 
-        _saveButton = ArcActions.Primary(T("Save"));
-        _card = new ArcDialogCard
+        _saveButton = YopetActions.Primary(T("Save"));
+        _card = new YopetDialogCard
         {
             Title = T("SettingsCenter"),
             Icon = LucideIconKind.Settings,
@@ -176,7 +176,7 @@ public sealed class UnifiedSettingsView : UserControl
     {
         _host.SetConfig("st_theme", choice.Id);
         ArcUi.ApplyTheme(choice.Id);
-        ArcActions.ApplyPrimary(_saveButton);
+        YopetActions.ApplyPrimary(_saveButton);
     }
 
     private void OnSectionChanged()
@@ -371,7 +371,7 @@ public sealed class UnifiedSettingsView : UserControl
                     Placeholder = field.Placeholder,
                     Text = currentValue,
                 };
-                var browse = ArcActions.Secondary("Browse", ControlSize.Small);
+                var browse = YopetActions.Secondary("Browse", ControlSize.Small);
                 browse.VerticalAlignment = VerticalAlignment.Center;
                 browse.Margin = new Thickness(0, 4, 4, 4);
                 browse.Click += async (_, _) =>

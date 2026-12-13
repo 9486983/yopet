@@ -13,17 +13,17 @@ public static class ConfirmDialog
     {
         var tcs = new TaskCompletionSource<bool>();
 
-        var yesBtn = ArcActions.Primary(
+        var yesBtn = YopetActions.Primary(
             Localization.T("Localization.Dialogs.Confirm"),
             icon: LucideIconKind.Check);
-        var noBtn = ArcActions.Secondary(
+        var noBtn = YopetActions.Secondary(
             Localization.T("Localization.Dialogs.Cancel"),
             icon: LucideIconKind.X);
 
         yesBtn.Click += (_, _) => tcs.TrySetResult(true);
         noBtn.Click += (_, _) => tcs.TrySetResult(false);
 
-        var card = new ArcDialogCard
+        var card = new YopetDialogCard
         {
             Title = title,
             Icon = LucideIconKind.CircleHelp,

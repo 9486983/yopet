@@ -11,7 +11,7 @@ namespace yopet.UI.Components;
 public static class SkeletonPlaceholder
 {
     /// <summary>一张与真实内容同高的骨架卡。</summary>
-    public static Control Card(double height, int lines = 2, bool avatar = true) => new ArcSurface
+    public static Control Card(double height, int lines = 2, bool avatar = true) => new YopetSurface
     {
         Padding = new Thickness(10, 9, 10, 9),
         Height = height,

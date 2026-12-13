@@ -56,14 +56,14 @@ public static class PluginConfigDialog
 
         body.Children.Add(status);
 
-        var closeButton = ArcActions.Secondary(
+        var closeButton = YopetActions.Secondary(
             Localization.T("Localization.Dialogs.Cancel"),
             icon: LucideIconKind.X);
-        var saveButton = ArcActions.Primary(
+        var saveButton = YopetActions.Primary(
             Localization.T("Localization.Dialogs.Confirm"),
             icon: LucideIconKind.Check);
 
-        var card = new ArcDialogCard
+        var card = new YopetDialogCard
         {
             Title = section.Title,
             Icon = YopetIcons.Resolve(section.Emoji, LucideIconKind.Settings),
@@ -225,7 +225,7 @@ public static class PluginConfigDialog
                     Placeholder = field.Placeholder,
                     Text = currentValue,
                 };
-                var browse = ArcActions.Secondary("Browse", ControlSize.Small);
+                var browse = YopetActions.Secondary("Browse", ControlSize.Small);
                 browse.VerticalAlignment = VerticalAlignment.Center;
                 browse.Margin = new Thickness(0, 4, 4, 4);
                 browse.Click += async (_, _) =>

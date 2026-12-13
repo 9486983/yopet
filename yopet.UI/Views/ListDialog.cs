@@ -36,7 +36,7 @@ public static class ListDialog
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
         };
 
-        var card = new ArcDialogCard
+        var card = new YopetDialogCard
         {
             Title = BuildTitle(config),
             Icon = YopetIcons.Resolve(
@@ -245,7 +245,7 @@ public static class ListDialog
             // 只有点文字区才「选中」，避免点操作按钮时顺手关掉弹窗
             text.PointerPressed += (_, _) => close(row);
 
-            rows.Children.Add(new ArcSurface
+            rows.Children.Add(new YopetSurface
             {
                 Padding = new Thickness(10, 7),
                 MinHeight = 46,
@@ -288,7 +288,7 @@ public static class ListDialog
             return menu;
         }
 
-        var button = ArcActions.Secondary(label, icon: kind);
+        var button = YopetActions.Secondary(label, icon: kind);
         if (!string.IsNullOrWhiteSpace(action.Tooltip))
             ToolTip.SetTip(button, action.Tooltip);
         button.Click += async (_, _) =>
