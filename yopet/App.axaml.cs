@@ -98,6 +98,10 @@ public partial class App : Application
             pluginHost.LanguageChanged += (_, cultureName) =>
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => ArcUi.ApplyLanguage(cultureName));
 
+            // ── 插件回调异常统一上报到插件日志（否则一个坏插件就能把进程带走） ──
+            PluginCallbacks.OnError = (name, ex) =>
+                pluginHost.Logger.Error($"插件回调失败: {name}", ex);
+
             // ── 加载并初始化插件 ──
             pluginLoader.LoadFromDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "plugins"));
             var pluginInitTask = pluginLoader.InitializeAllAsync(pluginHost);

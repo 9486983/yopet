@@ -807,7 +807,9 @@ public partial class PetWindow : Window
         var files = ReadFilesSync(e);
         if (files.Length == 0) return;
         _vm.ShowReaction("\U0001f4cc");
-        _ = _vm.ActivatedFileAction.ActionCallback(files);
+        // 插件回调有独立异常边界：插件炸了不能把宠物一起带走
+        yopet.UI.PluginCallbacks.Fire(() => _vm.ActivatedFileAction.ActionCallback(files),
+            _vm.ActivatedFileAction.Name);
     }
 
     protected override void OnClosing(WindowClosingEventArgs e)

@@ -423,11 +423,9 @@ public class FileRadialMenu : Window
     {
         if (_closed) return;
         _closed = true;
-        try
-        {
-            if (action.ActionCallback != null) await action.ActionCallback(files);
-        }
-        catch { }
+        await yopet.UI.PluginCallbacks.RunAsync(
+            action.ActionCallback is null ? null : () => action.ActionCallback(files),
+            action.Name);
         Close();
     }
 

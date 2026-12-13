@@ -9,6 +9,7 @@ using TKCode.Arc;
 using TKCode.Arc.DesignTokens;
 using TKCode.Arc.Icons.Lucide;
 using yopet.Sdk;
+using yopet.UI;
 using yopet.UI.Animation;
 using yopet.UI.Components;
 
@@ -144,9 +145,7 @@ public static class ListDialog
                         16),
                 };
                 entry.Click += async (_, _) =>
-                {
-                    if (child.Callback is not null) await child.Callback();
-                };
+                    await PluginCallbacks.RunAsync(child.Callback, child.Label);
                 menu.Items.Add(entry);
             }
             return menu;
@@ -170,9 +169,7 @@ public static class ListDialog
         };
         ToolTip.SetTip(button, label);
         button.Click += async (_, _) =>
-        {
-            if (action.Callback is not null) await action.Callback();
-        };
+            await PluginCallbacks.RunAsync(action.Callback, action.Label);
         return button;
     }
 
@@ -284,9 +281,8 @@ public static class ListDialog
                         16),
                 };
                 entry.Click += async (_, _) =>
-                {
-                    if (child.Callback is not null) await child.Callback(row);
-                };
+                    await PluginCallbacks.RunAsync(
+                        child.Callback is null ? null : () => child.Callback(row), child.Label);
                 menu.Items.Add(entry);
             }
             return menu;
@@ -296,9 +292,8 @@ public static class ListDialog
         if (!string.IsNullOrWhiteSpace(action.Tooltip))
             ToolTip.SetTip(button, action.Tooltip);
         button.Click += async (_, _) =>
-        {
-            if (action.Callback is not null) await action.Callback(row);
-        };
+            await PluginCallbacks.RunAsync(
+                action.Callback is null ? null : () => action.Callback(row), action.Label);
         return button;
     }
 
