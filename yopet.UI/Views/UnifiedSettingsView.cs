@@ -33,8 +33,7 @@ public sealed class UnifiedSettingsView : UserControl
     private readonly System.Collections.ObjectModel.ObservableCollection<SettingsGroupViewModel> _groups = [];
     private readonly ItemsControl _groupsHost;
     private readonly TKCode.Arc.EmptyState _empty;
-    private readonly Dictionary<string, Control> _inputs = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, Func<string?>> _readers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SettingsFieldBase> _fields = new(StringComparer.OrdinalIgnoreCase);
 
     private PluginConfigSection? _currentSection;
     private SectionItem? _currentItem;
@@ -187,8 +186,7 @@ public sealed class UnifiedSettingsView : UserControl
     private void RenderSection(PluginConfigSection section, bool animate = false)
     {
         _currentSection = section;
-        _inputs.Clear();
-        _readers.Clear();
+        _fields.Clear();
         _groups.Clear();
         _empty.IsVisible = false;
         _status.Text = "";
@@ -207,7 +205,7 @@ public sealed class UnifiedSettingsView : UserControl
                 || !string.Equals(field.Key, "st_anim_speed", StringComparison.OrdinalIgnoreCase))
                 return;
 
-            target.Fields.Add(new SettingsFieldViewModel("__theme_picker", _themePicker));
+            target.Fields.Add(new CustomSettingsField("__theme_picker", _themePicker));
             themeInserted = true;
         }
 
@@ -250,7 +248,7 @@ public sealed class UnifiedSettingsView : UserControl
         if (!themeInserted && string.Equals(section.Key, "setting", StringComparison.OrdinalIgnoreCase))
         {
             var themeGroup = new SettingsGroupViewModel("", null, LucideIconKind.Palette) { ShowHeader = false };
-            themeGroup.Fields.Add(new SettingsFieldViewModel("__theme_picker", _themePicker));
+            themeGroup.Fields.Add(new CustomSettingsField("__theme_picker", _themePicker));
             _groups.Add(themeGroup);
         }
 
@@ -258,16 +256,19 @@ public sealed class UnifiedSettingsView : UserControl
             MotionKit.Reveal(_groupsHost, 6, 0);
     }
 
-    private SettingsFieldViewModel AddField(PluginConfigField field)
+    private SettingsFieldBase AddField(PluginConfigField field)
     {
         var currentValue = _host.GetConfig(field.Key) ?? field.DefaultValue ?? "";
-        var (control, read) = CreateInput(field, currentValue);
-        _inputs[field.Key] = control;
-        _readers[field.Key] = read;
-        return new SettingsFieldViewModel(field.Key, control);
+        var viewModel = CreateField(field, currentValue);
+        _fields[field.Key] = viewModel;
+        return viewModel;
     }
 
-    private (Control Control, Func<string?> Read) CreateInput(PluginConfigField field, string currentValue)
+    /// <summary>
+    /// 把配置字段转成对应的 ViewModel —— 控件本身由 XAML 模板创建（见 SettingsSectionView.axaml），
+    /// 这里只负责类型映射和需要宿主配合的副作用（浏览文件、切语言、切深色）。
+    /// </summary>
+    private SettingsFieldBase CreateField(PluginConfigField field, string currentValue)
     {
         var description = string.IsNullOrWhiteSpace(field.Description) && field.IsRequired
             ? _host.Localizer.Get("Localization.Dialogs.Required")
@@ -276,185 +277,125 @@ public sealed class UnifiedSettingsView : UserControl
         switch (field.Type)
         {
             case PluginConfigFieldType.Password:
-            {
-                var input = new TKCode.Arc.Input
+                return new PasswordSettingsField(field.Key)
                 {
-                    Label = field.Label,
-                    Description = description,
-                    Placeholder = field.Placeholder,
+                    Label = field.Label, Description = description, Placeholder = field.Placeholder,
                     Text = currentValue,
-                    PasswordChar = '●',
                 };
-                return (input, () => input.Text);
-            }
 
             case PluginConfigFieldType.Number:
-            {
-                var number = new TKCode.Arc.NumberField
+                return new NumberSettingsField(field.Key)
                 {
-                    Label = field.Label,
-                    Description = description,
-                    Placeholder = field.Placeholder,
+                    Label = field.Label, Description = description, Placeholder = field.Placeholder,
                     Minimum = (decimal)(field.MinValue ?? 0),
                     Maximum = (decimal)(field.MaxValue ?? 1_000_000_000),
                     Value = decimal.TryParse(currentValue, NumberStyles.Number, CultureInfo.InvariantCulture, out var value)
                         ? value
                         : (decimal)(field.MinValue ?? 0),
                 };
-                return (number, () => number.Value.ToString(CultureInfo.InvariantCulture));
-            }
 
             case PluginConfigFieldType.Boolean:
-            {
-                var toggle = new TKCode.Arc.Switch
+                return new BoolSettingsField(field.Key)
                 {
-                    Content = field.Label,
+                    Label = field.Label, Description = description,
                     IsChecked = string.Equals(currentValue, "true", StringComparison.OrdinalIgnoreCase),
+                    Toggled = field.Key == "st_dark_theme"
+                        ? isDark =>
+                        {
+                            _host.SetConfig(field.Key, isDark ? "true" : "false");
+                            _host.SetDarkTheme(isDark);
+                        }
+                        : null,
                 };
-                AutomationProperties.SetName(toggle, field.Label);
-                if (field.Key == "st_dark_theme")
-                {
-                    toggle.PropertyChanged += (_, e) =>
-                    {
-                        if (e.Property != Avalonia.Controls.Primitives.ToggleButton.IsCheckedProperty) return;
-                        var isDark = toggle.IsChecked == true;
-                        _host.SetConfig(field.Key, isDark ? "true" : "false");
-                        _host.SetDarkTheme(isDark);
-                    };
-                }
-                return (toggle, () => toggle.IsChecked == true ? "true" : "false");
-            }
 
             case PluginConfigFieldType.Dropdown when field.Options is { Count: > 0 }:
-            {
-                var select = new TKCode.Arc.Select
+                return new DropdownSettingsField(field.Key)
                 {
-                    Label = field.Label,
-                    Description = description,
+                    Label = field.Label, Description = description,
                     Placeholder = field.Placeholder ?? "Select an option",
-                    ItemsSource = field.Options
-                        .Select(option => new TKCode.Arc.SelectOption(option.Value, option.Label))
+                    Options = field.Options
+                        .Select(option => new SelectOption(option.Value, option.Label))
                         .ToArray(),
                     SelectedValue = currentValue,
+                    Selected = field.Key == "st_language"
+                        ? language =>
+                        {
+                            _host.SetConfig(field.Key, language);
+                            _host.SetLanguage(language);
+                        }
+                        : null,
                 };
-                if (field.Key == "st_language")
-                {
-                    select.SelectionChanged += (_, _) =>
-                    {
-                        if (select.SelectedValue is not string language || string.IsNullOrWhiteSpace(language))
-                            return;
-                        _host.SetConfig(field.Key, language);
-                        _host.SetLanguage(language);
-                    };
-                }
-                return (select, () => select.SelectedValue?.ToString() ?? "");
-            }
 
             case PluginConfigFieldType.TextArea:
-            {
-                var textarea = new TKCode.Arc.Textarea
+                return new TextAreaSettingsField(field.Key)
                 {
-                    Label = field.Label,
-                    Description = description,
-                    Placeholder = field.Placeholder,
+                    Label = field.Label, Description = description, Placeholder = field.Placeholder,
                     Text = currentValue,
-                    FrameMinHeight = Math.Max(96, field.TextAreaRows * 28),
+                    MinHeight = Math.Max(96, field.TextAreaRows * 28),
                 };
-                return (textarea, () => textarea.Text);
-            }
 
             case PluginConfigFieldType.FilePath:
             case PluginConfigFieldType.FolderPath:
-            {
-                var input = new TKCode.Arc.Input
+                return new PathSettingsField(field.Key)
                 {
-                    Label = field.Label,
-                    Description = description,
-                    Placeholder = field.Placeholder,
+                    Label = field.Label, Description = description, Placeholder = field.Placeholder,
                     Text = currentValue,
+                    Suffix = BuildBrowseButton(field),
                 };
-                var browse = YopetActions.Secondary("Browse", ControlSize.Small);
-                browse.VerticalAlignment = VerticalAlignment.Center;
-                browse.Margin = new Thickness(0, 4, 4, 4);
-                browse.Click += async (_, _) =>
-                {
-                    if (TopLevel.GetTopLevel(this) is not { } topLevel) return;
-                    if (field.Type == PluginConfigFieldType.FolderPath)
-                    {
-                        var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(
-                            new FolderPickerOpenOptions { AllowMultiple = false, Title = field.Label });
-                        if (folders.Count > 0) input.Text = folders[0].Path.LocalPath;
-                    }
-                    else
-                    {
-                        var files = await topLevel.StorageProvider.OpenFilePickerAsync(
-                            new FilePickerOpenOptions { AllowMultiple = false, Title = field.Label });
-                        if (files.Count > 0) input.Text = files[0].Path.LocalPath;
-                    }
-                };
-
-                input.Suffix = browse;
-                return (input, () => input.Text);
-            }
 
             case PluginConfigFieldType.CronExpression:
-            {
-                var input = new TKCode.Arc.Input
+                return new CronSettingsField(field.Key)
                 {
-                    Label = field.Label,
-                    Description = description,
+                    Label = field.Label, Description = description,
                     Placeholder = field.Placeholder ?? "*/10 * * * *",
                     Text = currentValue,
-                };
-                var presets = field.CronPresets ?? DefaultCronPresets();
-                var select = new TKCode.Arc.Select
-                {
-                    Label = _host.Localizer.Get("Localization.Dialogs.CronTemplate"),
-                    ItemsSource = presets
-                        .Select(option => new TKCode.Arc.SelectOption(option.Value, option.Label))
+                    Presets = (field.CronPresets ?? DefaultCronPresets())
+                        .Select(option => new SelectOption(option.Value, option.Label))
                         .ToArray(),
-                    Width = 180,
                 };
-                select.SelectionChanged += (_, _) =>
-                {
-                    if (select.SelectedValue is string cron && !string.IsNullOrWhiteSpace(cron))
-                        input.Text = cron;
-                };
-
-                var row = new Grid
-                {
-                    ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-                    ColumnSpacing = 8,
-                    Children = { input, select },
-                };
-                Grid.SetColumn(select, 1);
-                return (row, () => input.Text);
-            }
 
             case PluginConfigFieldType.Color:
-            {
-                var input = new TKCode.Arc.Input
+                return new TextSettingsField(field.Key)
                 {
-                    Label = field.Label,
-                    Description = description,
-                    Placeholder = "Color value",
+                    Label = field.Label, Description = description, Placeholder = "Color value",
                     Text = currentValue,
                 };
-                return (input, () => input.Text);
-            }
 
             default:
-            {
-                var input = new TKCode.Arc.Input
+                return new TextSettingsField(field.Key)
                 {
-                    Label = field.Label,
-                    Description = description,
-                    Placeholder = field.Placeholder,
+                    Label = field.Label, Description = description, Placeholder = field.Placeholder,
                     Text = currentValue,
                 };
-                return (input, () => input.Text);
-            }
         }
+    }
+
+    /// <summary>文件/文件夹选择的「浏览」按钮（需要页面级 TopLevel 才能打开选择器）。</summary>
+    private Control BuildBrowseButton(PluginConfigField field)
+    {
+        var browse = YopetActions.Secondary("Browse", ControlSize.Small);
+        browse.VerticalAlignment = VerticalAlignment.Center;
+        browse.Margin = new Thickness(0, 4, 4, 4);
+        browse.Click += async (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this) is not { } topLevel) return;
+
+            if (field.Type == PluginConfigFieldType.FolderPath)
+            {
+                var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(
+                    new FolderPickerOpenOptions { AllowMultiple = false, Title = field.Label });
+                if (folders.Count > 0 && _fields.GetValueOrDefault(field.Key) is PathSettingsField folder)
+                    folder.Text = folders[0].Path.LocalPath;
+            }
+            else
+            {
+                var files = await topLevel.StorageProvider.OpenFilePickerAsync(
+                    new FilePickerOpenOptions { AllowMultiple = false, Title = field.Label });
+                if (files.Count > 0 && _fields.GetValueOrDefault(field.Key) is PathSettingsField file)
+                    file.Text = files[0].Path.LocalPath;
+            }
+        };
+        return browse;
     }
 
     private bool SaveCurrentSection(bool showStatus)
@@ -466,7 +407,7 @@ public sealed class UnifiedSettingsView : UserControl
             .GroupBy(field => field.Key, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(
                 group => group.Key,
-                group => _readers.GetValueOrDefault(group.Key)?.Invoke(),
+                group => _fields.GetValueOrDefault(group.Key)?.Read(),
                 StringComparer.OrdinalIgnoreCase);
 
         var errors = new List<string>();

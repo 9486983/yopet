@@ -82,20 +82,59 @@ public class SettingsPageXamlTests
 
         var render = typeof(yopet.UI.Views.UnifiedSettingsView)
             .GetMethod("RenderSection", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-        render.Invoke(view, [section, false]);
-
         var window = new Window { Width = 520, Height = 780, Content = view };
         window.Show();
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
 
-        var texts = view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
-        Assert.Contains("动画速度", texts);
-        Assert.Contains("深色模式", texts);
+        // 页面在有插件时会走 ReloadSections→RenderSection；测试里没有插件，
+        // 因此直接调用 RenderSection，断言它产出的 ViewModel（类型映射 + 分组）。
+        render.Invoke(view, [section, false]);
 
-        Assert.NotEmpty(view.GetVisualDescendants().OfType<TKCode.Arc.NumberField>());
-        Assert.NotEmpty(view.GetVisualDescendants().OfType<TKCode.Arc.Switch>());
-        Assert.NotEmpty(view.GetVisualDescendants().OfType<TKCode.Arc.Select>());
+        var groupsField = typeof(yopet.UI.Views.UnifiedSettingsView)
+            .GetField("_groups", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var groups = ((System.Collections.IEnumerable)groupsField.GetValue(view)!)
+            .Cast<yopet.Views.SettingsGroupViewModel>()
+            .ToList();
+
+        Assert.Single(groups);
+        // 3 个字段 + 主题选择器（跟在 st_anim_speed 后面，位置和改动前一致）
+        Assert.Equal(4, groups[0].Fields.Count);
+        Assert.IsType<yopet.Views.NumberSettingsField>(groups[0].Fields[0]);
+        Assert.IsType<yopet.Views.CustomSettingsField>(groups[0].Fields[1]);
+        Assert.IsType<yopet.Views.BoolSettingsField>(groups[0].Fields[2]);
+        Assert.IsType<yopet.Views.DropdownSettingsField>(groups[0].Fields[3]);
+
+        // 值真的从配置里带出来了
+        Assert.Equal(120m, ((yopet.Views.NumberSettingsField)groups[0].Fields[0]).Value);
+        Assert.Equal("zh-CN", ((yopet.Views.DropdownSettingsField)groups[0].Fields[3]).SelectedValue);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Editing_a_field_writes_back_into_the_view_model()
+    {
+        // 保存时读的是 ViewModel.Read()，所以「控件 → VM」这条双向绑定必须在，
+        // 否则用户改了值、点保存却写回旧值 —— 这种问题肉眼看不出来。
+        var field = new yopet.Views.TextSettingsField("k") { Label = "名称", Text = "旧值" };
+        var group = new yopet.Views.SettingsGroupViewModel("常规", null, TKCode.Arc.Icons.Lucide.LucideIconKind.Settings);
+        group.Fields.Add(field);
+
+        var view = new yopet.Views.SettingsSectionView { DataContext = group };
+        var window = new Window { Width = 460, Height = 320, Content = view };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        var input = view.GetVisualDescendants().OfType<TKCode.Arc.Input>().First();
+        Assert.Equal("旧值", input.Text);
+
+        input.Text = "新值";
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal("新值", field.Text);
+        Assert.Equal("新值", field.Read());
 
         window.Close();
     }
@@ -104,9 +143,11 @@ public class SettingsPageXamlTests
     public void Settings_section_renders_header_and_fields_from_view_model()
     {
         var group = new yopet.Views.SettingsGroupViewModel("常规", "影响整只宠物的行为", TKCode.Arc.Icons.Lucide.LucideIconKind.Settings);
-        group.Fields.Add(new yopet.Views.SettingsFieldViewModel(
-            "st_anim_speed",
-            new TKCode.Arc.Input { Label = "动画速度", Text = "120" }));
+        group.Fields.Add(new yopet.Views.NumberSettingsField("st_anim_speed")
+        {
+            Label = "动画速度",
+            Value = 120,
+        });
 
         var view = new yopet.Views.SettingsSectionView { DataContext = group };
         var window = new Window { Width = 460, Height = 420, Content = view };
@@ -119,9 +160,9 @@ public class SettingsPageXamlTests
         Assert.Contains("影响整只宠物的行为", texts);
 
         // 字段编辑器真的进了可视树
-        var input = view.GetVisualDescendants().OfType<TKCode.Arc.Input>().FirstOrDefault();
-        Assert.NotNull(input);
-        Assert.Equal("120", input!.Text);
+        var number = view.GetVisualDescendants().OfType<TKCode.Arc.NumberField>().FirstOrDefault();
+        Assert.NotNull(number);
+        Assert.Equal(120m, number!.Value);
 
         window.Close();
     }

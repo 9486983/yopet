@@ -1,12 +1,13 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              xmlns:v="clr-namespace:yopet.Views"
              x:Class="yopet.Views.SettingsSectionView"
              x:DataType="v:SettingsGroupViewModel"
              x:CompileBindings="True">
 
-  <!-- 分组渲染：标题 + 字段列表。字段编辑器由 ViewModel 提供（每种类型行为不同），
-       这里负责排版与循环，不再手工 new StackPanel。 -->
+  <!-- 分组渲染：标题 + 字段列表。字段编辑器按 ViewModel 类型选模板，
+       布局、绑定与循环全在这里，代码只负责造 ViewModel。 -->
   <StackPanel Spacing="10">
     <v:SettingsGroupHeader Title="{Binding Title}"
                            Description="{Binding Description}"
@@ -14,11 +15,87 @@
                            IsVisible="{Binding ShowHeader}" />
 
     <ItemsControl ItemsSource="{Binding Fields}">
-      <ItemsControl.ItemTemplate>
-        <DataTemplate x:DataType="v:SettingsFieldViewModel">
-          <ContentControl Content="{Binding Editor}" Margin="0,0,0,10" />
+      <ItemsControl.DataTemplates>
+
+        <DataTemplate DataType="v:TextSettingsField">
+          <arc:Input Margin="0,0,0,4"
+                     Label="{Binding Label}"
+                     Description="{Binding Description}"
+                     Placeholder="{Binding Placeholder}"
+                     Text="{Binding Text, Mode=TwoWay}" />
         </DataTemplate>
-      </ItemsControl.ItemTemplate>
+
+        <DataTemplate DataType="v:PasswordSettingsField">
+          <arc:Input Margin="0,0,0,4"
+                     Label="{Binding Label}"
+                     Description="{Binding Description}"
+                     Placeholder="{Binding Placeholder}"
+                     Text="{Binding Text, Mode=TwoWay}"
+                     PasswordChar="●" />
+        </DataTemplate>
+
+        <DataTemplate DataType="v:NumberSettingsField">
+          <arc:NumberField Margin="0,0,0,4"
+                           Label="{Binding Label}"
+                           Description="{Binding Description}"
+                           Placeholder="{Binding Placeholder}"
+                           Minimum="{Binding Minimum}"
+                           Maximum="{Binding Maximum}"
+                           Value="{Binding Value, Mode=TwoWay}" />
+        </DataTemplate>
+
+        <DataTemplate DataType="v:BoolSettingsField">
+          <arc:Switch Margin="0,0,0,4"
+                      Content="{Binding Label}"
+                      IsChecked="{Binding IsChecked, Mode=TwoWay}" />
+        </DataTemplate>
+
+        <DataTemplate DataType="v:DropdownSettingsField">
+          <arc:Select Margin="0,0,0,4"
+                      Label="{Binding Label}"
+                      Description="{Binding Description}"
+                      Placeholder="{Binding Placeholder}"
+                      ItemsSource="{Binding Options}"
+                      SelectedValue="{Binding SelectedValue, Mode=TwoWay}" />
+        </DataTemplate>
+
+        <DataTemplate DataType="v:TextAreaSettingsField">
+          <arc:Textarea Margin="0,0,0,4"
+                        Label="{Binding Label}"
+                        Description="{Binding Description}"
+                        Placeholder="{Binding Placeholder}"
+                        FrameMinHeight="{Binding MinHeight}"
+                        Text="{Binding Text, Mode=TwoWay}" />
+        </DataTemplate>
+
+        <DataTemplate DataType="v:PathSettingsField">
+          <arc:Input Margin="0,0,0,4"
+                     Label="{Binding Label}"
+                     Description="{Binding Description}"
+                     Placeholder="{Binding Placeholder}"
+                     Text="{Binding Text, Mode=TwoWay}"
+                     Suffix="{Binding Suffix}" />
+        </DataTemplate>
+
+        <DataTemplate DataType="v:CronSettingsField">
+          <Grid Margin="0,0,0,4" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <arc:Input Label="{Binding Label}"
+                       Description="{Binding Description}"
+                       Placeholder="{Binding Placeholder}"
+                       Text="{Binding Text, Mode=TwoWay}" />
+            <arc:Select Grid.Column="1"
+                        Width="180"
+                        VerticalAlignment="Bottom"
+                        ItemsSource="{Binding Presets}"
+                        SelectedValue="{Binding PresetValue, Mode=TwoWay}" />
+          </Grid>
+        </DataTemplate>
+
+        <DataTemplate DataType="v:CustomSettingsField">
+          <ContentControl Margin="0,0,0,4" Content="{Binding Editor}" />
+        </DataTemplate>
+
+      </ItemsControl.DataTemplates>
     </ItemsControl>
   </StackPanel>
 

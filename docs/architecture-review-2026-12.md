@@ -38,7 +38,7 @@
 | UI 归一：弹窗外壳属性改 `StyledProperty` | ✅ | XAML 里赋 `Title/Body/Actions/Compact` 现在真的生效（之前是 CLR 属性会被静默忽略） |
 | UI 归一：弹窗 XAML 化（确认框 / 输入框） | ✅ | `ConfirmDialogView.axaml`、`InputDialogView.axaml`（ViewModel + 编译绑定），3 项 headless 测试 |
 | UI 归一：`ListDialog` 全 MVVM | ✅ | `ListDialogView.axaml`：`ItemsControl` + `DataTemplate` 渲染行/卡片，空状态与骨架屏靠绑定切换；VM 在 `ListDialogModels.cs` |
-| UI 归一：`UnifiedSettingsView` 全模板化 | ✅ | 分组/字段的循环交给 `ItemsControl` + `DataTemplate`（`SettingsSectionView.axaml`）；编辑器仍按类型构造，但**保存读取路径未动**，零配置丢失风险 |
+| UI 归一：`UnifiedSettingsView` 全模板化 | ✅ | 分组循环 + **字段级控件也由 DataTemplate 创建**（9 种字段模板）；值走双向绑定，`Read()` 回写配置，有「控件→VM→保存」断言 |
 | 日志健壮性 | ✅ | 写入改用 `FileShare.ReadWrite`；主文件被独占时退到 `%TEMP%/yopet/logs`（原来静默丢日志） |
 | 工程清单与插件目录对齐 | ✅ | `SystemUsagePlugin` 已入 sln；删除无源码的 `plugins/JoyConMouse`、`plugins/PythonScriptPlugin` 残留产物（20MB）；输出插件 12 个，不再加载无本地化名的旧 dll |
 
@@ -103,9 +103,9 @@ Quartz 的线程池在这个量级上并不吃内存，真正的开销是它的�
 （`ListRowView.axaml` / `ListCardView.axaml` / `UnifiedSettingsView.axaml`），
 排版在 XAML、数据与回调仍在代码，行为与原来逐项对齐，并有 4 项 headless 断言。
 
-**剩余的取舍**：字段级输入控件没有再包一层 XAML——`PluginConfigField` 每种类型最终落到
-Arc 的 `Input` / `NumberField` / `Switch` / `Select` / `Textarea`，label 与 description 是这些
-组件自带的属性；再包一层只会多一层嵌套。分组标题已经拆到 `SettingsGroupHeader.axaml`。
+**字段级控件已全部模板化**：9 种字段（文本 / 密码 / 数字 / 开关 / 下拉 / 多行 / 路径 / Cron / 自定义）
+各有一份 DataTemplate，控件由 XAML 创建。文件选择器需要的 `TopLevel` 由页面注入成「浏览」按钮，
+放进 `PathSettingsField.Suffix`——模板本身拿不到页面上下文。
 
 ### FluentTheme：先误判，后实测删掉（含更正）
 
