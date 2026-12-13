@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Avalonia.Controls;
 using System.Globalization;
@@ -199,7 +199,7 @@ public class PluginHostImpl : IPluginHost, IPluginStateResetter
         }
     }
 
-    void IPluginHost.UpdateActionName(string currentName, string newName)
+    public void UpdateActionName(string currentName, string newName)
     {
         var action = PluginActions.FirstOrDefault(a => a.Name == currentName);
         if (action != null)
@@ -239,7 +239,7 @@ public class PluginHostImpl : IPluginHost, IPluginStateResetter
 
     // ── 插件配置 ──
 
-    void IPluginHost.RegisterConfig(PluginConfigSection config, string? pluginName)
+    public void RegisterConfig(PluginConfigSection config, string? pluginName)
     {
         if (!string.IsNullOrWhiteSpace(pluginName))
             config.PluginName = pluginName;
@@ -251,7 +251,7 @@ public class PluginHostImpl : IPluginHost, IPluginStateResetter
         PluginConfigs.Add(config);
     }
 
-    void IPluginHost.ShowConfigDialog(string configKey)
+    public void ShowConfigDialog(string configKey)
     {
         // 优先按稳定 Key 匹配，其次按 Title 匹配（兼容旧写法）
         var section = PluginConfigs.FirstOrDefault(s => s.Key == configKey)
@@ -431,7 +431,7 @@ public class PluginHostImpl : IPluginHost, IPluginStateResetter
     public string? GetConfig(string key) => _config.GetPluginValue(key);
     public void SetConfig(string key, string value) { _config.SetPluginValue(key, value); }
 
-    void IPluginHost.SaveConfigValues(IReadOnlyDictionary<string, string?> values)
+    public void SaveConfigValues(IReadOnlyDictionary<string, string?> values)
     {
         SavePluginConfig(values.ToDictionary(kv => kv.Key, kv => kv.Value));
     }
