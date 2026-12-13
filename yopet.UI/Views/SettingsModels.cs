@@ -132,6 +132,9 @@ public sealed class DropdownSettingsField(string key) : SettingsFieldBase(key)
 
     public SelectOption[] Options { get; init; } = [];
 
+    /// <summary>允许空值（例如「默认字体」），空值也会触发 <see cref="Selected"/>。</summary>
+    public bool AllowEmpty { get; init; }
+
     /// <summary>
     /// 从配置读到的初始值。**只有用户改动才触发 <see cref="Selected"/>**：
     /// 控件在绑定时会先写 null 再写回初始值，如果那时也回调，
@@ -154,11 +157,11 @@ public sealed class DropdownSettingsField(string key) : SettingsFieldBase(key)
         set
         {
             if (!Set(ref _selectedValue, value)) return;
-            if (value is not { Length: > 0 }) return;
+            if (!AllowEmpty && value is not { Length: > 0 }) return;
             if (string.Equals(value, _initialValue, StringComparison.Ordinal)) return;
 
             _initialValue = value;
-            Selected?.Invoke(value);
+            Selected?.Invoke(value ?? "");
         }
     }
 

@@ -358,13 +358,21 @@ public sealed class UnifiedSettingsView : UserControl, yopet.UI.Components.IDial
                         .Select(option => new SelectOption(option.Value, option.Label))
                         .ToArray(),
                     InitialValue = currentValue,
-                    Selected = field.Key == "st_language"
-                        ? language =>
+                    AllowEmpty = field.Key == "st_font_family",
+                    Selected = field.Key switch
+                    {
+                        "st_language" => language =>
                         {
                             _host.SetConfig(field.Key, language);
                             _host.SetLanguage(language);
-                        }
-                        : null,
+                        },
+                        "st_font_family" => fontFamily =>
+                        {
+                            _host.SetConfig(field.Key, fontFamily);
+                            _host.SetFontFamily(fontFamily);
+                        },
+                        _ => null,
+                    },
                 };
 
             case PluginConfigFieldType.TextArea:

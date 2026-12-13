@@ -1,5 +1,6 @@
 ﻿using System.Net.Http.Headers;
 using System.Text.Json;
+using AiQuotaPlugin.Ai;
 using yopet.Sdk;
 
 namespace AiQuotaPlugin.Providers;
@@ -10,7 +11,7 @@ namespace AiQuotaPlugin.Providers;
 public sealed class DeepSeekQuotaProvider : QuotaProviderBase
 {
     /// <summary>DeepSeek API Key 配置键（沿用旧键名，升级不丢配置）。</summary>
-    public const string ApiKeyConfigKey = "deepseek_api_key";
+    public const string ApiKeyConfigKey = AiCredentials.DeepSeekKey;
 
     /// <summary>余额接口地址（默认官方地址，可改为代理 / 镜像）。</summary>
     public const string EndpointConfigKey = "deepseek_balance_url";
@@ -37,6 +38,22 @@ public sealed class DeepSeekQuotaProvider : QuotaProviderBase
             Type = PluginConfigFieldType.Password,
             Placeholder = "sk-...",
             Description = T("ApiKeyDesc"),
+        },
+        new()
+        {
+            Key = AiCredentials.DeepSeekModels,
+            Label = T("ModelsLabel"),
+            Type = PluginConfigFieldType.String,
+            DefaultValue = AiCredentials.DefaultDeepSeekModels,
+            Description = T("ModelsDesc"),
+        },
+        new()
+        {
+            Key = AiCredentials.DeepSeekChatUrl,
+            Label = T("ChatUrlLabel"),
+            Type = PluginConfigFieldType.String,
+            Placeholder = AiCredentials.DefaultDeepSeekChatUrl,
+            Description = T("ChatUrlDesc"),
         },
     ];
 

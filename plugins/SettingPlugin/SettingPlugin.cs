@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using Avalonia.Media;
 using yopet.Core.Models;
 using yopet.Sdk;
 using yopet.UI.Views;
@@ -19,6 +20,7 @@ public class SettingPlugin : PluginBase
     private const string KeyTheme = "st_theme";
     private const string KeyPermissionPolicy = "st_permission_policy";
     private const string KeyLanguage = "st_language";
+    private const string KeyFontFamily = "st_font_family";
 
     private IPluginHost? _host;
     private PluginConfigSection? _section;
@@ -72,6 +74,15 @@ public class SettingPlugin : PluginBase
                 },
                 new()
                 {
+                    Key = KeyFontFamily,
+                    Label = T("FontFamilyLabel"),
+                    Type = PluginConfigFieldType.Dropdown,
+                    DefaultValue = host.GetFontFamily(),
+                    Options = BuildFontOptions(host.GetFontFamily()),
+                    Description = T("FontFamilyDesc"),
+                },
+                new()
+                {
                     Key = KeyPermissionPolicy,
                     Label = "插件权限策略",
                     Type = PluginConfigFieldType.Dropdown,
@@ -97,6 +108,8 @@ public class SettingPlugin : PluginBase
             host.SetConfig(KeyTheme, host.GetDarkTheme() ? "dark" : "light");
         if (host.GetConfig(KeyLanguage) == null)
             host.SetConfig(KeyLanguage, host.GetLanguage());
+        if (host.GetConfig(KeyFontFamily) == null)
+            host.SetConfig(KeyFontFamily, host.GetFontFamily());
 
         // ── 右键菜单入口 ──
         host.RegisterAction(new PluginAction
@@ -195,8 +208,46 @@ public class SettingPlugin : PluginBase
                     field.Label = T("LanguageLabel");
                     field.Description = T("LanguageDesc");
                     break;
+                case KeyFontFamily:
+                    field.Label = T("FontFamilyLabel");
+                    field.Description = T("FontFamilyDesc");
+                    field.Options = BuildFontOptions(_host?.GetFontFamily() ?? "");
+                    break;
             }
         }
+    }
+
+    /// <summary>系统字体列表 + 「默认」选项；字体很多时由下拉自己滚动。</summary>
+    private List<PluginConfigOption> BuildFontOptions(string current)
+    {
+        var options = new List<PluginConfigOption>
+        {
+            new() { Label = T("FontDefault"), Value = "" },
+        };
+
+        try
+        {
+            var names = FontManager.Current.SystemFonts
+                .Select(font => font.Name)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Distinct(StringComparer.CurrentCultureIgnoreCase)
+                .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase);
+
+            foreach (var name in names)
+                options.Add(new() { Label = name, Value = name });
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"读取系统字体失败: {ex.Message}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(current)
+            && options.All(option => !string.Equals(option.Value, current, StringComparison.OrdinalIgnoreCase)))
+        {
+            options.Add(new() { Label = current, Value = current });
+        }
+
+        return options;
     }
 
     private void OnConfigChanged(object? sender, string key)
@@ -223,6 +274,10 @@ public class SettingPlugin : PluginBase
                 if (!string.IsNullOrWhiteSpace(lang)
                     && !string.Equals(lang, host.GetLanguage(), StringComparison.OrdinalIgnoreCase))
                     host.SetLanguage(lang);
+                break;
+
+            case KeyFontFamily:
+                host.SetFontFamily(host.GetConfig(KeyFontFamily) ?? "");
                 break;
         }
     }

@@ -92,6 +92,11 @@ public partial class App : Application
                 : null;
             ArcUi.ApplyTheme(savedTheme ?? (config.IsDarkTheme ? "dark" : "light"));
             ArcUi.ApplyLanguage(config.Language);
+            // 兼容旧配置：字体只写在 st_font_family 里时也能恢复
+            var savedFont = !string.IsNullOrWhiteSpace(config.FontFamily)
+                ? config.FontFamily
+                : config.PluginValues.TryGetValue("st_font_family", out var pluginFont) ? pluginFont : "";
+            ArcUi.ApplyFontFamily(savedFont);
 
             // ── 监听主题切换 ──
             Core.Models.PetEvents.ThemeChanged += isDark =>

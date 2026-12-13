@@ -33,35 +33,41 @@
 
 ### 新增一个来源
 
-在 `Sources/` 下实现 `ITodoSource`（构造函数接收 `HttpClient` 或无参），插件启动时会通过
-`TodoSourceRegistry` 自动发现。不需要改存储、列表或编辑页。
+在 `Sources/` 下实现 `ITodoSource`（无参构造），插件启动时会通过 `TodoSourceRegistry`
+自动发现。不需要改存储、列表或编辑页。
 
-## 汇总引擎
+## AI 能力：由 Quota Board 统一提供
 
-按以下顺序选择，显式选择的引擎不可用时自动回退：
+本插件**不保存、不读取任何 API Key**。它通过宿主能力注册表取用
+`IAiChatService`，由 Quota Board（AiQuotaPlugin）在内部解析凭据并完成调用：
 
-1. **OpenCode Go**（推荐）：复用额度插件里配置的 `opencode_go_key`，或自动读取本机
-   `~/.local/share/opencode/auth.json` 的 `opencode-go` 登录信息。模型默认
-   `deepseek-v4.1-flash`。
-2. **DeepSeek**：复用 `deepseek_api_key`，模型 `deepseek-chat`。
-3. **本地 Agent CLI**：默认 `opencode run --model opencode-go/deepseek-v4.1-flash {prompt}`。
-4. **离线模板**：按关键词分类，断网或未配置凭据时兜底。
+```text
+TodoPlugin ──IAiChatService──> Quota Board
+                                  ├─ OpenCode Go（Key / 本机 auth.json）
+                                  ├─ DeepSeek（deepseek_api_key）
+                                  └─ 本机 Agent CLI
+```
 
-OpenCode Go 请求需要 `x-opencode-session` 头，插件为每次导入生成一个会话 id。
+- 来源顺序：OpenCode Go → DeepSeek → 本机 Agent；调用方只看得到“是否可用 + 模型列表”，
+  拿不到 Key、Token 或 Authorization 头。
+- 用户可在 Quota Board 的「AI 能力」里关闭「允许其它插件调用 AI」；关闭后本插件自动使用离线模板。
+- 没有可用来源、网络失败或超时都会降级到离线关键词模板，并在导入结果里注明。
+- 本插件因此不需要申请网络权限。
 
 ## 邮件输入
 
-- 目录：设置里的「邮件导入目录」，默认 `文档/email_inbox`
+- 目录：设置里的「邮件文件夹」，默认 `文档/email_inbox`
 - 支持：`.eml`、`.md`、`.txt`
   - `.eml`：内置轻量 MIME 解析（multipart / base64 / quoted-printable / UTF-8 / GBK）
   - `.md` / `.txt`：兼容「邮件转 Markdown」插件的输出格式
   - `.msg`：暂不支持，请先用「邮件转 Markdown」转换
 - 同一会话（主题 + 发件人）只保留最新一封，避免重复
 - 只有需要本人行动的邮件才会进入待办（待办类、直接点名本人、或重点关注且未闭环）
+- `.msg` 需要先转换；插件不会为了解析它去申请额外的进程/网络权限
 
 ## 数据文件
 
-默认 `文档/yopet_todos.json`，可在设置中修改。示例：
+默认 `文档/yopet_todos.json`，可用高级配置项 `todo_store_file` 修改。示例：
 
 ```json
 [
@@ -88,16 +94,23 @@ OpenCode Go 请求需要 `x-opencode-session` 头，插件为每次导入生成�
 
 写入采用临时文件 + 原子替换；文件损坏时会先改名为 `.bad-时间戳` 再重新开始，不静默覆盖。
 
-## 默认配置
+## 设置页（只保留 4 项）
+
+面向不懂技术的用户，设置页只显示：
+
+1. **邮件文件夹**（默认 `文档/email_inbox`）
+2. **每天自动导入**（开关）
+3. **导入时间**（常用预设）
+4. **你主要负责什么？**（可选，一句话）
+
+其余全部使用默认值，高级用户可以直接改 `config.json` 里的
+`todo_store_file` / `todo_report_dir` / `todo_focus_keywords` / `todo_window_hours` /
+`todo_max_mails` / `todo_ai_provider` / `todo_ai_model`。
 
 | 项 | 默认值 |
 | --- | --- |
 | 待办文件 | `文档/yopet_todos.json` |
-| 邮件导入目录 | `文档/email_inbox` |
 | 日报输出目录 | `文档/todo_reports` |
-| 汇总引擎 | OpenCode Go |
-| 模型 | `deepseek-v4.1-flash` |
-| 单封邮件超时 | 120 秒 |
 | 邮件时间窗口 | 24 小时 |
 | 单次最多邮件 | 40 |
 | 定时导入 | 关闭，cron `0 8 * * *` |

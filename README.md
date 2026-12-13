@@ -2,6 +2,8 @@
 
 A Windows desktop pet companion app built with **Avalonia UI** (.NET 9). Your pet sits on top of other windows, responds to clicks, performs spritesheet animations, monitors AI assistant activity, delivers health reminders, and supports a hot-loadable plugin system.
 
+> Read **[product principles](docs/product-principles.md)** before adding features or plugins: keep settings small for non-technical users, share capabilities instead of secrets, and always provide a fallback.
+
 ---
 
 ## ✨ Features
@@ -47,8 +49,8 @@ Hot-loadable plugin system with a rich SDK. Plugins are loaded from `plugins/` d
 |--------|-------------|
 | 📌 **PinTopPlugin** | Ctrl+Alt+T to toggle window always-on-top with customizable overlay borders |
 | 👾 **AgentHooksPlugin** | Unified monitoring for AI assistants (Reasonix, Claude Code, opencode) — tracks responses, commands, file changes |
-| 🔑 **AiQuotaPlugin** | Quota dashboard: DeepSeek balance + OpenCode Go subscription usage (rolling/weekly/monthly), pluggable providers, scheduled auto-query |
-| 📋 **TodoPlugin** | Personal todos: extract action items from email, list/edit/complete/delete, export a Markdown digest; unified TodoDraft input with pluggable sources |
+| 🔑 **AiQuotaPlugin** | Quota dashboard: DeepSeek balance + OpenCode Go subscription usage (rolling/weekly/monthly), plus an AI chat capability for other plugins (capabilities only, never keys) |
+| 📋 **TodoPlugin** | Personal todos: extract action items from email, list/edit/complete/delete, export a Markdown digest; calls AI through the host capability and never stores keys |
 | 📁 **FileUtilityPlugin** | File details, MD5 hash, ZIP compression, open in explorer/notepad, copy path |
 | 🧘 **HealthReminder** | Sitting/eye/drink reminders with configurable intervals (now implemented as a plugin) |
 | 🤖 **AutomationPlugin** | Automation: start/stop external programs on a daily window, plus drag-and-drop `.py/.bat/.cmd/.ps1/.sh/.js/.vbs` scripts with run/edit/delete, cron scheduling and pet-click binding |

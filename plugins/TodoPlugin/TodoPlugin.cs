@@ -5,6 +5,7 @@ using TodoPlugin.Sources;
 using TodoPlugin.Views;
 using yopet.Core.Models;
 using yopet.Sdk;
+using yopet.Sdk.Ai;
 
 namespace TodoPlugin;
 
@@ -17,13 +18,11 @@ namespace TodoPlugin;
 /// </summary>
 [Plugin("待办清单", Version = "1.0.0",
     Description = "个人待办：从邮件提取待办，支持展示、编辑描述、完成与日报导出",
-    Permissions = PluginPermissions.Filesystem | PluginPermissions.Network
+    Permissions = PluginPermissions.Filesystem
                   | PluginPermissions.Ui | PluginPermissions.Scheduler | PluginPermissions.Process)]
 public sealed class TodoBoardPlugin : PluginBase
 {
     private const string AutoImportJobId = "todo_auto_import";
-
-    private static readonly HttpClient Http = CreateHttpClient();
 
     private readonly SemaphoreSlim _importLock = new(1, 1);
 
@@ -45,12 +44,6 @@ public sealed class TodoBoardPlugin : PluginBase
 
     private static DateTimeOffset Now => DateTimeOffset.Now;
 
-    private static HttpClient CreateHttpClient()
-    {
-        // 单次请求的超时由各引擎的 CancellationToken 控制（设置中心可调）
-        return new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
-    }
-
     // ──────────────────────────────────────────────
     //  初始化
     // ──────────────────────────────────────────────
@@ -63,7 +56,7 @@ public sealed class TodoBoardPlugin : PluginBase
         RegisterConfig(host);
         RegisterActions(host);
 
-        _sources = TodoSourceRegistry.Discover(Http);
+        _sources = TodoSourceRegistry.Discover();
         host.ConfigValueChanged += OnConfigChanged;
         RestartSchedule();
 
@@ -176,188 +169,8 @@ public sealed class TodoBoardPlugin : PluginBase
 
     private void RegisterConfig(IPluginHost host)
     {
-        host.RegisterConfig(new PluginConfigSection
-        {
-            Key = "todo",
-            Title = T("SectionTitle"),
-            Emoji = "📋",
-            Groups = new List<PluginConfigGroup>
-            {
-                new()
-                {
-                    Title = T("GroupStorage"),
-                    Emoji = "🗂️",
-                    Description = T("GroupStorageDesc"),
-                    FieldKeys = new List<string>
-                    {
-                        TodoKeys.StoreFile,
-                        TodoKeys.InboxDirectory,
-                        TodoKeys.ReportDirectory,
-                        TodoKeys.AutoImport,
-                        TodoKeys.Cron,
-                    },
-                },
-                new()
-                {
-                    Title = T("GroupEngine"),
-                    Emoji = "🤖",
-                    Description = T("GroupEngineDesc"),
-                    FieldKeys = new List<string>
-                    {
-                        TodoKeys.Engine,
-                        TodoKeys.Model,
-                        TodoKeys.AgentCommand,
-                        TodoKeys.TimeoutSeconds,
-                    },
-                },
-                new()
-                {
-                    Title = T("GroupContent"),
-                    Emoji = "🎯",
-                    Description = T("GroupContentDesc"),
-                    FieldKeys = new List<string>
-                    {
-                        TodoKeys.AccountName,
-                        TodoKeys.Role,
-                        TodoKeys.FocusKeywords,
-                        TodoKeys.WindowHours,
-                        TodoKeys.MaxMails,
-                    },
-                },
-            },
-            Fields = new List<PluginConfigField>
-            {
-                new()
-                {
-                    Key = TodoKeys.StoreFile,
-                    Label = T("StoreFileLabel"),
-                    Type = PluginConfigFieldType.FilePath,
-                    Description = T("StoreFileDesc"),
-                },
-                new()
-                {
-                    Key = TodoKeys.InboxDirectory,
-                    Label = T("InboxLabel"),
-                    Type = PluginConfigFieldType.FolderPath,
-                    Description = T("InboxDesc"),
-                },
-                new()
-                {
-                    Key = TodoKeys.ReportDirectory,
-                    Label = T("ReportDirLabel"),
-                    Type = PluginConfigFieldType.FolderPath,
-                    Description = T("ReportDirDesc"),
-                },
-                new()
-                {
-                    Key = TodoKeys.AutoImport,
-                    Label = T("AutoImportLabel"),
-                    Type = PluginConfigFieldType.Boolean,
-                    DefaultValue = "false",
-                    Description = T("AutoImportDesc"),
-                },
-                new()
-                {
-                    Key = TodoKeys.Cron,
-                    Label = T("CronLabel"),
-                    Type = PluginConfigFieldType.CronExpression,
-                    DefaultValue = TodoOptions.DefaultCron,
-                    Description = T("CronDesc"),
-                    CronPresets = new List<PluginConfigOption>
-                    {
-                        new() { Label = T("CronDaily0800"), Value = "0 8 * * *" },
-                        new() { Label = T("CronDaily0900"), Value = "0 9 * * *" },
-                        new() { Label = T("CronWeekday0830"), Value = "30 8 * * MON-FRI" },
-                    },
-                },
-                new()
-                {
-                    Key = TodoKeys.Engine,
-                    Label = T("EngineLabel"),
-                    Type = PluginConfigFieldType.Dropdown,
-                    DefaultValue = "opencode-go",
-                    Description = T("EngineDesc"),
-                    Options = new List<PluginConfigOption>
-                    {
-                        new() { Label = T("EngineGo"), Value = "opencode-go" },
-                        new() { Label = T("EngineDeepSeek"), Value = "deepseek" },
-                        new() { Label = T("EngineAgent"), Value = "agent-cli" },
-                        new() { Label = T("EngineOffline"), Value = "offline" },
-                        new() { Label = T("EngineAuto"), Value = "auto" },
-                    },
-                },
-                new()
-                {
-                    Key = TodoKeys.Model,
-                    Label = T("ModelLabel"),
-                    Type = PluginConfigFieldType.String,
-                    DefaultValue = TodoOptions.DefaultModel,
-                    Description = T("ModelDesc"),
-                },
-                new()
-                {
-                    Key = TodoKeys.AgentCommand,
-                    Label = T("AgentCommandLabel"),
-                    Type = PluginConfigFieldType.String,
-                    DefaultValue = TodoOptions.DefaultAgentCommand,
-                    Description = T("AgentCommandDesc"),
-                },
-                new()
-                {
-                    Key = TodoKeys.TimeoutSeconds,
-                    Label = T("TimeoutLabel"),
-                    Type = PluginConfigFieldType.Number,
-                    DefaultValue = "120",
-                    MinValue = 30,
-                    MaxValue = 600,
-                    Description = T("TimeoutDesc"),
-                },
-                new()
-                {
-                    Key = TodoKeys.AccountName,
-                    Label = T("AccountLabel"),
-                    Type = PluginConfigFieldType.String,
-                    Description = T("AccountDesc"),
-                },
-                new()
-                {
-                    Key = TodoKeys.Role,
-                    Label = T("RoleLabel"),
-                    Type = PluginConfigFieldType.TextArea,
-                    TextAreaRows = 3,
-                    Description = T("RoleDesc"),
-                },
-                new()
-                {
-                    Key = TodoKeys.FocusKeywords,
-                    Label = T("KeywordsLabel"),
-                    Type = PluginConfigFieldType.TextArea,
-                    TextAreaRows = 3,
-                    DefaultValue = TodoOptions.DefaultFocusKeywords,
-                    Description = T("KeywordsDesc"),
-                },
-                new()
-                {
-                    Key = TodoKeys.WindowHours,
-                    Label = T("WindowLabel"),
-                    Type = PluginConfigFieldType.Number,
-                    DefaultValue = "24",
-                    MinValue = 1,
-                    MaxValue = 168,
-                    Description = T("WindowDesc"),
-                },
-                new()
-                {
-                    Key = TodoKeys.MaxMails,
-                    Label = T("MaxMailsLabel"),
-                    Type = PluginConfigFieldType.Number,
-                    DefaultValue = "40",
-                    MinValue = 1,
-                    MaxValue = 200,
-                    Description = T("MaxMailsDesc"),
-                },
-            },
-        }, Name);
+        // 面向非技术用户：只暴露 4 项，其余走默认值（高级用户可手动改 config.json）
+        host.RegisterConfig(TodoConfigSchema.Create(T), Name);
     }
 
     // ──────────────────────────────────────────────
@@ -671,7 +484,8 @@ public sealed class TodoBoardPlugin : PluginBase
 
             var warnings = new System.Collections.Concurrent.ConcurrentBag<string>();
             var source = _sources.FirstOrDefault(candidate => candidate.Id == "email")
-                         ?? new EmailTodoSource(Http);
+                         ?? new EmailTodoSource();
+            var ai = host.Services.Get<IAiChatService>();
             TodoSourceResult? result = null;
 
             await host.RunWithAnimation(PetAnimation.Running, async token =>
@@ -681,6 +495,7 @@ public sealed class TodoBoardPlugin : PluginBase
                     Options = options,
                     Now = Now,
                     ExplicitFiles = files,
+                    Ai = ai,
                     Warn = message => warnings.Add(message),
                 };
 

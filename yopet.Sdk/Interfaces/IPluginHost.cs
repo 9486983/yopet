@@ -131,6 +131,12 @@ public interface IPluginHost
     /// <summary>切换界面语言（culture name，如 zh-CN / en-US），立即生效并持久化</summary>
     void SetLanguage(string cultureName);
 
+    /// <summary>获取程序运行时字体家族；空字符串表示默认字体。</summary>
+    string GetFontFamily();
+
+    /// <summary>切换程序运行时字体，立即生效并持久化。传空字符串恢复默认。</summary>
+    void SetFontFamily(string fontFamily);
+
     /// <summary>Raised after the language is switched successfully.</summary>
     event EventHandler<string>? LanguageChanged;
 
@@ -147,6 +153,14 @@ public interface IPluginHost
     /// 事件名请使用 <see cref="EventNames"/> 中的常量。
     /// </summary>
     PluginEventPool Events { get; }
+
+    // ── 插件间能力注册表 ──
+
+    /// <summary>
+    /// 插件间能力注册表 —— 提供方注册接口实现，使用方按接口取用。
+    /// 只传能力，不传凭据；取不到时必须自行降级。
+    /// </summary>
+    IPluginServiceRegistry Services { get; }
 
     // ── 强类型事件总线（有载荷的领域事件） ──
 

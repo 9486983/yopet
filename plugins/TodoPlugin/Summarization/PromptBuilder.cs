@@ -51,9 +51,6 @@ public static class PromptBuilder
         builder.AppendLine($"当前日期：{context.Now.ToLocalTime():yyyy-MM-dd HH:mm}");
         builder.AppendLine($"统计窗口：{context.WindowStart.ToLocalTime():yyyy-MM-dd HH:mm} 至 {context.Now.ToLocalTime():yyyy-MM-dd HH:mm}");
 
-        if (!string.IsNullOrWhiteSpace(options.AccountName))
-            builder.AppendLine($"本人账户名：{options.AccountName.Trim()}");
-
         if (!string.IsNullOrWhiteSpace(options.Role))
             builder.AppendLine($"本人职责：{options.Role.Trim()}");
 

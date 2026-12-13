@@ -1,7 +1,9 @@
-﻿using AiQuotaPlugin.Providers;
+﻿using AiQuotaPlugin.Ai;
+using AiQuotaPlugin.Providers;
 using AiQuotaPlugin.Views;
 using yopet.Core.Models;
 using yopet.Sdk;
+using yopet.Sdk.Ai;
 
 namespace AiQuotaPlugin;
 
@@ -12,9 +14,9 @@ namespace AiQuotaPlugin;
 /// 「怎么查某个服务」由 <see cref="IQuotaProvider"/> 实现类各自负责（Providers 目录），
 /// 新增来源只需加一个类，无需改动本文件。
 /// </summary>
-[Plugin("额度查询", Version = "3.0.0",
-    Description = "查询 DeepSeek 余额与 OpenCode Go 订阅用量，支持定时查询与明细列表",
-    Permissions = PluginPermissions.Network | PluginPermissions.Filesystem | PluginPermissions.Ui | PluginPermissions.Scheduler)]
+[Plugin("额度查询", Version = "3.1.0",
+    Description = "查询 DeepSeek 余额与 OpenCode Go 订阅用量，并向其它插件提供 AI 对话能力",
+    Permissions = PluginPermissions.Network | PluginPermissions.Filesystem | PluginPermissions.Ui | PluginPermissions.Scheduler | PluginPermissions.Process)]
 public class AiQuotaPlugin : PluginBase
 {
     public AiQuotaPlugin(PluginContext context)
@@ -36,6 +38,7 @@ public class AiQuotaPlugin : PluginBase
     private readonly SemaphoreSlim _queryLock = new(1, 1);
 
     private IPluginHost? _host;
+    private AiChatService? _aiChatService;
 
     public override string Name => T("Name");
     public override string Description => T("Description");
@@ -60,6 +63,19 @@ public class AiQuotaPlugin : PluginBase
         DiscoverProviders();
         RegisterConfig(host);
 
+        // 把「AI 对话能力」注册给其它插件（只传能力，不传 Key）
+        _aiChatService = new AiChatService(
+            GetConfig,
+            Logger,
+            new IAiChatProvider[]
+            {
+                new OpenCodeGoChatProvider(Http, GetConfig, key => T(key)),
+                new DeepSeekChatProvider(Http, GetConfig, key => T(key)),
+                new AgentChatProvider(GetConfig, key => T(key)),
+            });
+        host.Services.Register<IAiChatService>(_aiChatService, Name);
+        Logger.Info($"AI 能力已注册：{string.Join(", ", _aiChatService.Providers.Select(provider => provider.Id + (provider.Configured ? "" : "(未配置)")))}");
+
         host.ConfigValueChanged += OnConfigChanged;
 
         host.RegisterAction(new PluginAction
@@ -78,7 +94,7 @@ public class AiQuotaPlugin : PluginBase
 
         RestartTimerIfNeeded();
 
-        Logger.Info($"额度查询插件 v3.0 已加载，来源: {string.Join(", ", _providers.Select(p => p.Id))}");
+        Logger.Info($"额度查询插件 v3.1 已加载，来源: {string.Join(", ", _providers.Select(p => p.Id))}");
     }
 
     public override Task CleanupAsync()
@@ -87,7 +103,10 @@ public class AiQuotaPlugin : PluginBase
         {
             Scheduler.Unregister(AutoQueryJobId);
             _host.ConfigValueChanged -= OnConfigChanged;
+            _host.Services.Unregister<IAiChatService>(Name);
         }
+
+        _aiChatService = null;
         return base.CleanupAsync();
     }
 
@@ -175,6 +194,30 @@ public class AiQuotaPlugin : PluginBase
             Emoji = "⏱️",
             Description = T("GroupScheduleDesc"),
             FieldKeys = [KeyAutoQuery, KeyInterval],
+        });
+
+        fields.Add(new PluginConfigField
+        {
+            Key = AiCredentials.ShareEnabled,
+            Label = T("ShareLabel"),
+            Type = PluginConfigFieldType.Boolean,
+            DefaultValue = "true",
+            Description = T("ShareDesc"),
+        });
+        fields.Add(new PluginConfigField
+        {
+            Key = AiCredentials.AgentCommand,
+            Label = T("AgentCommandLabel"),
+            Type = PluginConfigFieldType.String,
+            DefaultValue = AiCredentials.DefaultAgentCommand,
+            Description = T("AgentCommandDesc"),
+        });
+        groups.Add(new PluginConfigGroup
+        {
+            Title = T("GroupAi"),
+            Emoji = "✨",
+            Description = T("GroupAiDesc"),
+            FieldKeys = [AiCredentials.ShareEnabled, AiCredentials.AgentCommand],
         });
 
         host.RegisterConfig(new PluginConfigSection

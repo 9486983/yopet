@@ -5,18 +5,11 @@ using TodoPlugin.Summarization;
 namespace TodoPlugin.Sources;
 
 /// <summary>
-/// 邮件来源：扫描导入目录（或拖入的文件），用汇总引擎把邮件整理成统一待办草稿。
-/// 只有需要本人行动的邮件才会进入待办清单。
+/// 邮件来源：扫描导入目录（或拖入的文件），用宿主 AI 能力把邮件整理成统一待办草稿。
+/// 只有需要本人行动的邮件才会进入待办清单；没有 AI 时退回离线关键词模板。
 /// </summary>
 public sealed class EmailTodoSource : ITodoSource
 {
-    private readonly HttpClient _http;
-
-    public EmailTodoSource(HttpClient http)
-    {
-        _http = http ?? throw new ArgumentNullException(nameof(http));
-    }
-
     public string Id => "email";
 
     public string Name => "邮件";
@@ -32,13 +25,7 @@ public sealed class EmailTodoSource : ITodoSource
         result.ScannedMails = mails.Count;
         if (mails.Count == 0) return result;
 
-        var selection = SummarizerFactory.Create(context.Options, _http, message =>
-        {
-            result.Warn(message);
-            context.Warn?.Invoke(message);
-        });
-        result.Note = selection.Note;
-
+        var summarizer = CreateSummarizer(context, result);
         var summarizeContext = new SummarizeContext
         {
             Options = context.Options,
@@ -52,10 +39,13 @@ public sealed class EmailTodoSource : ITodoSource
             await gate.WaitAsync(cancellationToken);
             try
             {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeout.CancelAfter(TimeSpan.FromSeconds(context.Options.TimeoutSeconds + 30));
+                if (summarizer is null)
+                    return OfflineSummarizer.Summarize(mail, summarizeContext, "离线模板");
 
-                return await selection.Summarizer.SummarizeAsync(mail, summarizeContext, timeout.Token);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(TimeSpan.FromSeconds(150));
+
+                return await summarizer.SummarizeAsync(mail, summarizeContext, timeout.Token);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -85,6 +75,38 @@ public sealed class EmailTodoSource : ITodoSource
         return result;
     }
 
+    private static IMailSummarizer? CreateSummarizer(TodoSourceContext context, TodoSourceResult result)
+    {
+        if (context.Ai is null)
+        {
+            result.Note = "离线模板（未连接 AI 服务）";
+            return null;
+        }
+
+        if (!context.Ai.Providers.Any(provider => provider.Configured))
+        {
+            result.Note = "离线模板（AI 未配置）";
+            return null;
+        }
+
+        try
+        {
+            var summarizer = new AiChatSummarizer(
+                context.Ai,
+                context.Options.AiProviderId,
+                context.Options.AiModel);
+
+            result.Note = summarizer.Name;
+            return summarizer;
+        }
+        catch (Exception ex)
+        {
+            result.Warn($"AI 来源不可用（{ex.Message}），已使用离线模板");
+            result.Note = "离线模板（AI 不可用）";
+            return null;
+        }
+    }
+
     private static IReadOnlyList<MailItem> LoadFromInbox(TodoSourceContext context, TodoSourceResult result) =>
         new MailLoader().Load(
             new[] { context.Options.InboxDirectory },
@@ -110,21 +132,21 @@ public sealed class EmailTodoSource : ITodoSource
             }
 
             var extension = Path.GetExtension(file);
+
+            if (extension.Equals(".msg", StringComparison.OrdinalIgnoreCase))
+            {
+                result.Warn($"{Path.GetFileName(file)}：暂不支持 .msg，请先用「邮件转 Markdown」转换");
+                continue;
+            }
+
             try
             {
                 MailItem? mail = extension.ToLowerInvariant() switch
                 {
                     ".eml" => EmlReader.Read(file),
                     ".md" or ".txt" => TextMailReader.Read(file, new DateTimeOffset(File.GetLastWriteTime(file))),
-                    ".msg" => null,
                     _ => null,
                 };
-
-                if (extension.Equals(".msg", StringComparison.OrdinalIgnoreCase))
-                {
-                    result.Warn($"{Path.GetFileName(file)}：暂不支持 .msg，请先用「邮件转 Markdown」转换");
-                    continue;
-                }
 
                 if (mail is null)
                 {

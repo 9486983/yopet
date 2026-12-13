@@ -1,6 +1,8 @@
 ﻿using System.Collections.Concurrent;
 using System.Threading.Channels;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using System.Globalization;
 using yopet.Core.Interfaces;
 using yopet.Core.Models;
@@ -103,6 +105,9 @@ public class PluginHostImpl : IPluginHost,
 
     /// <summary>插件事件池 —— 悬浮提示等常用事件统一注册与管理（含冲突检测、优先级）</summary>
     public PluginEventPool Events { get; } = new();
+
+    /// <summary>插件间能力注册表（只传能力，不传凭据）。</summary>
+    public IPluginServiceRegistry Services { get; } = new PluginServiceRegistry();
 
     public PluginHostImpl(
         IConfigService config,
@@ -561,6 +566,25 @@ public class PluginHostImpl : IPluginHost,
         {
             // 无效文化名:保留配置,但不切换
         }
+    }
+
+    public string GetFontFamily() => _config.Config.FontFamily;
+
+    public void SetFontFamily(string fontFamily)
+    {
+        var value = (fontFamily ?? "").Trim();
+        _config.Config.FontFamily = value;
+        _config.Save();
+        ApplyFontFamily(value);
+    }
+
+    private static void ApplyFontFamily(string fontFamily)
+    {
+        if (Application.Current is not { } app) return;
+
+        // 空值恢复默认字体（Inter 由 WithInterFont 注册）
+        app.Resources["AppFontFamily"] = new FontFamily(
+            string.IsNullOrWhiteSpace(fontFamily) ? "Inter" : fontFamily);
     }
 
     public IReadOnlyList<PluginInfo> LoadedPlugins =>

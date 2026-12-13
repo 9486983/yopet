@@ -12,6 +12,7 @@ using TodoPlugin.Summarization;
 using TodoPlugin.Views;
 using Xunit;
 using yopet.Sdk;
+using yopet.Sdk.Ai;
 using yopet.UI.Components;
 
 namespace yopet.Tests;
@@ -46,14 +47,24 @@ public class TodoPluginTests
         Assert.NotNull(attribute);
         Assert.NotNull(type.GetConstructor(new[] { typeof(PluginContext) }));
         Assert.True(attribute!.Permissions.HasFlag(PluginPermissions.Filesystem));
-        Assert.True(attribute.Permissions.HasFlag(PluginPermissions.Network));
+        Assert.False(attribute.Permissions.HasFlag(PluginPermissions.Network),
+            "待办插件通过宿主 AI 能力联网，自身不应申请网络权限");
+    }
+
+    [Fact]
+    public void Settings_schema_stays_simple_and_has_no_secret_fields()
+    {
+        var section = TodoConfigSchema.Create(key => key);
+
+        Assert.InRange(section.Fields.Count, 1, 5);
+        Assert.DoesNotContain(section.Fields, field => field.Type == PluginConfigFieldType.Password);
+        Assert.DoesNotContain(section.Fields, field => field.Key.Contains("key", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
     public void Source_registry_finds_email_source()
     {
-        using var http = new HttpClient();
-        var sources = TodoSourceRegistry.Discover(http);
+        var sources = TodoSourceRegistry.Discover();
 
         Assert.Contains(sources, source => source.Id == "email");
         Assert.Contains(sources, source => source.Name.Length > 0);
@@ -75,30 +86,42 @@ public class TodoPluginTests
     }
 
     [Fact]
-    public void Summarizer_factory_prefers_opencode_go_then_deepseek_then_offline()
+    public async Task Ai_chat_summarizer_uses_host_capability_without_keys()
     {
-        using var http = new HttpClient();
+        var payload = """
+                      {
+                        "category": "待办",
+                        "focus": true,
+                        "focusReason": "PLM BOM 缺陷",
+                        "needMe": "是",
+                        "action": "定位并修复",
+                        "summary": "BOM 数量计算回归，需要修复。",
+                        "status": "未闭环",
+                        "todoTitle": "修复 BOM 数量计算",
+                        "dueDate": "2026-12-15",
+                        "tags": ["PLM"]
+                      }
+                      """;
 
-        var go = SummarizerFactory.Create(new TodoOptions
-        {
-            OpenCodeGoKey = "oc_sk_test",
-            DeepSeekKey = "sk-test",
-        }, http);
-        Assert.Equal("OpenCode Go", go.Summarizer.Name);
+        var summarizer = new AiChatSummarizer(new FakeAiChatService(payload), null, null);
+        var summary = await summarizer.SummarizeAsync(Mail(), Context(), CancellationToken.None);
 
-        var deepSeek = SummarizerFactory.Create(new TodoOptions
-        {
-            Engine = "deepseek",
-            DeepSeekKey = "sk-test",
-        }, http);
-        Assert.Equal("DeepSeek", deepSeek.Summarizer.Name);
+        Assert.Equal("待办", summary.Category);
+        Assert.True(summary.Focus);
+        Assert.Equal("修复 BOM 数量计算", summary.TodoTitle);
+        Assert.Equal("2026-12-15", summary.DueDate);
+        Assert.Contains("Fake", summary.Engine);
+    }
 
-        var offline = SummarizerFactory.Create(new TodoOptions
-        {
-            Engine = "opencode-go",
-            AgentCommand = "",
-        }, http);
-        Assert.Equal("离线模板", offline.Summarizer.Name);
+    private sealed class FakeAiChatService(string content) : IAiChatService
+    {
+        public IReadOnlyList<AiProviderInfo> Providers { get; } =
+        [
+            new("fake", "Fake", "🤖", AiProviderKind.Chat, true, new[] { "fake-model" }, "fake-model"),
+        ];
+
+        public Task<AiChatResult> ChatAsync(AiChatRequest request, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new AiChatResult(true, content, "fake", request.Model ?? "fake-model"));
     }
 
     [Fact]
@@ -249,14 +272,6 @@ public class TodoPluginTests
         {
             Directory.Delete(directory, recursive: true);
         }
-    }
-
-    [Fact]
-    public void Agent_command_tokenizer_keeps_quoted_arguments()
-    {
-        var tokens = AgentCliSummarizer.Tokenize("opencode run --model \"x y\" {prompt}");
-
-        Assert.Equal(new[] { "opencode", "run", "--model", "x y", "{prompt}" }, tokens);
     }
 
     [Fact]

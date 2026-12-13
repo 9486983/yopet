@@ -1,7 +1,7 @@
-﻿using System.Diagnostics;
-using System.Globalization;
+﻿using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using AiQuotaPlugin.Ai;
 using yopet.Sdk;
 
 namespace AiQuotaPlugin.Providers;
@@ -15,16 +15,16 @@ namespace AiQuotaPlugin.Providers;
 public sealed class OpenCodeGoQuotaProvider : QuotaProviderBase
 {
     /// <summary>手动配置的 Go 订阅 Key（留空则尝试自动读取）。</summary>
-    public const string ApiKeyConfigKey = "opencode_go_key";
+    public const string ApiKeyConfigKey = AiCredentials.OpenCodeGoKey;
 
     /// <summary>是否允许自动读取本机 opencode 登录信息。</summary>
-    public const string AutoReadConfigKey = "opencode_go_auto_read";
+    public const string AutoReadConfigKey = AiCredentials.OpenCodeGoAutoRead;
 
     /// <summary>用量接口地址（默认官方地址，可改为代理 / 镜像）。</summary>
     public const string EndpointConfigKey = "opencode_go_usage_url";
 
     /// <summary>opencode 登录信息文件路径（留空用默认位置）。</summary>
-    public const string AuthFileConfigKey = "opencode_go_auth_file";
+    public const string AuthFileConfigKey = AiCredentials.OpenCodeGoAuthFile;
 
     public const string DefaultUsageUrl = "https://opencode.ai/inference/go/v1/usage";
 
@@ -64,6 +64,23 @@ public sealed class OpenCodeGoQuotaProvider : QuotaProviderBase
             Type = PluginConfigFieldType.Password,
             Placeholder = T("KeyPlaceholder"),
             Description = T("KeyDesc"),
+        },
+        new()
+        {
+            Key = AiCredentials.OpenCodeGoModels,
+            Label = T("ModelsLabel"),
+            Type = PluginConfigFieldType.TextArea,
+            TextAreaRows = 2,
+            DefaultValue = AiCredentials.DefaultOpenCodeGoModels,
+            Description = T("ModelsDesc"),
+        },
+        new()
+        {
+            Key = AiCredentials.OpenCodeGoChatUrl,
+            Label = T("ChatUrlLabel"),
+            Type = PluginConfigFieldType.String,
+            Placeholder = AiCredentials.DefaultOpenCodeGoChatUrl,
+            Description = T("ChatUrlDesc"),
         },
     ];
 
@@ -180,55 +197,5 @@ public sealed class OpenCodeGoQuotaProvider : QuotaProviderBase
     }
 
     /// <summary>手动填写的 Key 优先；否则按开关从本机 opencode 登录信息读取。</summary>
-    private string? ResolveApiKey()
-    {
-        var manual = GetConfig(ApiKeyConfigKey)?.Trim();
-        if (!string.IsNullOrEmpty(manual)) return manual;
-        if (GetConfig(AutoReadConfigKey) == "false") return null;
-        return TryReadLocalKey(ResolveAuthFile());
-    }
-
-    /// <summary>登录信息文件：优先使用配置值，留空回退 opencode 默认位置。</summary>
-    private string ResolveAuthFile()
-    {
-        var configured = GetConfig(AuthFileConfigKey)?.Trim();
-        return string.IsNullOrEmpty(configured) ? DefaultAuthFilePath : configured;
-    }
-
-    /// <summary>opencode 默认登录信息位置（遵循 XDG_DATA_HOME）。</summary>
-    private static string DefaultAuthFilePath
-    {
-        get
-        {
-            var dataRoot = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
-            if (string.IsNullOrWhiteSpace(dataRoot))
-            {
-                dataRoot = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                    ".local", "share");
-            }
-
-            return Path.Combine(dataRoot, "opencode", "auth.json");
-        }
-    }
-
-    /// <summary>读取 opencode 本地登录信息中的 Go 订阅 Key（只读，不修改原文件）。</summary>
-    private static string? TryReadLocalKey(string path)
-    {
-        try
-        {
-            if (!File.Exists(path)) return null;
-
-            using var doc = JsonDocument.Parse(File.ReadAllText(path));
-            if (doc.RootElement.TryGetProperty("opencode-go", out var go)
-                && go.TryGetProperty("key", out var key))
-                return key.GetString();
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"读取 opencode 登录信息失败: {ex.Message}");
-        }
-
-        return null;
-    }
+    private string? ResolveApiKey() => AiCredentials.ResolveOpenCodeGoKey(GetConfig);
 }

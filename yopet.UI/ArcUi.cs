@@ -82,6 +82,20 @@ public static class ArcUi
         ArcTheme.Apply(theme => theme.Appearance(
             isDark ? ArcAppearance.Dark : ArcAppearance.Light));
 
+    public const string DefaultFontFamily = "Inter";
+
+    /// <summary>
+    /// 应用程序运行时字体。空值恢复默认（Inter，已由 WithInterFont 注册）。
+    /// App.axaml 里的全局样式通过 DynamicResource 绑定 AppFontFamily，改资源即时生效。
+    /// </summary>
+    public static void ApplyFontFamily(string? familyName)
+    {
+        if (Application.Current is not { } app) return;
+
+        var value = string.IsNullOrWhiteSpace(familyName) ? DefaultFontFamily : familyName.Trim();
+        app.Resources["AppFontFamily"] = new FontFamily(value);
+    }
+
     public static void ApplyLanguage(string? cultureName)
     {
         var language = cultureName?.StartsWith("zh-TW", StringComparison.OrdinalIgnoreCase) == true

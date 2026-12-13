@@ -23,6 +23,9 @@ public class AppConfig
     public double AnimFrameDurationMs { get; set; } = 100.0;
     public string Language { get; set; } = "zh-CN";
 
+    /// <summary>程序运行时字体家族；空字符串表示沿用默认字体（Inter / 系统回退）。</summary>
+    public string FontFamily { get; set; } = "";
+
     /// <summary>插件自定义配置存储</summary>
     public Dictionary<string, string> PluginValues { get; set; } = new();
 
