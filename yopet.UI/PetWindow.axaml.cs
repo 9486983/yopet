@@ -519,6 +519,32 @@ public partial class PetWindow : Window
             panel.Children.Add(button);
         }
 
+        static string ActionText(PetActionConfig action) => string.Join(
+            " ",
+            new[]
+            {
+                action.Name,
+                action.Group,
+                action.Display?.Name?.Invoke(),
+                action.Display?.Group?.Invoke(),
+            }.Where(text => !string.IsNullOrWhiteSpace(text)));
+
+        static bool IsTodoAction(PetActionConfig action)
+        {
+            var text = ActionText(action);
+            return text.Contains("待办", StringComparison.Ordinal)
+                   || text.Contains("Todo", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static bool IsBookshelfAction(PetActionConfig action)
+        {
+            var text = ActionText(action);
+            return text.Contains("书架", StringComparison.Ordinal)
+                   || text.Contains("Bookshelf", StringComparison.OrdinalIgnoreCase)
+                   || text.Contains("电子书", StringComparison.Ordinal)
+                   || text.Contains("Ebooks", StringComparison.OrdinalIgnoreCase);
+        }
+
         void AddHeading(string text, LucideIconKind? icon = null)
         {
             var heading = new TextBlock
@@ -601,7 +627,19 @@ public partial class PetWindow : Window
         _vm.RefreshActionsCallback?.Invoke();
         if (_vm.Actions.Count > 0)
         {
-            var groups = _vm.Actions
+            // 待办放到书架前面：右键菜单的顺序跟随动作列表，这里只调整这两项
+            var orderedActions = _vm.Actions.ToList();
+            var todoIndex = orderedActions.FindIndex(IsTodoAction);
+            var bookshelfIndex = orderedActions.FindIndex(IsBookshelfAction);
+            if (todoIndex >= 0 && bookshelfIndex >= 0 && todoIndex > bookshelfIndex)
+            {
+                var todo = orderedActions[todoIndex];
+                orderedActions.RemoveAt(todoIndex);
+                bookshelfIndex = orderedActions.FindIndex(IsBookshelfAction);
+                orderedActions.Insert(bookshelfIndex, todo);
+            }
+
+            var groups = orderedActions
                 .GroupBy(a => string.IsNullOrEmpty(a.Display?.Group?.Invoke() ?? a.Group)
                     ? ""
                     : (a.Display?.Group?.Invoke() ?? a.Group))
@@ -629,7 +667,7 @@ public partial class PetWindow : Window
         }
 
         AddRow(T("Localization.PetWindow.MenuClose"), Close,
-            danger: true, icon: LucideIconKind.Power);
+            danger: true, icon: LucideIconKind.CircleStop);
 
         var surface = new YopetSurface
         {

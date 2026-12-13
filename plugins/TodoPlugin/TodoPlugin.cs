@@ -28,7 +28,7 @@ public sealed class TodoBoardPlugin : PluginBase
     private readonly SemaphoreSlim _importLock = new(1, 1);
 
     private IPluginHost? _host;
-    private ListDialogConfig? _listConfig;
+    private TodoBoardView? _boardView;
     private TodoStore? _store;
     private string? _storePath;
     private string _filter = "active";
@@ -62,6 +62,9 @@ public sealed class TodoBoardPlugin : PluginBase
         RestartSchedule();
 
         Logger.Info($"待办插件已加载，来源: {string.Join(", ", _sources.Select(source => source.Id))}");
+
+        if (Environment.GetEnvironmentVariable("YOPET_TODO_AUTO_OPEN") == "1")
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = ShowBoardAsync());
     }
 
     public override Task CleanupAsync()
@@ -109,166 +112,83 @@ public sealed class TodoBoardPlugin : PluginBase
         var host = _host;
         if (host is null) return;
 
-        if (_listConfig is not null)
+        if (_boardView is not null)
         {
-            _listConfig.NotifyDataChanged();
+            _boardView.Reload();
             return;
         }
 
-        var config = new ListDialogConfig
+        var view = new TodoBoardView(
+            load: () => BuildRowData(applyStatusFilter: true),
+            loadAll: () => BuildRowData(applyStatusFilter: false),
+            filterLabel: FilterLabel,
+            localize: T,
+            add: () => ShowEditorAsync(null),
+            import: () => ImportAsync(manual: true),
+            setFilter: SetFilter,
+            refresh: () =>
+            {
+                GetStore().Reload();
+                return Task.CompletedTask;
+            },
+            export: ExportDigestAsync,
+            openSettings: () =>
+            {
+                host.ShowConfigDialog("todo");
+                return Task.CompletedTask;
+            },
+            toggle: ToggleAsync,
+            edit: id => ShowEditorAsync(GetStore().GetById(id)),
+            openSource: OpenSourceAsync,
+            delete: DeleteFromBoardAsync);
+
+        _boardView = view;
+        view.DetachedFromVisualTree += (_, _) =>
         {
-            Title = T("BoardTitle"),
-            Emoji = "📋",
-            Width = 460,
-            EmptyTitle = T("BoardEmptyTitle"),
-            EmptyDescription = T("BoardEmptyDesc"),
-            DataSource = () => Task.FromResult(BuildRows()),
-            Columns = new List<ListColumn>
-            {
-                new() { Key = "title", Header = T("ColTitle") },
-                new() { Key = "meta", Header = T("ColMeta") },
-                new()
-                {
-                    Key = "actions",
-                    Header = "",
-                    Type = ListColumnType.Action,
-                    RowActions = new List<ListRowAction>
-                    {
-                        new()
-                        {
-                            Label = "@toggleLabel",
-                            Emoji = "@toggleEmoji",
-                            Compact = true,
-                            Callback = row => ToggleAsync(row.GetValueOrDefault("id", "")),
-                        },
-                        new()
-                        {
-                            Label = T("Edit"),
-                            Emoji = "📝",
-                            Compact = true,
-                            Callback = row => ShowEditorAsync(GetStore().GetById(row.GetValueOrDefault("id", ""))),
-                        },
-                        new()
-                        {
-                            Label = T("More"),
-                            Emoji = "⋯",
-                            Compact = true,
-                            Type = ListRowActionType.Dropdown,
-                            Children = new List<ListRowAction>
-                            {
-                                new()
-                                {
-                                    Label = T("OpenSource"),
-                                    Emoji = "↗",
-                                    Callback = row => OpenSourceAsync(row.GetValueOrDefault("id", "")),
-                                },
-                                new()
-                                {
-                                    Label = T("Delete"),
-                                    Emoji = "🗑",
-                                    Callback = row => DeleteFromBoardAsync(row.GetValueOrDefault("id", "")),
-                                },
-                            },
-                        },
-                    },
-                },
-            },
-            ToolbarActions = new List<ListToolbarAction>
-            {
-                new()
-                {
-                    Label = T("Add"),
-                    Emoji = "➕",
-                    IsPrimary = true,
-                    Callback = () => ShowEditorAsync(null),
-                },
-                new()
-                {
-                    Label = T("Import"),
-                    Emoji = "📥",
-                    Callback = () => ImportAsync(manual: true),
-                },
-                new()
-                {
-                    Label = T("Filter"),
-                    Emoji = "🔎",
-                    Type = ListToolbarActionType.Dropdown,
-                    Children = new List<ListToolbarAction>
-                    {
-                        new() { Label = T("FilterActive"), Emoji = "⬜", Callback = () => SetFilter("active") },
-                        new() { Label = T("FilterAll"), Emoji = "📋", Callback = () => SetFilter("all") },
-                        new() { Label = T("FilterDone"), Emoji = "✅", Callback = () => SetFilter("done") },
-                    },
-                },
-                new()
-                {
-                    Label = T("More"),
-                    Emoji = "⋯",
-                    Type = ListToolbarActionType.Dropdown,
-                    Children = new List<ListToolbarAction>
-                    {
-                        new()
-                        {
-                            Label = T("Refresh"),
-                            Emoji = "🔄",
-                            Callback = () =>
-                            {
-                                GetStore().Reload();
-                                _listConfig?.NotifyDataChanged();
-                                return Task.CompletedTask;
-                            },
-                        },
-                        new()
-                        {
-                            Label = T("BoardExport"),
-                            Emoji = "📄",
-                            Callback = ExportDigestAsync,
-                        },
-                        new()
-                        {
-                            Label = T("BoardSettings"),
-                            Emoji = "⚙️",
-                            Callback = () =>
-                            {
-                                host.ShowConfigDialog("todo");
-                                return Task.CompletedTask;
-                            },
-                        },
-                    },
-                },
-            },
+            if (ReferenceEquals(_boardView, view)) _boardView = null;
         };
 
-        _listConfig = config;
-        await host.ShowListDialog(config);
-        _listConfig = null;
+        await host.ShowCustomViewAsync(view, T("BoardTitle"));
     }
 
     private Task SetFilter(string filter)
     {
         _filter = filter;
-        _listConfig?.NotifyDataChanged();
         return Task.CompletedTask;
     }
 
-    private List<Dictionary<string, string>> BuildRows()
+    private string FilterLabel() => _filter switch
+    {
+        "all" => T("FilterAll"),
+        "done" => T("FilterDone"),
+        _ => T("FilterActive"),
+    };
+
+    private IReadOnlyList<TodoRowData> BuildRowData(bool applyStatusFilter)
     {
         var now = Now;
-        var items = GetStore().All.Where(item => _filter switch
-        {
-            "all" => true,
-            "done" => TodoStatus.IsClosed(item.Status),
-            _ => !TodoStatus.IsClosed(item.Status),
-        });
+        var items = GetStore().All.AsEnumerable();
 
-        return items.Select(item => new Dictionary<string, string>
+        if (applyStatusFilter)
         {
-            ["id"] = item.Id,
-            ["title"] = StatusEmoji(item) + " " + item.Title,
-            ["meta"] = BuildMeta(item, now),
-            ["toggleLabel"] = TodoStatus.IsClosed(item.Status) ? T("Reopen") : T("Complete"),
-            ["toggleEmoji"] = TodoStatus.IsClosed(item.Status) ? "↩️" : "✅",
-        }).ToList();
+            items = items.Where(item => _filter switch
+            {
+                "all" => true,
+                "done" => TodoStatus.IsClosed(item.Status),
+                _ => !TodoStatus.IsClosed(item.Status),
+            });
+        }
+
+        return items
+            .Select(item => new TodoRowData(
+                item.Id,
+                item.Title,
+                BuildMeta(item, now),
+                TodoStatus.IsClosed(item.Status),
+                item.Status == TodoStatus.Done,
+                item.Priority == TodoPriority.High,
+                TodoDraft.NormalizeDueAt(item.DueAt) ?? ""))
+            .ToList();
     }
 
     private string BuildMeta(TodoItem item, DateTimeOffset now)
@@ -291,7 +211,7 @@ public sealed class TodoBoardPlugin : PluginBase
         return string.Join(" · ", parts);
     }
 
-    private void NotifyBoard() => _listConfig?.NotifyDataChanged();
+    private void NotifyBoard() => _boardView?.Reload();
 
     // ──────────────────────────────────────────────
     //  编辑 / 完成 / 删除
@@ -613,14 +533,6 @@ public sealed class TodoBoardPlugin : PluginBase
         TodoPriority.High => T("PriorityHigh"),
         TodoPriority.Low => T("PriorityLow"),
         _ => T("PriorityNormal"),
-    };
-
-    private static string StatusEmoji(TodoItem item) => item.Status switch
-    {
-        TodoStatus.Done => "✅",
-        TodoStatus.Cancelled => "🚫",
-        TodoStatus.Doing => "🔄",
-        _ => "⬜",
     };
 
     private static string FirstLine(string? text, int max)

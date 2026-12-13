@@ -3,7 +3,10 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using TodoPlugin.Core;
+using TKCode.Arc;
+using TKCode.Arc.DesignTokens;
 using yopet.UI.Components;
 
 namespace TodoPlugin.Views;
@@ -16,12 +19,12 @@ public sealed class TodoEditView : UserControl
     private readonly Func<TodoItem, Task<bool>>? _delete;
     private readonly Func<string, string> _t;
 
-    private readonly TextBox _title;
+    private readonly TKCode.Arc.Input _title;
     private readonly TextBox _description;
-    private readonly ComboBox _status;
-    private readonly ComboBox _priority;
-    private readonly TextBox _due;
-    private readonly TextBox _tags;
+    private readonly TKCode.Arc.Select _status;
+    private readonly TKCode.Arc.Select _priority;
+    private readonly TKCode.Arc.Input _due;
+    private readonly TKCode.Arc.Input _tags;
     private readonly TextBlock _error;
 
     public TodoEditView(
@@ -35,12 +38,13 @@ public sealed class TodoEditView : UserControl
         _delete = delete;
         _t = localize ?? throw new ArgumentNullException(nameof(localize));
 
-        Width = 320;
+        Width = 300;
 
-        _title = new TextBox
+        _title = new TKCode.Arc.Input
         {
+            Label = _t("FieldTitle"),
+            Placeholder = _t("EditTitlePlaceholder"),
             Text = existing?.Title ?? "",
-            PlaceholderText = _t("EditTitlePlaceholder"),
         };
         AutomationProperties.SetName(_title, _t("FieldTitle"));
 
@@ -51,34 +55,54 @@ public sealed class TodoEditView : UserControl
             TextWrapping = TextWrapping.Wrap,
             Height = 104,
             PlaceholderText = _t("EditDescriptionPlaceholder"),
+            IsReadOnly = false,
+            Focusable = true,
+            IsEnabled = true,
+            Padding = new Thickness(9, 7, 9, 7),
         };
+        ArcTokens.Bind(_description, TextBox.ForegroundProperty, ArcDesignTokenKind.Foreground);
+        ArcTokens.Bind(_description, TextBox.BackgroundProperty, ArcDesignTokenKind.SurfaceRaised);
+        ArcTokens.Bind(_description, TextBox.BorderBrushProperty, ArcDesignTokenKind.Border);
         AutomationProperties.SetName(_description, _t("FieldDescription"));
 
-        _status = new ComboBox
+        _status = new TKCode.Arc.Select
         {
-            ItemsSource = new[] { _t("StatusOpen"), _t("StatusDoing"), _t("StatusDone"), _t("StatusCancelled") },
-            SelectedIndex = StatusIndex(existing?.Status),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Label = _t("FieldStatus"),
+            ItemsSource = new[]
+            {
+                new SelectOption(TodoStatus.Open, _t("StatusOpen")),
+                new SelectOption(TodoStatus.Doing, _t("StatusDoing")),
+                new SelectOption(TodoStatus.Done, _t("StatusDone")),
+                new SelectOption(TodoStatus.Cancelled, _t("StatusCancelled")),
+            },
+            SelectedValue = TodoStatus.Normalize(existing?.Status),
         };
 
-        _priority = new ComboBox
+        _priority = new TKCode.Arc.Select
         {
-            ItemsSource = new[] { _t("PriorityHigh"), _t("PriorityNormal"), _t("PriorityLow") },
-            SelectedIndex = PriorityIndex(existing?.Priority),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Label = _t("FieldPriority"),
+            ItemsSource = new[]
+            {
+                new SelectOption(TodoPriority.High, _t("PriorityHigh")),
+                new SelectOption(TodoPriority.Normal, _t("PriorityNormal")),
+                new SelectOption(TodoPriority.Low, _t("PriorityLow")),
+            },
+            SelectedValue = TodoPriority.Normalize(existing?.Priority),
         };
 
-        _due = new TextBox
+        _due = new TKCode.Arc.Input
         {
+            Label = _t("FieldDue"),
+            Placeholder = "yyyy-MM-dd",
             Text = existing?.DueAt ?? "",
-            PlaceholderText = "yyyy-MM-dd",
         };
         AutomationProperties.SetName(_due, _t("FieldDue"));
 
-        _tags = new TextBox
+        _tags = new TKCode.Arc.Input
         {
+            Label = _t("FieldTags"),
+            Placeholder = _t("EditTagsPlaceholder"),
             Text = existing is null ? "" : string.Join(", ", existing.Tags),
-            PlaceholderText = _t("EditTagsPlaceholder"),
         };
         AutomationProperties.SetName(_tags, _t("FieldTags"));
 
@@ -86,25 +110,23 @@ public sealed class TodoEditView : UserControl
         {
             IsVisible = false,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Brushes.IndianRed,
             FontSize = 11,
         };
+        ArcTokens.Bind(_error, TextBlock.ForegroundProperty, ArcDesignTokenKind.Danger);
 
-        var form = new StackPanel { Spacing = 8 };
-        form.Children.Add(Field(_t("FieldTitle"), _title));
+        var form = new StackPanel { Spacing = 10 };
+        form.Children.Add(_title);
         form.Children.Add(Field(_t("FieldDescription"), _description));
 
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*") };
-        var statusField = Field(_t("FieldStatus"), _status);
-        var priorityField = Field(_t("FieldPriority"), _priority);
-        Grid.SetColumn(statusField, 0);
-        Grid.SetColumn(priorityField, 2);
-        row.Children.Add(statusField);
-        row.Children.Add(priorityField);
+        Grid.SetColumn(_status, 0);
+        Grid.SetColumn(_priority, 2);
+        row.Children.Add(_status);
+        row.Children.Add(_priority);
         form.Children.Add(row);
 
-        form.Children.Add(Field(_t("FieldDue"), _due));
-        form.Children.Add(Field(_t("FieldTags"), _tags));
+        form.Children.Add(_due);
+        form.Children.Add(_tags);
         form.Children.Add(_error);
 
         var actions = new StackPanel
@@ -139,12 +161,23 @@ public sealed class TodoEditView : UserControl
             Body = new ScrollViewer
             {
                 Content = form,
-                MaxHeight = 380,
+                Height = yopet.UI.Theme.YopetLayout.DialogBodyHeight,
                 HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             },
             Actions = actions,
         };
+
+        AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(
+            () =>
+            {
+                if (TopLevel.GetTopLevel(this) is Window window)
+                {
+                    window.Activate();
+                    _title.Focus();
+                }
+            },
+            DispatcherPriority.Loaded);
     }
 
     private static Control Field(string label, Control input)
@@ -172,8 +205,8 @@ public sealed class TodoEditView : UserControl
         var item = _existing?.Clone() ?? new TodoItem();
         item.Title = title;
         item.Description = (_description.Text ?? "").Trim();
-        item.Status = MapStatus(_status.SelectedIndex);
-        item.Priority = MapPriority(_priority.SelectedIndex);
+        item.Status = TodoStatus.Normalize(_status.SelectedValue?.ToString());
+        item.Priority = TodoPriority.Normalize(_priority.SelectedValue?.ToString());
         item.DueAt = TodoDraft.NormalizeDueAt(_due.Text);
         item.Tags = (_tags.Text ?? "")
             .Split(new[] { ',', '，', ';', '；', '、' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -201,34 +234,4 @@ public sealed class TodoEditView : UserControl
     {
         if (TopLevel.GetTopLevel(this) is Window window) window.Close();
     }
-
-    private int StatusIndex(string? status) => TodoStatus.Normalize(status) switch
-    {
-        TodoStatus.Doing => 1,
-        TodoStatus.Done => 2,
-        TodoStatus.Cancelled => 3,
-        _ => 0,
-    };
-
-    private string MapStatus(int index) => index switch
-    {
-        1 => TodoStatus.Doing,
-        2 => TodoStatus.Done,
-        3 => TodoStatus.Cancelled,
-        _ => TodoStatus.Open,
-    };
-
-    private int PriorityIndex(string? priority) => TodoPriority.Normalize(priority) switch
-    {
-        TodoPriority.High => 0,
-        TodoPriority.Low => 2,
-        _ => 1,
-    };
-
-    private string MapPriority(int index) => index switch
-    {
-        0 => TodoPriority.High,
-        2 => TodoPriority.Low,
-        _ => TodoPriority.Normal,
-    };
 }

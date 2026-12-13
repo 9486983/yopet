@@ -81,8 +81,11 @@ public class TodoPluginTests
 
         var card = Assert.IsType<YopetDialogCard>(view.Content);
         Assert.Equal("NewTodoTitle", card.Title);
-        Assert.True(view.GetLogicalDescendants().OfType<TextBox>().Count() >= 4);
-        Assert.Equal(2, view.GetLogicalDescendants().OfType<ComboBox>().Count());
+        var inputs = view.GetLogicalDescendants().OfType<TextBox>().ToList();
+        Assert.True(inputs.Count >= 4);
+        Assert.All(inputs, input => Assert.False(input.IsReadOnly));
+        Assert.Equal(2, view.GetLogicalDescendants().OfType<TKCode.Arc.Select>().Count());
+        Assert.Empty(view.GetLogicalDescendants().OfType<ComboBox>());
     }
 
     [Fact]
