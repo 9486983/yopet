@@ -56,6 +56,8 @@ public sealed class UnifiedSettingsView : UserControl, yopet.UI.Components.IDial
         {
             Label = T("SelectPlugin"),
             HorizontalAlignment = HorizontalAlignment.Stretch,
+            // 列表长时内部滚动：展开高度超过窗口会把弹层顶到窗口外面
+            MaxDropDownHeight = yopet.UI.Theme.YopetLayout.DropDownMaxHeight,
         };
         _selector.SelectionChanged += (_, _) => OnSectionChanged();
 
@@ -170,6 +172,11 @@ public sealed class UnifiedSettingsView : UserControl, yopet.UI.Components.IDial
     public Control? Actions => _saveButton;
 
     public TKCode.Arc.Icons.Lucide.LucideIconKind? Icon => TKCode.Arc.Icons.Lucide.LucideIconKind.Settings;
+
+    /// <summary>
+    /// 固定高度：设置页内容多少不定，但窗口高度必须稳定 —— 太矮时第一个下拉框展开会超出窗口。
+    /// </summary>
+    public double? PreferredHeight => yopet.UI.Theme.YopetLayout.DialogHeight;
 
     private void OnSectionChanged()
     {

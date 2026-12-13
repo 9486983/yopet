@@ -9,6 +9,12 @@ public static class YopetLayout
     /// <summary>弹窗默认宽度（DIP）。与 Agent Hooks 页一致（它自己写的是 300）。</summary>
     public const double DialogWidth = 300;
 
+    /// <summary>设置类弹窗的固定高度（DIP）。够放下选择器 + 6~7 行字段，下拉框展开也不会超出窗口。</summary>
+    public const double DialogHeight = 420;
+
+    /// <summary>下拉框展开后的最大高度，超出的列表改为内部滚动。</summary>
+    public const double DropDownMaxHeight = 260;
+
     /// <summary>低于这个宽度就不像弹窗了，尺寸算错时用它兜底。</summary>
     public const double DialogMinWidth = 340;
 

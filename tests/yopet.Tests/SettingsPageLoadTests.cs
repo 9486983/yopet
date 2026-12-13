@@ -191,6 +191,37 @@ public class SettingsPageLoadTests
     }
 
     [AvaloniaFact]
+    public void Settings_dialog_has_a_stable_height()
+    {
+        var host = CreateHost(1);
+        var page = new yopet.UI.Views.UnifiedSettingsView(host);
+        var card = (yopet.UI.Components.YopetDialogCard)
+            yopet.UI.Components.DialogPageHost.Prepare(page, "设置中心");
+
+        var window = new Window { Width = card.Width, Height = card.Height, Content = card };
+        window.Show();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        var scroll = page.GetVisualDescendants().OfType<ScrollViewer>()
+            .FirstOrDefault(sv => sv.Extent.Height > 0);
+        var selects = page.GetVisualDescendants().OfType<TKCode.Arc.Select>().ToList();
+
+        window.Close();
+
+        // 高度固定：内容多少都不变，太矮时下拉框展开会超出窗口
+        Assert.Equal(yopet.UI.Theme.YopetLayout.DialogHeight, card.Height, 3);
+        Assert.Equal(yopet.UI.Theme.YopetLayout.DialogHeight, window.Bounds.Height, 0);
+
+        // 内容超出时在内部滚动，而不是把窗口撑高/裁掉
+        Assert.NotNull(scroll);
+        Assert.True(scroll!.Extent.Height >= scroll.Viewport.Height);
+
+        // 下拉展开高度封顶，长列表内部滚动
+        Assert.All(selects, sel => Assert.Equal(yopet.UI.Theme.YopetLayout.DropDownMaxHeight, sel.MaxDropDownHeight, 3));
+    }
+
+    [AvaloniaFact]
     public void Dialog_content_is_scaled_globally()
     {
         var host = CreateHost(1);

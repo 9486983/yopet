@@ -24,6 +24,9 @@ public interface IDialogPage
     /// 量出来接近 0（实测卡片会被算成 108 宽），窗口就变得极窄、内容被裁。
     /// </summary>
     double? PreferredWidth => yopet.UI.Theme.YopetLayout.DialogWidth;
+
+    /// <summary>固定高度；null = 随内容（大多数弹窗应该留空）。</summary>
+    double? PreferredHeight => null;
 }
 
 /// <summary>
@@ -74,6 +77,7 @@ public static class DialogPageHost
             if (page.Actions is { } actions) card.Actions = actions;
             if (page.Icon is { } icon) card.Icon = icon;
             if (page.PreferredWidth is { } preferred) card.Width = preferred;
+            if (page.PreferredHeight is { } preferredHeight) card.Height = preferredHeight;
         }
 
         if (double.IsNaN(card.Width) && view is Control { Width: > 0 and var width }) card.Width = width;
