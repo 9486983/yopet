@@ -136,6 +136,7 @@ public class LoggerService : IDisposable
         }
         catch { }
         _writer = null;
-        _lock.Dispose();
+        // 不释放 _lock：退出时可能仍有 fire-and-forget 的写任务在等这把信号量，
+        // 释放它会把「关日志」变成一次 ObjectDisposedException。
     }
 }
