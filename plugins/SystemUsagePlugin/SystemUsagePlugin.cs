@@ -1,4 +1,4 @@
-using yopet.Sdk;
+﻿using yopet.Sdk;
 
 namespace SystemUsagePlugin;
 
@@ -13,7 +13,8 @@ namespace SystemUsagePlugin;
 ///   - 与其它插件同时注册悬浮事件时，由事件池做冲突提示。
 /// </summary>
 [Plugin("系统资源监控", Version = "1.0.0",
-    Description = "鼠标悬浮在宠物上时展示 CPU 与内存占用（跨平台，无需配置）")]
+    Description = "鼠标悬浮在宠物上时展示 CPU 与内存占用（跨平台，无需配置）",
+    Permissions = PluginPermissions.Filesystem | PluginPermissions.Ui | PluginPermissions.Scheduler)]
 public class SystemUsagePlugin : PluginBase
 {
     public SystemUsagePlugin(PluginContext context)

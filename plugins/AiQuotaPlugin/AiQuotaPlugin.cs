@@ -14,7 +14,7 @@ namespace AiQuotaPlugin;
 /// </summary>
 [Plugin("额度查询", Version = "3.0.0",
     Description = "查询 DeepSeek 余额与 OpenCode Go 订阅用量，支持定时查询与明细列表",
-    Permissions = PluginPermissions.Network | PluginPermissions.Ui | PluginPermissions.Scheduler)]
+    Permissions = PluginPermissions.Network | PluginPermissions.Filesystem | PluginPermissions.Ui | PluginPermissions.Scheduler)]
 public class AiQuotaPlugin : PluginBase
 {
     public AiQuotaPlugin(PluginContext context)

@@ -117,10 +117,27 @@ public sealed class PluginLifecycleManager
                         pluginServices = null;
                         var declared = plugin.GetType()
                             .GetCustomAttribute<PluginAttribute>()?.Permissions ?? PluginPermissions.None;
+
+                        // 元数据核验：声明之外还用了什么（不含沙箱能力，但能把「偷偷用」变成日志里的一行）
+                        var detected = PluginPermissionAudit.Detect(dllPath);
+                        var undeclared = PluginPermissionAudit.FindUndeclared(declared, detected);
+                        lock (_lock)
+                        {
+                            var loaded = _plugins.Find(p => ReferenceEquals(p.Plugin, plugin));
+                            if (loaded != null) loaded.UndeclaredPermissions = undeclared;
+                        }
+
                         _logger?.Info(
                             declared == PluginPermissions.None
                                 ? $"已加载插件 [{plugin.Name}] <- {Path.GetFileName(dllPath)}（无外部权限）"
                                 : $"已加载插件 [{plugin.Name}] <- {Path.GetFileName(dllPath)}（声明权限: {declared}）");
+
+                        if (undeclared != PluginPermissions.None)
+                        {
+                            _logger?.Warn(
+                                $"插件 [{plugin.Name}] 使用了未声明的权限: {undeclared}"
+                                + "（请在 [Plugin(Permissions = ...)] 中补上）");
+                        }
                     }
                     catch (Exception ex)
                     {

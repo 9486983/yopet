@@ -574,6 +574,8 @@ public class PluginHostImpl : IPluginHost,
             Error = p.Error,
             Permissions = (int)p.Permissions,
             PermissionsText = FormatPermissions(p.Permissions),
+            UndeclaredPermissions = (int)p.UndeclaredPermissions,
+            UndeclaredPermissionsText = FormatPermissions(p.UndeclaredPermissions),
         }).ToList() ?? new List<PluginInfo>();
 
     /// <summary>把权限位格式化成 "Filesystem, Network" 这样的文本（None 返回空串）。</summary>

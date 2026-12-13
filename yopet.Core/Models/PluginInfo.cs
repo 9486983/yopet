@@ -24,4 +24,10 @@ public class PluginInfo
 
     /// <summary>权限的人类可读形式，例如 "Filesystem, Network"；None 时为空串</summary>
     public string PermissionsText { get; set; } = "";
+
+    /// <summary>用了但没声明的权限（None 表示声明完整）</summary>
+    public int UndeclaredPermissions { get; set; }
+
+    /// <summary>未声明权限的可读文本（用于列表里的 ⚠ 提示）</summary>
+    public string UndeclaredPermissionsText { get; set; } = "";
 }

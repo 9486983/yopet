@@ -1,0 +1,72 @@
+using yopet.Sdk;
+using yopet.Services.PluginHosting;
+using Xunit;
+
+namespace yopet.Tests;
+
+/// <summary>
+/// 权限静态核验：把「声明」变成能被机器检查的东西。
+/// </summary>
+public class PermissionAuditTests
+{
+    private static string ServicesDll =>
+        Path.Combine(AppContext.BaseDirectory, "yopet.Services.dll");
+
+    [Fact]
+    public void Detect_finds_filesystem_usage_in_services_assembly()
+    {
+        var detected = PluginPermissionAudit.Detect(ServicesDll);
+
+        Assert.True(detected.HasFlag(PluginPermissions.Filesystem),
+            $"yopet.Services 用到了文件系统，审计应当识别出来（实际: {detected}）");
+        Assert.False(detected.HasFlag(PluginPermissions.Network),
+            $"yopet.Services 不联网，不应误报（实际: {detected}）");
+    }
+
+    [Fact]
+    public void Detect_is_safe_for_missing_or_broken_files()
+    {
+        Assert.Equal(PluginPermissions.None,
+            PluginPermissionAudit.Detect(Path.Combine(AppContext.BaseDirectory, "nope-" + Guid.NewGuid().ToString("N") + ".dll")));
+
+        var notAnAssembly = Path.Combine(Path.GetTempPath(), $"not-a-dll-{Guid.NewGuid():N}.dll");
+        File.WriteAllText(notAnAssembly, "not a PE file");
+        try
+        {
+            Assert.Equal(PluginPermissions.None, PluginPermissionAudit.Detect(notAnAssembly));
+        }
+        finally
+        {
+            File.Delete(notAnAssembly);
+        }
+    }
+
+    [Fact]
+    public void Undeclared_is_detected_minus_declared()
+    {
+        var declared = PluginPermissions.Network | PluginPermissions.Ui;
+        var detected = PluginPermissions.Network | PluginPermissions.Filesystem | PluginPermissions.Process;
+
+        Assert.Equal(PluginPermissions.Filesystem | PluginPermissions.Process,
+            PluginPermissionAudit.FindUndeclared(declared, detected));
+    }
+
+    [Fact]
+    public void Over_declared_is_declared_minus_detected()
+    {
+        var declared = PluginPermissions.Network | PluginPermissions.Clipboard;
+        var detected = PluginPermissions.Network;
+
+        Assert.Equal(PluginPermissions.Clipboard,
+            PluginPermissionAudit.FindOverDeclared(declared, detected));
+    }
+
+    [Fact]
+    public void Complete_declaration_reports_nothing()
+    {
+        var all = PluginPermissions.Filesystem | PluginPermissions.Process | PluginPermissions.Network;
+
+        Assert.Equal(PluginPermissions.None, PluginPermissionAudit.FindUndeclared(all, all));
+        Assert.Equal("", PluginPermissionAudit.ToText(PluginPermissions.None));
+    }
+}

@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 
 namespace yopet.Services;
 
@@ -24,6 +24,9 @@ public class LoggerService : IDisposable
 
     private readonly int _maxDays;
     private readonly SemaphoreSlim _lock = new(1, 1);
+
+    /// <summary>兜底刷盘：没有新日志时，缓冲里的行也要在 1 秒内落盘。</summary>
+    private readonly Timer _flushTimer;
     private string? _currentDate;
     private StreamWriter? _writer;
     private int _pendingLines;
@@ -33,6 +36,31 @@ public class LoggerService : IDisposable
     {
         _logDir = EnsureWritable(logDir);
         _maxDays = maxDays;
+        _flushTimer = new Timer(_ => _ = FlushPendingAsync(), null, FlushInterval, FlushInterval);
+    }
+
+    /// <summary>
+    /// 定时把缓冲落盘。只靠「下次写入时顺带 flush」是不够的：
+    /// 应用安静下来（启动完就没事干）时，缓冲区里最后几行会一直停在内存里，
+    /// 进程被强杀就丢了 —— 实测只写进了 1 行。
+    /// </summary>
+    private async Task FlushPendingAsync()
+    {
+        if (_pendingLines == 0) return;
+
+        var acquired = false;
+        try
+        {
+            await _lock.WaitAsync().ConfigureAwait(false);
+            acquired = true;
+            if (_pendingLines > 0)
+                FlushWriter(DateTime.Now);
+        }
+        catch { /* 兜底刷盘失败不影响主流程 */ }
+        finally
+        {
+            if (acquired) _lock.Release();
+        }
     }
 
     /// <summary>确保目录可写，否则回退到 <c>%TEMP%/yopet/logs</c>。</summary>
@@ -139,6 +167,7 @@ public class LoggerService : IDisposable
     {
         try
         {
+            _flushTimer.Dispose();
             _writer?.Flush();
             _writer?.Dispose();
         }

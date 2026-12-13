@@ -28,11 +28,12 @@
 | 插件健康信息（加载/初始化耗时、失败原因） | ✅ | `PluginInfo` + 插件列表新增「状态」列 |
 | 配置 schema 版本 + 迁移链 | ✅ | `AppConfig.SchemaVersion`、`ConfigMigrations` |
 | 插件失败隔离（回调异常边界、SDK 不匹配诊断） | ✅ | `PluginCallbacks`、`PluginLifecycleManager` |
-| UI 归一：删 FluentTheme | ❌ 实测不可行 | 见下方「FluentTheme 结论」 |
+| UI 归一：删 FluentTheme | ✅ 已删除 | 核心 UI 与插件的原生可模板化控件只有 `ScrollViewer`；守卫测试 `ScrollViewerThemeTests` |
 | UI 归一：自绘区字号 token 化 | ✅ | 核心 UI 硬编码 `FontSize` 由 7 处降到 0，全部走 `ArcTokens.Bind(...TypeXS/TypeSM)` |
 | UI 归一：弹窗外壳 | ✅ 已核实本就是 1 套 | 5 个弹窗类型共用 `YopetDialogCard` + `ShowDialogOn` |
 | UI 归一：自建组件改名去撞名 | ✅ | `YopetDialogCard` / `YopetSurface` / `YopetActions` |
-| 插件权限声明（声明 + 加载日志 + 列表列） | ✅ | `PluginPermissions`、`[Plugin(Permissions=...)]`、10 个插件已声明；实测日志见下 |
+| 插件权限声明（声明 + 加载日志 + 列表列） | ✅ | `PluginPermissions`、`[Plugin(Permissions=...)]`、10 个插件已声明 |
+| 插件权限**静态核验**（元数据扫描 vs 声明） | ✅ | `PluginPermissionAudit`：检测 Process/Filesystem/Network/Clipboard 引用，未声明即告警 |
 
 ---
 
@@ -92,14 +93,22 @@ Quartz 的线程池在这个量级上并不吃内存，真正的开销是它的�
 3. 自建的 `Arc*` 组件建议改名 `YopetDialogCard` / `YopetSurface` / `YopetActions`，
    避免与 TKCode.Arc 的真组件同名（纯重命名，编译期可验证）。
 
-### FluentTheme 结论（实测，不是遗漏）
+### FluentTheme：先误判，后实测删掉（含更正）
 
-用 headless 断言验证过：**只注册 Arc 主题时，`TextBox` / `ScrollViewer` / `ComboBox` 拿不到控件模板**
-（`Assert.True(control.Template is not null)` 失败，报文为「TextBox 在 Arc 主题下没有可用模板」）。
-同一条断言在注册 `FluentTheme` 后通过，排除了测试环境因素。
+第一版结论是「删不掉」——但那次的断言用的是 `TextBox`。后续统计发现 **全项目（核心 UI + 12 个插件）
+原生 `TextBox / ComboBox / CheckBox / Slider / Button` 用量是 0**，唯一的原生可模板化控件是 `ScrollViewer`（14 处）。
 
-结论：`App.axaml` 里的 `<FluentTheme />` 是**硬约束**——删掉会让这些原生控件「存在但不可见」且不报错。
-真正的 UI 归一只有一条路：把这些原生控件逐个换成 Arc 的对应组件，属于逐屏改版，不是删一行。
+用真实控件集重测：
+
+```
+ScrollViewer_gets_template_with_arc_only    → 通过
+（同时断言 Window.Template 非空、ScrollViewer 参与布局）
+```
+
+因此 `App.axaml` 的 `<FluentTheme />` 与 `Avalonia.Themes.Fluent` 包已删除，应用启动冒烟通过、日志 0 ERROR。
+守卫测试 `tests/yopet.Tests/ScrollViewerThemeTests.cs` 保留：以后新增原生控件若 Arc 没模板，会在 CI 里直接失败。
+
+**教训**：断言要对着「实际用法」测，不能对着「可能用法」测——我第一次拿一个项目里根本不存在的控件下了结论。
 
 ## 1. 现状勘察
 
