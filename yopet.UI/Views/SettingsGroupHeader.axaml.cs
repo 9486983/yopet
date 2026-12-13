@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using TKCode.Arc;
 using TKCode.Arc.DesignTokens;
@@ -9,6 +10,15 @@ namespace yopet.Views;
 /// <summary>设置分组标题（XAML 版）：图标 + 标题 + 可选说明。</summary>
 public partial class SettingsGroupHeader : UserControl
 {
+    public static readonly StyledProperty<string?> TitleProperty =
+        AvaloniaProperty.Register<SettingsGroupHeader, string?>(nameof(Title));
+
+    public static readonly StyledProperty<string?> DescriptionProperty =
+        AvaloniaProperty.Register<SettingsGroupHeader, string?>(nameof(Description));
+
+    public static readonly StyledProperty<LucideIconKind> IconProperty =
+        AvaloniaProperty.Register<SettingsGroupHeader, LucideIconKind>(nameof(Icon), LucideIconKind.Puzzle);
+
     public SettingsGroupHeader()
     {
         InitializeComponent();
@@ -19,12 +29,37 @@ public partial class SettingsGroupHeader : UserControl
         ArcTokens.Bind(DescriptionBlock, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeXS);
     }
 
-    public SettingsGroupHeader(string title, string? description, LucideIconKind icon) : this()
+    public string? Title
     {
-        TitleBlock.Text = YopetIcons.DisplayText(title);
-        IconHost.Content = YopetIcons.Create(icon, 14);
+        get => GetValue(TitleProperty);
+        set => SetValue(TitleProperty, value);
+    }
 
-        DescriptionBlock.Text = description;
-        DescriptionBlock.IsVisible = !string.IsNullOrWhiteSpace(description);
+    public string? Description
+    {
+        get => GetValue(DescriptionProperty);
+        set => SetValue(DescriptionProperty, value);
+    }
+
+    public LucideIconKind Icon
+    {
+        get => GetValue(IconProperty);
+        set => SetValue(IconProperty, value);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+
+        if (change.Property == TitleProperty)
+            TitleBlock.Text = YopetIcons.DisplayText(change.GetNewValue<string?>());
+        else if (change.Property == DescriptionProperty)
+        {
+            var description = change.GetNewValue<string?>();
+            DescriptionBlock.Text = description;
+            DescriptionBlock.IsVisible = !string.IsNullOrWhiteSpace(description);
+        }
+        else if (change.Property == IconProperty)
+            IconHost.Content = YopetIcons.Create(change.GetNewValue<LucideIconKind>(), 14);
     }
 }

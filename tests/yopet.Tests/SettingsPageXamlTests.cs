@@ -59,4 +59,70 @@ public class SettingsPageXamlTests
 
         window.Close();
     }
+
+    [AvaloniaFact]
+    public void Settings_page_renders_fields_from_a_config_section()
+    {
+        var view = new yopet.UI.Views.UnifiedSettingsView(CreateHost());
+
+        // 直接走渲染管线（真实入口是插件提供 section，测试里没有插件，因此用反射喂一份）
+        var section = new PluginConfigSection
+        {
+            Key = "setting",
+            Title = "设置",
+            Emoji = "⚙️",
+            Fields =
+            [
+                new() { Key = "st_anim_speed", Label = "动画速度", Type = PluginConfigFieldType.Number, DefaultValue = "120" },
+                new() { Key = "st_dark_theme", Label = "深色模式", Type = PluginConfigFieldType.Boolean, DefaultValue = "false" },
+                new() { Key = "st_language", Label = "语言", Type = PluginConfigFieldType.Dropdown, DefaultValue = "zh-CN",
+                        Options = [new() { Label = "简体中文", Value = "zh-CN" }, new() { Label = "English", Value = "en-US" }] },
+            ],
+        };
+
+        var render = typeof(yopet.UI.Views.UnifiedSettingsView)
+            .GetMethod("RenderSection", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        render.Invoke(view, [section, false]);
+
+        var window = new Window { Width = 520, Height = 780, Content = view };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        var texts = view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
+        Assert.Contains("动画速度", texts);
+        Assert.Contains("深色模式", texts);
+
+        Assert.NotEmpty(view.GetVisualDescendants().OfType<TKCode.Arc.NumberField>());
+        Assert.NotEmpty(view.GetVisualDescendants().OfType<TKCode.Arc.Switch>());
+        Assert.NotEmpty(view.GetVisualDescendants().OfType<TKCode.Arc.Select>());
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Settings_section_renders_header_and_fields_from_view_model()
+    {
+        var group = new yopet.Views.SettingsGroupViewModel("常规", "影响整只宠物的行为", TKCode.Arc.Icons.Lucide.LucideIconKind.Settings);
+        group.Fields.Add(new yopet.Views.SettingsFieldViewModel(
+            "st_anim_speed",
+            new TKCode.Arc.Input { Label = "动画速度", Text = "120" }));
+
+        var view = new yopet.Views.SettingsSectionView { DataContext = group };
+        var window = new Window { Width = 460, Height = 420, Content = view };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        var texts = view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
+        Assert.Contains("常规", texts);
+        Assert.Contains("影响整只宠物的行为", texts);
+
+        // 字段编辑器真的进了可视树
+        var input = view.GetVisualDescendants().OfType<TKCode.Arc.Input>().FirstOrDefault();
+        Assert.NotNull(input);
+        Assert.Equal("120", input!.Text);
+
+        window.Close();
+    }
 }

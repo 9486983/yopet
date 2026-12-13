@@ -1,0 +1,25 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:yopet.Views"
+             x:Class="yopet.Views.SettingsSectionView"
+             x:DataType="v:SettingsGroupViewModel"
+             x:CompileBindings="True">
+
+  <!-- 分组渲染：标题 + 字段列表。字段编辑器由 ViewModel 提供（每种类型行为不同），
+       这里负责排版与循环，不再手工 new StackPanel。 -->
+  <StackPanel Spacing="10">
+    <v:SettingsGroupHeader Title="{Binding Title}"
+                           Description="{Binding Description}"
+                           Icon="{Binding Icon}"
+                           IsVisible="{Binding ShowHeader}" />
+
+    <ItemsControl ItemsSource="{Binding Fields}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="v:SettingsFieldViewModel">
+          <ContentControl Content="{Binding Editor}" Margin="0,0,0,10" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+
+</UserControl>

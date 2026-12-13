@@ -30,6 +30,9 @@ public sealed class UnifiedSettingsView : UserControl
     private readonly TextBlock _status;
     private readonly TKCode.Arc.Button _saveButton;
     private readonly List<SectionItem> _sections = [];
+    private readonly System.Collections.ObjectModel.ObservableCollection<SettingsGroupViewModel> _groups = [];
+    private readonly ItemsControl _groupsHost;
+    private readonly TKCode.Arc.EmptyState _empty;
     private readonly Dictionary<string, Control> _inputs = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Func<string?>> _readers = new(StringComparer.OrdinalIgnoreCase);
 
@@ -58,6 +61,9 @@ public sealed class UnifiedSettingsView : UserControl
         _selector.SelectionChanged += (_, _) => OnSectionChanged();
 
         _content = root.FindControl<StackPanel>("ContentPanel")!;
+        _groupsHost = root.FindControl<ItemsControl>("GroupsHost")!;
+        _groupsHost.ItemsSource = _groups;
+        _empty = root.FindControl<TKCode.Arc.EmptyState>("EmptyHost")!;
         _contentScroll = root.FindControl<ScrollViewer>("ContentScroll")!;
         _status = root.FindControl<TextBlock>("StatusText")!;
         _card = root.FindControl<YopetDialogCard>("Card")!;
@@ -125,11 +131,9 @@ public sealed class UnifiedSettingsView : UserControl
         {
             _currentItem = null;
             _currentSection = null;
-            _content.Children.Clear();
-            _content.Children.Add(new TKCode.Arc.EmptyState
-            {
-                Title = T("NoSettings"),
-            });
+            _groups.Clear();
+            _empty.Title = T("NoSettings");
+            _empty.IsVisible = true;
             _status.Text = "";
             return;
         }
@@ -185,13 +189,27 @@ public sealed class UnifiedSettingsView : UserControl
         _currentSection = section;
         _inputs.Clear();
         _readers.Clear();
-        _content.Children.Clear();
+        _groups.Clear();
+        _empty.IsVisible = false;
         _status.Text = "";
 
         var fields = section.Fields
             .GroupBy(field => field.Key, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
         var rendered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var themeInserted = false;
+
+        // 主题选择器紧跟动画速度那一项（和原来位置一致）
+        void MaybeInsertTheme(SettingsGroupViewModel target, PluginConfigField field)
+        {
+            if (themeInserted
+                || !string.Equals(section.Key, "setting", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(field.Key, "st_anim_speed", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            target.Fields.Add(new SettingsFieldViewModel("__theme_picker", _themePicker));
+            themeInserted = true;
+        }
 
         foreach (var group in section.Groups ?? [])
         {
@@ -202,46 +220,51 @@ public sealed class UnifiedSettingsView : UserControl
 
             if (groupFields.Count == 0) continue;
 
-            _content.Children.Add(Heading(
+            var viewModel = new SettingsGroupViewModel(
                 group.Title,
                 group.Description,
-                YopetIcons.Resolve(group.Emoji, LucideIconKind.Puzzle)));
+                YopetIcons.Resolve(group.Emoji, LucideIconKind.Puzzle));
+
             foreach (var field in groupFields)
             {
-                AddField(field!);
+                viewModel.Fields.Add(AddField(field!));
                 rendered.Add(field!.Key);
+                MaybeInsertTheme(viewModel, field!);
             }
+
+            _groups.Add(viewModel);
         }
 
-        var themeInserted = false;
+        // 未归入任何分组的字段：放进一个无标题组（模板里会隐藏标题行）
+        var ungrouped = new SettingsGroupViewModel("", null, LucideIconKind.Puzzle) { ShowHeader = false };
         foreach (var field in section.Fields)
         {
             if (!rendered.Contains(field.Key))
-                AddField(field);
-
-            if (!themeInserted
-                && string.Equals(section.Key, "setting", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(field.Key, "st_anim_speed", StringComparison.OrdinalIgnoreCase))
             {
-                _content.Children.Add(_themePicker);
-                themeInserted = true;
+                ungrouped.Fields.Add(AddField(field));
+                MaybeInsertTheme(ungrouped, field);
             }
         }
+        if (ungrouped.Fields.Count > 0) _groups.Add(ungrouped);
 
         if (!themeInserted && string.Equals(section.Key, "setting", StringComparison.OrdinalIgnoreCase))
-            _content.Children.Add(_themePicker);
+        {
+            var themeGroup = new SettingsGroupViewModel("", null, LucideIconKind.Palette) { ShowHeader = false };
+            themeGroup.Fields.Add(new SettingsFieldViewModel("__theme_picker", _themePicker));
+            _groups.Add(themeGroup);
+        }
 
         if (animate)
-            MotionKit.Reveal(_content, 6, 0);
+            MotionKit.Reveal(_groupsHost, 6, 0);
     }
 
-    private void AddField(PluginConfigField field)
+    private SettingsFieldViewModel AddField(PluginConfigField field)
     {
         var currentValue = _host.GetConfig(field.Key) ?? field.DefaultValue ?? "";
         var (control, read) = CreateInput(field, currentValue);
         _inputs[field.Key] = control;
         _readers[field.Key] = read;
-        _content.Children.Add(control);
+        return new SettingsFieldViewModel(field.Key, control);
     }
 
     private (Control Control, Func<string?> Read) CreateInput(PluginConfigField field, string currentValue)
@@ -468,10 +491,6 @@ public sealed class UnifiedSettingsView : UserControl
         _status.Text = showStatus ? T("Saved") : "";
         return true;
     }
-
-    /// <summary>分组标题：排版在 SettingsGroupHeader.axaml。</summary>
-    private static Control Heading(string title, string? description, LucideIconKind icon) =>
-        new SettingsGroupHeader(title, description, icon);
 
     private static List<PluginConfigOption> DefaultCronPresets() =>
     [

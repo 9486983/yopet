@@ -1,6 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui"
                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                    xmlns:c="clr-namespace:yopet.UI.Components"
+                   xmlns:v="clr-namespace:yopet.Views"
+                   xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              x:CompileBindings="False">
   <c:YopetDialogCard Name="Card"
                      Icon="Settings"
@@ -17,7 +19,17 @@
                     MaxHeight="360"
                     HorizontalScrollBarVisibility="Disabled">
         <Border Padding="0,0,12,0">
-          <StackPanel Name="ContentPanel" Spacing="14" />
+          <StackPanel Name="ContentPanel" Spacing="14">
+            <!-- 分组与字段的循环由模板负责，代码只提供 ViewModel -->
+            <ItemsControl Name="GroupsHost">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="v:SettingsGroupViewModel">
+                  <v:SettingsSectionView Margin="0,0,0,14" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <arc:EmptyState Name="EmptyHost" IsVisible="False" />
+          </StackPanel>
         </Border>
       </ScrollViewer>
       <TextBlock Name="StatusText"

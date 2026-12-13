@@ -38,7 +38,7 @@
 | UI 归一：弹窗外壳属性改 `StyledProperty` | ✅ | XAML 里赋 `Title/Body/Actions/Compact` 现在真的生效（之前是 CLR 属性会被静默忽略） |
 | UI 归一：弹窗 XAML 化（确认框 / 输入框） | ✅ | `ConfirmDialogView.axaml`、`InputDialogView.axaml`（ViewModel + 编译绑定），3 项 headless 测试 |
 | UI 归一：`ListDialog` 全 MVVM | ✅ | `ListDialogView.axaml`：`ItemsControl` + `DataTemplate` 渲染行/卡片，空状态与骨架屏靠绑定切换；VM 在 `ListDialogModels.cs` |
-| UI 归一：`UnifiedSettingsView` 外壳 + 分组标题 XAML 化 | ✅ | `UnifiedSettingsView.axaml` + `SettingsGroupHeader.axaml`，1 项 headless 测试 |
+| UI 归一：`UnifiedSettingsView` 全模板化 | ✅ | 分组/字段的循环交给 `ItemsControl` + `DataTemplate`（`SettingsSectionView.axaml`）；编辑器仍按类型构造，但**保存读取路径未动**，零配置丢失风险 |
 | 日志健壮性 | ✅ | 写入改用 `FileShare.ReadWrite`；主文件被独占时退到 `%TEMP%/yopet/logs`（原来静默丢日志） |
 | 工程清单与插件目录对齐 | ✅ | `SystemUsagePlugin` 已入 sln；删除无源码的 `plugins/JoyConMouse`、`plugins/PythonScriptPlugin` 残留产物（20MB）；输出插件 12 个，不再加载无本地化名的旧 dll |
 
