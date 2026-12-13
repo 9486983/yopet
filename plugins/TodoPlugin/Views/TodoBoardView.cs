@@ -258,29 +258,7 @@ public sealed class TodoBoardView : UserControl
         };
         ToolTip.SetTip(dateButton, _t("DateFilter"));
 
-        var calendar = new Avalonia.Controls.Calendar
-        {
-            Width = 236,
-            Height = 220,
-            SelectedDate = _selectedDate is null
-                ? null
-                : ParseDate(_selectedDate).ToDateTime(TimeOnly.MinValue),
-            DisplayDate = _selectedDate is null
-                ? DateTime.Today
-                : ParseDate(_selectedDate).ToDateTime(TimeOnly.MinValue),
-        };
-        var flyout = new Flyout { Content = calendar, Placement = PlacementMode.Bottom };
-        calendar.SelectedDatesChanged += (_, _) =>
-        {
-            _selectedDate = calendar.SelectedDate?.ToString("yyyy-MM-dd");
-            flyout.Hide();
-            Reload();
-        };
-        dateButton.Click += (_, _) =>
-        {
-            if (flyout.IsOpen) flyout.Hide();
-            else flyout.ShowAt(dateButton);
-        };
+        dateButton.Click += (_, _) => ShowCalendarWindow();
         dateArea.Children.Add(dateButton);
 
         if (_selectedDate is not null)
@@ -298,6 +276,64 @@ public sealed class TodoBoardView : UserControl
 
         Grid.SetColumn(dateArea, 1);
         _filterBar.Children.Add(dateArea);
+    }
+
+    private void ShowCalendarWindow()
+    {
+        var selected = _selectedDate is null
+            ? DateOnly.FromDateTime(DateTime.Today)
+            : ParseDate(_selectedDate);
+
+        var calendar = new TKCode.Arc.Calendar
+        {
+            Width = 300,
+            SelectedDate = selected,
+            DisplayMonth = selected,
+            ShowToday = true,
+            TodayLabel = _t("TodayButton"),
+        };
+
+        var surface = new Border
+        {
+            Padding = new Thickness(10),
+            CornerRadius = new CornerRadius(16),
+            BorderThickness = new Thickness(1),
+            Child = calendar,
+        };
+        ArcTokens.Bind(surface, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceRaised);
+        ArcTokens.Bind(surface, Border.BorderBrushProperty, ArcDesignTokenKind.Border);
+
+        var owner = TopLevel.GetTopLevel(this) as Window;
+        var window = new Window
+        {
+            Width = 332,
+            Height = 410,
+            SizeToContent = SizeToContent.Manual,
+            WindowStartupLocation = owner is null
+                ? WindowStartupLocation.CenterScreen
+                : WindowStartupLocation.CenterOwner,
+            WindowDecorations = WindowDecorations.None,
+            CanResize = false,
+            ShowInTaskbar = false,
+            Topmost = true,
+            Background = Brushes.Transparent,
+            Content = surface,
+        };
+
+        calendar.DateSelected += (_, _) =>
+        {
+            _selectedDate = calendar.SelectedDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            window.Close();
+            Reload();
+        };
+        window.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) window.Close();
+        };
+        window.Deactivated += (_, _) => window.Close();
+
+        if (owner is not null) window.Show(owner);
+        else window.Show();
     }
 
     private Control StatusChip(string key, string label)
