@@ -12,6 +12,9 @@ public class ListDialogConfig
     /// <summary>标题前的 Emoji 图标</summary>
     public string? Emoji { get; set; }
 
+    /// <summary>弹窗宽度（默认 320，和额度看板 / 钩子页同一档）。</summary>
+    public double Width { get; set; } = 320;
+
     /// <summary>静态数据源（行数据列表，每行为键值对字典）</summary>
     public List<Dictionary<string, string>>? Items { get; set; }
 

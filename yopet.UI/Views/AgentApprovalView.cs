@@ -82,7 +82,6 @@ public sealed class AgentApprovalView : IDialogView<string?>
     public DialogViewOptions Options { get; } = new()
     {
         ShowClose = false,
-        AlignToBubbleBottom = true,
         BottomInset = () => 32,
     };
 

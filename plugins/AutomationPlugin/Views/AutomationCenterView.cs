@@ -77,14 +77,11 @@ public sealed class AutomationCenterView : UserControl
         _programRows = new StackPanel { Spacing = 6 };
         _scriptRows = new StackPanel { Spacing = 6 };
 
-        var programHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        var programTitle = SectionTitle(_t("CenterPrograms"));
-        var addButton = ArcActions.Ghost(_t("CenterAdd"), LucideIconKind.Plus);
+        var programHeader = SectionTitle(_t("CenterPrograms"));
+
+        // 新增程序放标题行右上角，和其他页面一样：图标按钮 + tooltip
+        var addButton = IconButton(LucideIconKind.Plus, _t("CenterAdd"));
         addButton.Click += async (_, _) => { await _add(); ReloadPrograms(); };
-        Grid.SetColumn(programTitle, 0);
-        Grid.SetColumn(addButton, 1);
-        programHeader.Children.Add(programTitle);
-        programHeader.Children.Add(addButton);
 
         var scriptHeader = SectionTitle(_t("CenterScripts"));
         var scriptHint = Muted(_t("CenterScriptsHint"), 10);
@@ -108,6 +105,12 @@ public sealed class AutomationCenterView : UserControl
             Icon = LucideIconKind.Bot,
             Compact = true,
             Width = 360,
+            HeaderActions = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                Children = { addButton },
+            },
             Body = new ScrollViewer
             {
                 Content = body,
@@ -262,8 +265,8 @@ public sealed class AutomationCenterView : UserControl
         var surface = new ArcSurface
         {
             Padding = new Thickness(9, 7, 8, 7),
-            // 固定最小高度 = 确认控件的高度（30 + 上下内边距），删除确认出现时行高不跳
-            MinHeight = 46,
+            // 固定最小高度 = 确认控件自然高度（36）+ 上下内边距，删除确认出现时行高不跳
+            MinHeight = 50,
             Child = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") },
         };
 
@@ -306,8 +309,7 @@ public sealed class AutomationCenterView : UserControl
             ConfirmMode = ConfirmMorphMode.Press,
             ConfirmAction = action,
             VerticalAlignment = VerticalAlignment.Center,
-            // 和行内其他按钮同高：主题的 MinHeight 会把它撑到 36，这里锁回 30 免得行高跳
-            Height = 30,
+            // 不要压 Height：ConfirmMorph 的内容本身就是 36 高，压到 30 会把上下边框裁掉
             MinHeight = 0,
             Padding = new Thickness(10, 0, 10, 0),
             FontSize = 11,

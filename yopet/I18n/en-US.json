@@ -470,6 +470,7 @@
       "ClaudeDesc": "Listen to Claude Code's system Hooks: sessions, responses, command execution, file changes, etc.",
       "ReasonixDesc": "Listen to Reasonix Code's system Hooks: response content, command execution, file changes, etc.",
       "OpencodeDesc": "Listen to opencode plugin events and handle permission or question prompts in the pet",
+      "AlmaDesc": "Conversation activity of the Alma desktop assistant",
       "EnabledLabel": "Enable monitoring",
       "EnabledDesc": "Listen for {0} events and show them on the pet bubble",
       "ShowBashLabel": "Show command execution",

@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\yopet.Sdk\yopet.Sdk.csproj" />
+    <!-- 共用宿主的 ArcDialogCard 弹窗外壳（标题行、右上角操作区、关闭按钮对齐都在里面） -->
+    <ProjectReference Include="..\..\yopet.UI\yopet.UI.csproj" />
     <!-- 插件内嵌编译型 XAML 必须显式引用 Avalonia（版本与主程序一致） -->
     <PackageReference Include="Avalonia" Version="12.1.4" />
     <!-- 复用主程序的 Arc 设计系统，保证插件与现有界面风格一致 -->

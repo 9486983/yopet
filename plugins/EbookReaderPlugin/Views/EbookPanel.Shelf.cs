@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -42,14 +43,9 @@ public partial class EbookPanel
 
         var isEmpty = _shelfItems.Count == 0;
         EmptyState.IsVisible = isEmpty;
-        HeaderSubtitle.Text = isEmpty
-            ? L("LibraryEmptySubtitle", "把电子书拖到宠物上导入")
-            : string.Format(
-                L("LibrarySubtitle", "{0} 本电子书 · 点击封面阅读"),
-                _shelfItems.Count);
-        LibraryFooter.Text = isEmpty
-            ? L("LibraryEmpty", "书架还是空的")
-            : L("LibraryFooter", "单击阅读 · 右键管理 · 滚轮浏览");
+        // 数量 / 提示都放到底部一行，标题行只留书名（或「书架」）
+        Card.Description = null;
+        LibraryFooter.IsVisible = false;
 
         if (isEmpty)
             return;
@@ -181,126 +177,61 @@ public partial class EbookPanel
 
     private void BuildCoverShelves()
     {
-        foreach (var row in _shelfItems.Chunk(CoverColumns))
+        // 只铺封面，不再给每排套一层「书架格子 + 隔板」：嵌套容器一多就显得脏
+        // 固定三列：不要再靠 WrapPanel 按宽度换行，边框/取整/DPI 差 1px 就会掉成两本
+        var grid = new UniformGrid
         {
-            var shell = CreateShelfShell(152);
-            var host = (Grid)shell.Child!;
-            var books = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 14,
-                HorizontalAlignment = HAlign.Center,
-                VerticalAlignment = VAlign.Bottom,
-                Margin = new Thickness(8, 8, 8, 12),
-            };
+            Columns = CoverColumns,
+            HorizontalAlignment = HAlign.Stretch,
+        };
 
-            foreach (var item in row)
-                books.Children.Add(CreateCoverItem(item));
+        foreach (var item in _shelfItems)
+            grid.Children.Add(CreateCoverItem(item));
 
-            host.Children.Add(books);
-            host.Children.Add(CreateShelfLedge());
-
-            ShelfHost.Children.Add(shell);
-        }
+        ShelfHost.Children.Add(grid);
     }
 
     private void BuildSpineShelves()
     {
-        foreach (var row in _shelfItems.Chunk(SpinesPerShelf))
+        var grid = new UniformGrid
         {
-            var shell = CreateShelfShell(190);
-            var host = (Grid)shell.Child!;
-            var books = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 5,
-                HorizontalAlignment = HAlign.Center,
-                VerticalAlignment = VAlign.Bottom,
-                Margin = new Thickness(8, 8, 8, 10),
-            };
-
-            foreach (var item in row)
-                books.Children.Add(CreateSpineItem(item));
-
-            host.Children.Add(books);
-            host.Children.Add(CreateShelfLedge());
-
-            ShelfHost.Children.Add(shell);
-        }
-    }
-
-    private static Border CreateShelfShell(double height)
-    {
-        var shell = new Border
-        {
-            Height = height,
-            CornerRadius = new CornerRadius(8),
-            BorderThickness = new Thickness(1),
-            ClipToBounds = true,
-        };
-        ArcTokens.Bind(shell, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceRaised);
-        ArcTokens.Bind(shell, Border.BorderBrushProperty, ArcDesignTokenKind.BorderSubtle);
-        shell.Child = new Grid();
-        return shell;
-    }
-
-    private static Grid CreateShelfLedge()
-    {
-        var ledge = new Grid
-        {
-            Height = 10,
-            VerticalAlignment = VAlign.Bottom,
-            Margin = new Thickness(8, 0, 8, 2),
+            Columns = 6,
+            HorizontalAlignment = HAlign.Stretch,
         };
 
-        var bar = new Border
-        {
-            CornerRadius = new CornerRadius(3),
-            Margin = new Thickness(0, 1, 0, 0),
-        };
-        ArcTokens.Bind(bar, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceMuted);
+        foreach (var item in _shelfItems)
+            grid.Children.Add(CreateSpineItem(item));
 
-        var line = new Border
-        {
-            Height = 1,
-            VerticalAlignment = VAlign.Top,
-        };
-        ArcTokens.Bind(line, Border.BackgroundProperty, ArcDesignTokenKind.BorderSubtle);
-
-        ledge.Children.Add(bar);
-        ledge.Children.Add(line);
-        return ledge;
+        ShelfHost.Children.Add(grid);
     }
 
     private Control CreateCoverItem(BookShelfItem item)
     {
         var holder = new Grid
         {
-            Width = CoverWidth + 8,
-            Height = CoverHeight + 8,
-        };
-
-        holder.Children.Add(new Border
-        {
             Width = CoverWidth,
             Height = CoverHeight,
-            CornerRadius = new CornerRadius(3),
-            Background = PageShadowBrush,
-            HorizontalAlignment = HAlign.Right,
-            VerticalAlignment = VAlign.Bottom,
-            Margin = new Thickness(0, 4, 0, 0),
-        });
+            Margin = new Thickness(0, 4, 0, 10),
+        };
 
         var cover = new Border
         {
             Width = CoverWidth,
             Height = CoverHeight,
-            CornerRadius = new CornerRadius(3),
+            CornerRadius = new CornerRadius(4),
             ClipToBounds = true,
-            BorderBrush = new SolidColorBrush(Color.Parse("#33FFFFFF")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#22000000")),
             BorderThickness = new Thickness(1),
-            HorizontalAlignment = HAlign.Left,
-            VerticalAlignment = VAlign.Top,
+            // 用真正的投影代替「右下角一块灰方块」：后者在半透明底上看起来像没对齐的占位
+            BoxShadow = new BoxShadows(new BoxShadow
+            {
+                OffsetX = 0,
+                OffsetY = 2,
+                Blur = 6,
+                Color = Color.FromArgb(40, 0, 0, 0),
+            }),
+            HorizontalAlignment = HAlign.Center,
+            VerticalAlignment = VAlign.Center,
             Child = CreateCoverContent(item),
         };
 
@@ -356,15 +287,18 @@ public partial class EbookPanel
                 TextAlignment = TextAlignment.Center,
                 MaxHeight = 54,
             });
-            text.Children.Add(new TextBlock
+            if (!string.IsNullOrWhiteSpace(item.Author))
             {
-                Text = AuthorText(item),
-                FontSize = 8.5,
-                Foreground = new SolidColorBrush(Color.Parse("#D7C2A2")),
-                TextAlignment = TextAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = CoverWidth - 20,
-            });
+                text.Children.Add(new TextBlock
+                {
+                    Text = item.Author,
+                    FontSize = 8.5,
+                    Foreground = new SolidColorBrush(Color.Parse("#D7C2A2")),
+                    TextAlignment = TextAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    MaxWidth = CoverWidth - 20,
+                });
+            }
 
             cover.Children.Add(text);
         }
@@ -410,7 +344,7 @@ public partial class EbookPanel
         var (paletteStart, paletteEnd) = item.AccentColor is { } accent
             ? BuildSpineColors(accent)
             : fallbackPalette;
-        var height = 126 + hash / 7 % 6 * 7;
+        var height = 104 + hash / 7 % 6 * 5;
         var width = 32 + hash / 11 % 4 * 4;
         var spineText = Luminance(paletteStart) > 0.55 ? SpineDarkTextBrush : SpineTextBrush;
         var bandsColor = Luminance(paletteStart) > 0.55

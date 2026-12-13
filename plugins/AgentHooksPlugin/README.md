@@ -145,3 +145,33 @@ question_reply_debug
 
 - yopet 会覆盖安装 `~/.config/opencode/plugin/yopet-hooks.js`，所以修改 `OpencodeHookProvider.cs` 后需要重启 yopet，再重启 opencode。
 - 当前分支尚未合并到 `master`。
+
+## Alma Provider（2026-12-12）
+
+`AlmaHookProvider` 监测本机 Alma 桌面助手（yopet 开发者自己在用的 Agent）。
+
+### 为什么不用 hooks.json
+
+Alma 确实有文件式 hooks（`~/.config/alma/hooks.json`，`sh -c` 执行、载荷从 stdin 进），
+但**桌面端的回合跑在 Go 侧，不经过 Node 的 hooks 总线**：实测 `thread_generated` 之类
+只有 API / `alma thread send` 发起的回合才会触发，你在应用里正常聊天一条都不会触发。
+所以这条路上限太低，已弃用（插件启动时会清掉之前写进 `hooks.json` 的残留条目）。
+
+### 现在走 Alma 的实时通道
+
+`ws://127.0.0.1:<port>/ws/threads`（端口从 `~/.config/alma/api-spec.md` 的 Base URL 里读，
+读不到用 23001）。这条流覆盖所有回合，包括桌面端：
+
+| 事件 | 用途 |
+|---|---|
+| `generating_snapshot` | 连上时已经在生成中的会话 → 直接进工作动画 |
+| `thread_generating` `{isGenerating}` | 开始 / 结束工作动画 |
+| `message_delta` 的 `part_add` / `tool_input_append` / `tool_output_set` | 工具调用 → 推 `🔧 工具名 · 命令摘要` 气泡 |
+| `message_updated`（只取 `role=assistant` 的 `type=text` parts） | 拿最终正文，避免混进 reasoning |
+| `generation_completed` `{assistantMessageId}` | 用上面拿到的正文推气泡，结束动画 |
+
+- 断线每 10 秒重连，Alma 没起也不会崩
+- 正文只存在内存（最多 4000 字/条），不落盘、不轮询、不起子进程
+- 正文只取 `text` 类型 part：流式 `text_append` 分不清思考和正文，气泡里会冒出内心独白
+- 工具气泡默认开启（`alma__show_commands`），内容优先取 `description`，其次 `command`
+- 配置项：`alma__enabled`、`alma__show_commands`、`alma__max_length`

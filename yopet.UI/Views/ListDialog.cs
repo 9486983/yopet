@@ -23,16 +23,15 @@ public static class ListDialog
         if (config.DataSource is not null)
             items = await config.DataSource();
 
-
-        var content = new StackPanel { Spacing = 12 };
+        var content = new StackPanel { Spacing = 6 };
         var body = new ScrollViewer
         {
             Content = new Border
             {
-                Padding = new Thickness(0, 0, 12, 0),
+                Padding = new Thickness(0, 0, 8, 0),
                 Child = content,
             },
-            MaxHeight = 360,
+            MaxHeight = 300,
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
         };
 
@@ -43,10 +42,10 @@ public static class ListDialog
                 config.Emoji,
                 config.LayoutMode == ListDialogLayoutMode.CardGrid
                     ? LucideIconKind.LayoutGrid
-                    : LucideIconKind.Table),
-            Width = config.LayoutMode == ListDialogLayoutMode.CardGrid
-                ? 520
-                : ResolveTableWidth(config.Columns),
+                    : LucideIconKind.List),
+            Compact = true,
+            Width = config.Width,
+            HeaderActions = BuildHeaderActions(config),
             Body = body,
         };
 
@@ -64,18 +63,12 @@ public static class ListDialog
         {
             // 首次加载：先铺骨架，占位高度和真实行一致，数据回来时窗口不跳
             if (config.ShowSkeleton && content.Children.Count == 0 && config.DataSource is not null)
-            {
-                if (config.ToolbarActions.Count > 0)
-                    content.Children.Add(BuildToolbar(config));
                 content.Children.Add(SkeletonPlaceholder.Rows(5, 34));
-            }
 
             if (config.DataSource is not null)
                 items = await config.DataSource();
 
             content.Children.Clear();
-            if (config.ToolbarActions.Count > 0)
-                content.Children.Add(BuildToolbar(config));
 
             if (items.Count == 0)
             {
@@ -89,7 +82,7 @@ public static class ListDialog
 
             var listView = config.LayoutMode == ListDialogLayoutMode.CardGrid
                 ? BuildCardGrid(config, items, Close)
-                : BuildTable(config, items, Close);
+                : BuildRows(config, items, Close);
             content.Children.Add(listView);
 
             if (config.LayoutMode == ListDialogLayoutMode.CardGrid && listView is Panel panel)
@@ -112,12 +105,20 @@ public static class ListDialog
     private static string BuildTitle(ListDialogConfig config) =>
         YopetIcons.DisplayText(config.Title);
 
-    private static Control BuildToolbar(ListDialogConfig config)
+    private static Control? BuildHeaderActions(ListDialogConfig config)
     {
-        var toolbar = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+        if (config.ToolbarActions.Count == 0) return null;
+
+        var panel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
         foreach (var action in config.ToolbarActions)
-            toolbar.Children.Add(BuildToolbarAction(action));
-        return toolbar;
+            panel.Children.Add(BuildToolbarAction(action));
+        return panel;
     }
 
     private static Control BuildToolbarAction(ListToolbarAction action)
@@ -129,9 +130,10 @@ public static class ListDialog
         {
             var menu = new TKCode.Arc.DropdownMenu
             {
-                Label = label,
+                Label = "",
                 Icon = Lucide.Geometry(kind),
             };
+            ToolTip.SetTip(menu, label);
             foreach (var child in action.Children)
             {
                 var entry = new TKCode.Arc.MenuEntry
@@ -150,9 +152,23 @@ public static class ListDialog
             return menu;
         }
 
-        var button = action.IsPrimary
-            ? ArcActions.Primary(label, icon: kind)
-            : ArcActions.Secondary(label, icon: kind);
+        // 标题行按钮统一 24×24 方形 Ghost，文字进 tooltip（和其他页面的标题行一致）
+        var icon = new LucideIcon { Kind = kind, Size = 13 };
+        ArcTokens.Bind(icon, ArcGlyph.ForegroundProperty, ArcDesignTokenKind.TextSecondary);
+
+        var button = new TKCode.Arc.Button
+        {
+            Variant = ButtonVariant.Ghost,
+            Size = ControlSize.Small,
+            Content = icon,
+            Width = 24,
+            Height = 24,
+            MinWidth = 0,
+            MinHeight = 0,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(12),
+        };
+        ToolTip.SetTip(button, label);
         button.Click += async (_, _) =>
         {
             if (action.Callback is not null) await action.Callback();
@@ -160,134 +176,87 @@ public static class ListDialog
         return button;
     }
 
-    private static Control BuildTable(
+    /// <summary>
+    /// 紧凑行：主标题 + 次要说明 + 右侧操作，宽度和额度看板一致（默认 320）。
+    /// 300 多像素宽放表格只会挤成一团，所以不再画表头。
+    /// </summary>
+    private static Control BuildRows(
         ListDialogConfig config,
         List<Dictionary<string, string>> items,
         Action<Dictionary<string, string>?> close)
     {
-        var grid = new Grid
-        {
-            RowDefinitions = new RowDefinitions("Auto,*"),
-        };
+        var rows = new StackPanel { Spacing = 6 };
 
-        var columns = config.Columns;
-        var colDefs = string.Join(",", columns.Select(column =>
-            double.IsNaN(column.Width) ? "*" : column.Width.ToString("0")));
+        var textColumns = config.Columns.Where(c => c.Type != ListColumnType.Action).ToList();
+        var actionColumns = config.Columns.Where(c => c.Type == ListColumnType.Action).ToList();
 
-        var header = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions(colDefs),
-            Margin = new Thickness(0, 0, 0, 4),
-        };
-        for (var i = 0; i < columns.Count; i++)
-        {
-            var text = new TextBlock
-            {
-                Text = columns[i].Header,
-                FontWeight = FontWeight.SemiBold,
-                Margin = new Thickness(6, 4),
-                TextWrapping = TextWrapping.NoWrap,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            ArcTokens.Bind(text, TextBlock.ForegroundProperty, ArcDesignTokenKind.TextSecondary);
-            ArcTokens.Bind(text, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeXS);
-            header.Children.Add(text);
-            Grid.SetColumn(text, i);
-        }
-
-        var rows = new StackPanel();
         foreach (var row in items)
         {
-            var rowGrid = new Grid
+            var actions = new StackPanel
             {
-                ColumnDefinitions = new ColumnDefinitions(colDefs),
-                MinHeight = 36,
+                Orientation = Orientation.Horizontal,
+                Spacing = 2,
+                VerticalAlignment = VerticalAlignment.Center,
             };
-            for (var i = 0; i < columns.Count; i++)
+            foreach (var column in actionColumns)
+                foreach (var action in column.RowActions ?? [])
+                    actions.Children.Add(BuildRowAction(action, row));
+
+            var titleKey = string.IsNullOrEmpty(config.CardTextKey)
+                ? textColumns.FirstOrDefault()?.Key
+                : config.CardTextKey;
+            var title = titleKey is null ? "" : row.GetValueOrDefault(titleKey, "");
+
+            var subtitle = string.Join(" · ", textColumns
+                .Where(column => column.Key != titleKey)
+                .Select(column => row.GetValueOrDefault(column.Key, ""))
+                .Where(value => !string.IsNullOrWhiteSpace(value)));
+
+            var text = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+
+            var titleBlock = new TextBlock
             {
-                var cell = BuildCell(columns[i], row, () => close(row));
-                rowGrid.Children.Add(cell);
-                Grid.SetColumn(cell, i);
+                Text = title,
+                FontSize = 12,
+                FontWeight = FontWeight.Medium,
+                TextWrapping = TextWrapping.NoWrap,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            ArcTokens.Bind(titleBlock, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
+            text.Children.Add(titleBlock);
+            if (!string.IsNullOrEmpty(title)) ToolTip.SetTip(titleBlock, title);
+
+            if (!string.IsNullOrWhiteSpace(subtitle))
+            {
+                var sub = new TextBlock
+                {
+                    Text = subtitle,
+                    FontSize = 10,
+                    TextWrapping = TextWrapping.NoWrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                };
+                ArcTokens.Bind(sub, TextBlock.ForegroundProperty, ArcDesignTokenKind.TextSecondary);
+                text.Children.Add(sub);
             }
 
-            var rowHost = new Border
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            Grid.SetColumn(text, 0);
+            Grid.SetColumn(actions, 1);
+            grid.Children.Add(text);
+            grid.Children.Add(actions);
+
+            // 只有点文字区才「选中」，避免点操作按钮时顺手关掉弹窗
+            text.PointerPressed += (_, _) => close(row);
+
+            rows.Children.Add(new ArcSurface
             {
-                Child = rowGrid,
-                BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(0, 2),
-            };
-            ArcTokens.Bind(rowHost, Border.BorderBrushProperty, ArcDesignTokenKind.BorderSubtle);
-            rowHost.PointerPressed += (_, _) => close(row);
-            rows.Children.Add(rowHost);
+                Padding = new Thickness(10, 7),
+                MinHeight = 46,
+                Child = grid,
+            });
         }
 
-        var scroll = new ScrollViewer
-        {
-            Content = new Border
-            {
-                Padding = new Thickness(0, 0, 10, 0),
-                Child = rows,
-            },
-            MaxHeight = 300,
-        };
-        grid.Children.Add(header);
-        grid.Children.Add(scroll);
-        Grid.SetRow(scroll, 1);
-        return grid;
-    }
-
-    private static Control BuildCell(
-        ListColumn column,
-        Dictionary<string, string> row,
-        Action select)
-    {
-        if (column.Type == ListColumnType.Action)
-        {
-            var actions = new WrapPanel { ItemSpacing = 6, LineSpacing = 4 };
-            foreach (var action in column.RowActions ?? [])
-                actions.Children.Add(BuildRowAction(action, row));
-            return actions;
-        }
-
-        var value = row.GetValueOrDefault(column.Key, "");
-        if (column.Type == ListColumnType.Editable && column.OnCellEdit is not null)
-        {
-            var input = new TKCode.Arc.Input
-            {
-                Text = value,
-                IsLabelVisible = false,
-                Size = ControlSize.Small,
-                Margin = new Thickness(2),
-            };
-            input.LostFocus += async (_, _) =>
-            {
-                if (!string.Equals(input.Text, value, StringComparison.Ordinal))
-                    await column.OnCellEdit(row, input.Text ?? "");
-            };
-            input.KeyDown += async (_, e) =>
-            {
-                if (e.Key != Key.Enter) return;
-                if (!string.Equals(input.Text, value, StringComparison.Ordinal))
-                    await column.OnCellEdit(row, input.Text ?? "");
-                select();
-            };
-            return input;
-        }
-
-        var text = new TextBlock
-        {
-            Text = value,
-            TextWrapping = TextWrapping.NoWrap,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            Margin = new Thickness(6, 4),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        ArcTokens.Bind(text, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
-        ArcTokens.Bind(text, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeSM);
-        if (!string.IsNullOrEmpty(value))
-            ToolTip.SetTip(text, value);
-        return text;
+        return rows;
     }
 
     private static Control BuildRowAction(ListRowAction action, Dictionary<string, string> row)
@@ -338,14 +307,6 @@ public static class ListDialog
         if (string.IsNullOrEmpty(text) || text[0] != '@') return text ?? "";
         var key = text[1..];
         return row.GetValueOrDefault(key, text);
-    }
-
-    private static double ResolveTableWidth(IReadOnlyList<ListColumn> columns)
-    {
-        var fixedWidth = columns
-            .Where(column => !double.IsNaN(column.Width))
-            .Sum(column => column.Width);
-        return Math.Clamp(fixedWidth + 300, 560, 900);
     }
 
     private static Control BuildCardGrid(
