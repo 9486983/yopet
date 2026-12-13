@@ -3,6 +3,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using SkiaSharp;
 using yopet.Controls;
+using yopet.UI;
 using Xunit;
 
 [assembly: AvaloniaTestApplication(typeof(yopet.Tests.TestAppBuilder))]
@@ -12,7 +13,10 @@ namespace yopet.Tests;
 public class TestAppBuilder
 {
     public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<Application>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
+        AppBuilder.Configure<Application>()
+            .UseHeadless(new AvaloniaHeadlessPlatformOptions())
+            // 只注册 Arc 主题（不含 FluentTheme）—— 与运行时目标状态保持一致
+            .UseYopetArc();
 }
 
 /// <summary>

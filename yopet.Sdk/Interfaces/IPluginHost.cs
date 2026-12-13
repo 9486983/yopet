@@ -1,4 +1,4 @@
-using Avalonia.Controls;
+﻿using Avalonia.Controls;
 using yopet.Core.Models;
 
 namespace yopet.Sdk;
@@ -147,6 +147,22 @@ public interface IPluginHost
     /// 事件名请使用 <see cref="EventNames"/> 中的常量。
     /// </summary>
     PluginEventPool Events { get; }
+
+    // ── 强类型事件总线（有载荷的领域事件） ──
+
+    /// <summary>
+    /// 强类型事件总线 —— 用于带载荷的领域事件（文件已转换、额度已刷新…）。
+    /// 简单交互事件仍可用 <see cref="Events"/>；订阅随插件卸载自动解除。
+    /// </summary>
+    IEventBus Bus { get; }
+
+    // ── 文件拖放管线 ──
+
+    /// <summary>
+    /// 注册一个文件拖放处理器。拖入时按 <see cref="IFileDropHandler.Priority"/> 串联执行，
+    /// 没有处理器认领时回退到原来的径向菜单。
+    /// </summary>
+    void RegisterFileHandler(IFileDropHandler handler);
 
     // ── 插件自定义页面（dll 内嵌编译型 XAML 或代码构建的 Control） ──
 

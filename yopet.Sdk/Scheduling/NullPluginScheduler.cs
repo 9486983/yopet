@@ -1,7 +1,7 @@
-namespace yopet.Sdk;
+﻿namespace yopet.Sdk;
 
 /// <summary>空调度器 —— 用于未经过依赖注入初始化的插件兜底，避免空引用。</summary>
-internal sealed class NullPluginScheduler : IPluginScheduler
+public sealed class NullPluginScheduler : IPluginScheduler
 {
     public static readonly NullPluginScheduler Instance = new();
 

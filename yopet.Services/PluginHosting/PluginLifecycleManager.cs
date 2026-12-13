@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using System.Runtime.Loader;
 using Microsoft.Extensions.DependencyInjection;
 using yopet.Sdk;
@@ -89,7 +89,11 @@ public sealed class PluginLifecycleManager
                         // 每个插件拥有独立的上下文与调度器作用域，jobId 自动加插件前缀，卸载时自动清理
                         pluginServices = new PluginServiceProvider(
                             _services, pluginLogger, pluginLocalizer, _scheduler, type);
+
+                        // 健康信息：加载耗时（ALC + 实例构造）随插件记录，供插件列表/诊断使用
+                        var loadWatch = System.Diagnostics.Stopwatch.StartNew();
                         var instance = ActivatorUtilities.CreateInstance(pluginServices, type);
+                        loadWatch.Stop();
 
                         if (instance is not IPlugin plugin)
                         {
@@ -103,7 +107,10 @@ public sealed class PluginLifecycleManager
 
                         lock (_lock)
                         {
-                            _plugins.Add(new LoadedPlugin(plugin, dllPath, context, pluginServices));
+                            _plugins.Add(new LoadedPlugin(plugin, dllPath, context, pluginServices)
+                            {
+                                LoadMs = loadWatch.Elapsed.TotalMilliseconds,
+                            });
                         }
 
                         // 所有权已转移给 LoadedPlugin，避免 finally 重复释放
@@ -137,21 +144,29 @@ public sealed class PluginLifecycleManager
                 if (loaded.Plugin is IPluginLoggerAware loggerAware)
                     loggerAware.SetLogger(host.Logger.For(loaded.Plugin.GetType().Name));
 
+                var initWatch = System.Diagnostics.Stopwatch.StartNew();
                 await loaded.Plugin.InitializeAsync(host);
+                initWatch.Stop();
+
+                loaded.InitMs = initWatch.Elapsed.TotalMilliseconds;
+                loaded.Error = null;
             }
             catch (MissingMethodException ex)
             {
                 // 插件编译时用的 SDK 和当前宿主不一致：报清楚，别让用户只看到 "Method not found"
+                loaded.Error = "SDK 版本不匹配";
                 _logger?.Error(
                     $"初始化插件失败 [{loaded.Name}]：插件与宿主 SDK 版本不匹配，请用当前 SDK 重新编译插件（{ex.Message}）", ex);
             }
             catch (TypeLoadException ex)
             {
+                loaded.Error = "类型/程序集不一致";
                 _logger?.Error(
                     $"初始化插件失败 [{loaded.Name}]：插件依赖的类型/程序集与宿主不一致（{ex.Message}）", ex);
             }
             catch (Exception ex)
             {
+                loaded.Error = ex.Message;
                 _logger?.Error($"初始化插件失败 [{loaded.Name}]: {ex.Message}");
             }
         }

@@ -3,6 +3,12 @@ namespace yopet.Core.Models;
 /// <summary>应用配置</summary>
 public class AppConfig
 {
+    /// <summary>当前配置结构版本（改动数据结构时 +1，并在 ConfigMigrations 里补一步迁移）</summary>
+    public const int CurrentSchemaVersion = 1;
+
+    /// <summary>配置文件自身的结构版本；旧文件没有这个字段时按 0 处理</summary>
+    public int SchemaVersion { get; set; } = CurrentSchemaVersion;
+
     public double WindowWidth { get; set; } = 420;
     public double WindowHeight { get; set; } = 768;
     public string PetName { get; set; } = "小宠";

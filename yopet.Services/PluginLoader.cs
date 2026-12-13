@@ -22,6 +22,9 @@ public class PluginLoader
     /// <summary>已加载的插件列表（只读快照）</summary>
     public IReadOnlyList<IPlugin> Plugins => _manager.Plugins;
 
+    /// <summary>已加载插件实例（含加载耗时、初始化状态等健康信息）</summary>
+    public IReadOnlyList<LoadedPlugin> LoadedPlugins => _manager.LoadedPlugins;
+
     /// <summary>从指定目录加载所有插件</summary>
     public void LoadFromDirectory(string directory)
     {

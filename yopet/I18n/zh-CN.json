@@ -120,6 +120,7 @@
       "Description": "主题、开机启动、动画速度与统一插件设置",
       "Group": "⚙️ 设置",
       "PluginList": "插件列表",
+      "ColStatus": "状态",
       "ColPlugin": "插件",
       "ColDesc": "描述",
       "AutoStartLabel": "开机自启",

@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 using yopet.Core.Interfaces;
 using yopet.Core.Models;
@@ -48,7 +48,15 @@ public sealed class ConfigService : IConfigService, IDisposable
                 var json = File.ReadAllText(ConfigPath);
                 var cfg = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.AppConfig);
                 if (cfg != null)
+                {
+                    // 旧结构就地升级：不迁移就会在下次写盘时丢掉不认识的字段
+                    if (cfg.SchemaVersion < AppConfig.CurrentSchemaVersion)
+                    {
+                        ConfigMigrations.Apply(cfg);
+                        // 迁移后的内容在本次启动的第一次保存时落盘（不额外写一次盘）
+                    }
                     return cfg;
+                }
             }
         }
         catch { }

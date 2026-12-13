@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.Loader;
 using yopet.Sdk;
@@ -28,6 +28,15 @@ public sealed class LoadedPlugin
 
     /// <summary>插件描述</summary>
     public string Description => Plugin.Description;
+
+    /// <summary>程序集加载 + 实例构造耗时（毫秒）</summary>
+    public double LoadMs { get; internal set; }
+
+    /// <summary><c>InitializeAsync</c> 耗时（毫秒）</summary>
+    public double InitMs { get; internal set; }
+
+    /// <summary>初始化失败原因（成功为 null）</summary>
+    public string? Error { get; internal set; }
 
     internal LoadedPlugin(IPlugin plugin, string dllPath, AssemblyLoadContext alc,
         PluginServiceProvider? services = null)

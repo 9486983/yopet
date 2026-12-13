@@ -1,6 +1,6 @@
-namespace yopet.Sdk;
+﻿namespace yopet.Sdk;
 
-internal sealed class NullPluginLogger : IPluginLogger
+public sealed class NullPluginLogger : IPluginLogger
 {
     public static readonly NullPluginLogger Instance = new();
 

@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using yopet.Core.Interfaces;
 using yopet.Sdk;
 
@@ -77,6 +77,7 @@ internal sealed class PluginServiceProvider : IServiceProvider, IDisposable
     private readonly IServiceProvider _root;
     private readonly ScopedPluginScheduler _scheduler;
     private readonly PluginEventScope _events;
+    private readonly ScopedEventBus _bus;
     private readonly PluginContext _context;
 
     public PluginServiceProvider(
@@ -101,6 +102,9 @@ internal sealed class PluginServiceProvider : IServiceProvider, IDisposable
                                         ?? NullDispatcherService.Instance;
 
         _events = new PluginEventScope(host?.Events ?? new PluginEventPool(), pluginName);
+        _bus = new ScopedEventBus(
+            root.GetService(typeof(PluginEventBus)) as PluginEventBus ?? new PluginEventBus(),
+            pluginName);
 
         _context = new PluginContext(
             logger.For(pluginName),
@@ -121,6 +125,7 @@ internal sealed class PluginServiceProvider : IServiceProvider, IDisposable
         if (serviceType == typeof(IPluginConfig)) return _context.Config;
         if (serviceType == typeof(IDispatcherService)) return _context.Dispatcher;
         if (serviceType == typeof(IPluginEvents)) return _context.Events;
+        if (serviceType == typeof(IEventBus)) return _bus;
         if (serviceType == typeof(IPluginHost)) return _context.Host;
         return _root.GetService(serviceType);
     }
@@ -129,5 +134,6 @@ internal sealed class PluginServiceProvider : IServiceProvider, IDisposable
     {
         _scheduler.Dispose();
         _events.Dispose();
+        _bus.Dispose();
     }
 }

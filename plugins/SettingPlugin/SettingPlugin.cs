@@ -128,12 +128,17 @@ public class SettingPlugin : PluginBase
             Columns = new()
             {
                 new() { Key = "name", Header = T("ColPlugin") },
+                new() { Key = "status", Header = T("ColStatus") },
                 new() { Key = "desc", Header = T("ColDesc") },
             },
             DataSource = () => Task.FromResult(
                 host.LoadedPlugins.Select(p => new Dictionary<string, string>
                 {
                     ["name"] = $"{p.Name}  v{p.Version}",
+                    // 健康信息：初始化耗时或失败原因（插件列表即最小的「健康页」）
+                    ["status"] = p.Error is null
+                        ? $"✅ {p.InitMs:F0}ms"
+                        : $"❌ {p.Error}",
                     ["desc"] = p.Description,
                 }).ToList()),
         };

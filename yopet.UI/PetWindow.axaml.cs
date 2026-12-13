@@ -800,12 +800,25 @@ public partial class PetWindow : Window
         _vm?.ShowReaction("\U0001f44b");
     }
 
-    private void OnDrop(object? sender, DragEventArgs e)
+    private async void OnDrop(object? sender, DragEventArgs e)
     {
         if (_vm == null) return;
-        if (!_vm.IsActivated || _vm.ActivatedFileAction?.ActionCallback == null) return;
+
         var files = ReadFilesSync(e);
         if (files.Length == 0) return;
+
+        // 先交给插件文件管线（Chain of Responsibility）；没人认领再回退到原来的激活动作
+        var (_, itemType) = TryGetDropInfo(e);
+        try
+        {
+            if (await _vm.TryHandleDropAsync(files, itemType)) return;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[FilePipeline] {ex}");
+        }
+
+        if (!_vm.IsActivated || _vm.ActivatedFileAction?.ActionCallback == null) return;
         _vm.ShowReaction("\U0001f4cc");
         // 插件回调有独立异常边界：插件炸了不能把宠物一起带走
         yopet.UI.PluginCallbacks.Fire(() => _vm.ActivatedFileAction.ActionCallback(files),

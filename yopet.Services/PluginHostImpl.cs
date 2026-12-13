@@ -109,13 +109,97 @@ public class PluginHostImpl : IPluginHost,
         IPluginScheduler scheduler,
         IPluginLogger logger,
         ILocalizer localizer,
+        IEventBus bus,
         PluginLoader pluginLoader)
     {
         _config = config;
         Scheduler = scheduler;
         Logger = logger;
         Localizer = localizer;
+        Bus = bus;
         _pluginLoader = pluginLoader;
+    }
+
+    /// <summary>强类型事件总线（根视图；插件拿到的是带作用域的包装）。</summary>
+    public IEventBus Bus { get; }
+
+    // ── 文件拖放管线（CoR） ──
+
+    private readonly List<IFileDropHandler> _fileHandlers = [];
+
+    /// <summary>已注册的文件处理器快照（按优先级降序）。</summary>
+    public IReadOnlyList<IFileDropHandler> FileHandlers
+    {
+        get
+        {
+            lock (_fileHandlers)
+                return _fileHandlers.OrderByDescending(h => h.Priority).ToArray();
+        }
+    }
+
+    public void RegisterFileHandler(IFileDropHandler handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        lock (_fileHandlers)
+        {
+            _fileHandlers.Remove(handler);
+            _fileHandlers.Add(handler);
+        }
+    }
+
+    /// <summary>
+    /// 运行文件处理管线：按优先级依次执行认领的处理器，直到有处理器置 Handled。
+    /// </summary>
+    /// <returns>true=已被处理（调用方不要再弹径向菜单）</returns>
+    public async Task<bool> RunFileHandlersAsync(
+        IReadOnlyList<string> paths, ItemType itemType, CancellationToken cancellationToken = default)
+    {
+        if (paths.Count == 0) return false;
+
+        IFileDropHandler[] candidates;
+        lock (_fileHandlers)
+        {
+            candidates = _fileHandlers.Count == 0 ? [] : [.. _fileHandlers];
+        }
+        if (candidates.Length == 0) return false;
+
+        var context = new FileDropContext(paths, itemType);
+
+        foreach (var handler in candidates.OrderByDescending(h => h.Priority))
+        {
+            bool claimed;
+            try { claimed = handler.CanHandle(context); }
+            catch (Exception ex)
+            {
+                Logger.Error($"文件处理器判定失败 [{handler.GetType().Name}]", ex);
+                continue;
+            }
+            if (!claimed) continue;
+
+            try
+            {
+                await handler.HandleAsync(context, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"文件处理器执行失败 [{handler.GetType().Name}]", ex);
+                continue;
+            }
+
+            if (context.Handled)
+            {
+                if (!string.IsNullOrWhiteSpace(context.Result))
+                    ShowThought("📂", context.Result!);
+                Bus.Publish(new FilesDroppedEvent(paths, true));
+                return true;
+            }
+        }
+
+        return context.Handled;
     }
 
     // ── 消息队列 ──
@@ -480,11 +564,14 @@ public class PluginHostImpl : IPluginHost,
     }
 
     public IReadOnlyList<PluginInfo> LoadedPlugins =>
-        _pluginLoader?.Plugins.Select(p => new PluginInfo
+        _pluginLoader?.LoadedPlugins.Select(p => new PluginInfo
         {
             Name = p.Name,
             Version = p.Version,
             Description = p.Description,
+            LoadMs = p.LoadMs,
+            InitMs = p.InitMs,
+            Error = p.Error,
         }).ToList() ?? new List<PluginInfo>();
 
     // ── 热重载 ──
@@ -504,6 +591,7 @@ public class PluginHostImpl : IPluginHost,
     {
         PluginActions.Clear();
         FileActions.Clear();
+        lock (_fileHandlers) _fileHandlers.Clear();
         PluginConfigs.Clear();
         ActivatedAction = null;
         _currentSession?.Cancel();

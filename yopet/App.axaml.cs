@@ -51,6 +51,8 @@ public partial class App : Application
             services.AddSingleton<ILocalizer>(_ => new Localizer());
             services.AddSingleton<ISchedulerService, SchedulerService>();
             services.AddSingleton<IPluginScheduler, PluginScheduler>();
+            services.AddSingleton<PluginEventBus>();
+            services.AddSingleton<IEventBus>(sp => sp.GetRequiredService<PluginEventBus>());
             services.AddSingleton<PluginHostImpl>();
             services.AddSingleton<IPluginHost>(sp => sp.GetRequiredService<PluginHostImpl>());
             services.AddSingleton<PluginLoader>();
@@ -120,6 +122,8 @@ public partial class App : Application
                 pluginHost.FileActions,
                 pluginHost.Events);
             PetViewModel = petVm;
+            petVm.FileDropPipeline = (files, itemType) =>
+                pluginHost.RunFileHandlersAsync(files, itemType);
             petVm.RefreshActionsCallback = () =>
             {
                 petVm.RefreshPluginActions(pluginHost.PluginActions);

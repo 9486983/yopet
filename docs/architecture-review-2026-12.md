@@ -23,10 +23,14 @@
 | 删除死代码（ActivityMonitor / IActivityMonitor / AgentEvent） | ✅ | — |
 | 滚动条高频路径去掉视觉树遍历 | ✅ | `App.axaml.cs` |
 | 发布启用 ReadyToRun（可 `-NoReadyToRun` 关闭） | ✅ | `installer/pack.ps1` |
-| UI/Arc 归一（去 FluentTheme、6 套弹窗外壳收成 1 套、硬编码 token 化） | ⏳ 未做 | 需逐屏视觉验证，改动面大 |
-| 扩展模型 v2（贡献点 / 文件管线 / 强类型事件总线） | ⏳ 未做 | 会破坏 12 个插件的 API |
-| 失败隔离 / 插件健康页 / 权限声明 | ⏳ 未做 | — |
-| CI 流水线 | ⏳ 未做 | 测试工程已就位，接 GH Actions 即可 |
+| 扩展模型 v2：文件拖放管线（CoR） | ✅ | `yopet.Sdk/Files/*`、`PluginHostImpl.RunFileHandlersAsync`、`PetWindow.OnDrop` 回退逻辑 |
+| 扩展模型 v2：强类型事件总线（带作用域、卸载自动解除） | ✅ | `yopet.Sdk/Events/IEventBus.cs`、`PluginEventBus`、`ScopedEventBus` |
+| 插件健康信息（加载/初始化耗时、失败原因） | ✅ | `PluginInfo` + 插件列表新增「状态」列 |
+| 配置 schema 版本 + 迁移链 | ✅ | `AppConfig.SchemaVersion`、`ConfigMigrations` |
+| 插件失败隔离（回调异常边界、SDK 不匹配诊断） | ✅ | `PluginCallbacks`、`PluginLifecycleManager` |
+| UI 归一：删 FluentTheme | ❌ 实测不可行 | 见下方「FluentTheme 结论」 |
+| UI 归一：6 套弹窗外壳收成 1 套、字号 token 化 | ⏳ 未做 | 纯视觉改动，需逐屏比对 |
+| 插件权限声明 | ⏳ 未做 | — |
 
 ---
 
@@ -43,9 +47,36 @@
 3. **UI 已经用上了 Arc 组件，但还差"单一来源"**：Arc 的 Button/Input/Select/Switch/Checkbox/Textarea/DropdownMenu/MenuSurface/EmptyState/Skeleton/Card/ActionSwap 都在用（XAML 里 36 个 `arc:Button`，代码里约 70 个实例），token 也已大量使用。真实问题是：`FluentTheme` 仍然注册（未显式改成 Arc 的原生控件仍走 Fluent 皮肤）、自建的 `ArcDialogCard`/`ArcSurface`/`ArcActions` 与真实 Arc 组件命名撞车、弹窗外壳有 6 套、主要页面用 C# 手写而非 XAML。
 4. **性能上没有一处是"高级范式"，全是可量化浪费**：Quartz.NET 只用来跑几个 cron（3.7 MB dll + 自有线程池），且所有调度 API 都是 `lock` + `.GetAwaiter().GetResult()` 同步阻塞；配置每改一个键就全量序列化写盘；精灵图加载要"解码 → 再编码 PNG → 再解码"；进度环用 16 ms `DispatcherTimer` 改 `Margin` 触发重排。
 
-**最关键的缺口：0 个测试、0 条 CI。** 在没有任何护栏的情况下做"架构重构"，等于蒙眼改发动机。P0 必须先补这个。
+**勘察时最关键的缺口：0 个测试、0 条 CI**（等于蒙眼改发动机）。
+本分支已补上：33 项测试 + CI（`-warnaserror`），并把 cron 解析、调度语义、精灵图渲染、文件管线、事件总线纳入回归。
 
 ---
+
+## 0.1 实测结果（Release，交错 2 轮，同一份配置）
+
+| 指标 | master（Quartz） | 本分支 | 变化 |
+| --- | --- | --- | --- |
+| 冷启动到首窗口 | 1574 / 1575 / 1576 / 1593 ms（11 插件） | 1304 / 1309 / 1310 ms（13 插件） | **−17%**，且多加载 2 个插件 |
+| 空载 CPU（20 秒窗口） | 750 / 1078 ms | 531 / 672 ms | **−34%**（两轮同向） |
+| 线程数 | 68 | 67 | −1（Quartz 调度线程消失） |
+| 私有内存 | 125.8 / 128.0 MB | 124.4 / 126.4 MB | ≈ 持平 |
+| 工作集 | 174.2 / 174.8 MB | 172.8 / 175.1 MB | ≈ 持平 |
+| 磁盘 | Quartz.dll 3.7 MB | 已移除 | −3.7 MB |
+| 测试 | 0 | 33 项全绿 | — |
+
+**方法论**：两侧都用 Release 构建、同一份 `config.json`、独立 `%APPDATA%`、先启动后 12 秒开始采样 20 秒、A/B 交错两轮。
+
+**诚实结论**：内存基本没动（占用主要在 Avalonia 渲染与 13 个插件自身），**CPU 与冷启动有明确改善**；
+Quartz 的线程池在这个量级上并不吃内存，真正的开销是它的调度线程与同步阻塞 API。
+
+### FluentTheme 结论（实测，不是遗漏）
+
+用 headless 断言验证过：**只注册 Arc 主题时，`TextBox` / `ScrollViewer` / `ComboBox` 拿不到控件模板**
+（`Assert.True(control.Template is not null)` 失败，报文为「TextBox 在 Arc 主题下没有可用模板」）。
+同一条断言在注册 `FluentTheme` 后通过，排除了测试环境因素。
+
+结论：`App.axaml` 里的 `<FluentTheme />` 是**硬约束**——删掉会让这些原生控件「存在但不可见」且不报错。
+真正的 UI 归一只有一条路：把这些原生控件逐个换成 Arc 的对应组件，属于逐屏改版，不是删一行。
 
 ## 1. 现状勘察
 

@@ -113,6 +113,17 @@ public partial class PetViewModel : ObservableObject
     /// <summary>剪贴板写入回调（由 UI 层设置）</summary>
     public Action<string>? ClipboardSetText { get; set; }
 
+    /// <summary>
+    /// 文件拖放管线（由 App 接到 IPluginHost）：返回 true 表示已有插件处理，不再弹径向菜单。
+    /// </summary>
+    public Func<IReadOnlyList<string>, ItemType, Task<bool>>? FileDropPipeline { get; set; }
+
+    /// <summary>尝试把拖入的文件交给插件管线处理。</summary>
+    public Task<bool> TryHandleDropAsync(IReadOnlyList<string> files, ItemType itemType) =>
+        FileDropPipeline is null
+            ? Task.FromResult(false)
+            : FileDropPipeline(files, itemType);
+
     /// <summary>是否有任务正在执行（控制进度环显隐，隐藏 💡）</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIndicatorVisible))]

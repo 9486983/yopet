@@ -1,6 +1,6 @@
-namespace yopet.Sdk;
+﻿namespace yopet.Sdk;
 
-internal sealed class NullLocalizer : ILocalizer
+public sealed class NullLocalizer : ILocalizer
 {
     public static readonly NullLocalizer Instance = new();
 
