@@ -48,17 +48,19 @@ public static class ArcFallbackThemes
             x => x.OfType<YopetDialogCard>().Descendant().OfType<TKCode.Arc.Select>(),
             (TKCode.Arc.Select.SizeProperty, TKCode.Arc.ControlSize.Small)));
 
-        AddFieldStyle<TKCode.Arc.Input>(application);
-        AddFieldStyle<TKCode.Arc.NumberField>(application);
-        AddFieldStyle<TKCode.Arc.Textarea>(application);
-    }
+        // 输入框/数字框/多行框都继承 Arc 的 Size —— 用它自带的紧凑档，
+        // **不要直接改 Height**：这些控件的标签是模板内部的一部分，写死高度会把标签压到框上（实测重叠）。
+        application.Styles.Add(DialogStyle<TKCode.Arc.Input>(
+            x => x.OfType<YopetDialogCard>().Descendant().OfType<TKCode.Arc.Input>(),
+            (TKCode.Arc.Input.SizeProperty, TKCode.Arc.ControlSize.Small)));
 
-    private static void AddFieldStyle<T>(Application application) where T : Control
-    {
-        application.Styles.Add(DialogStyle<T>(
-            x => x.OfType<YopetDialogCard>().Descendant().OfType<T>(),
-            (Control.HeightProperty, yopet.UI.Theme.YopetLayout.FieldHeight),
-            (TemplatedControl.FontSizeProperty, yopet.UI.Theme.YopetLayout.FieldTextSize)));
+        application.Styles.Add(DialogStyle<TKCode.Arc.NumberField>(
+            x => x.OfType<YopetDialogCard>().Descendant().OfType<TKCode.Arc.NumberField>(),
+            (TKCode.Arc.NumberField.SizeProperty, TKCode.Arc.ControlSize.Small)));
+
+        application.Styles.Add(DialogStyle<TKCode.Arc.Textarea>(
+            x => x.OfType<YopetDialogCard>().Descendant().OfType<TKCode.Arc.Textarea>(),
+            (TKCode.Arc.Textarea.SizeProperty, TKCode.Arc.ControlSize.Small)));
     }
 
     private static Style DialogStyle<T>(
