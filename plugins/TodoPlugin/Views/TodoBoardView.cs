@@ -280,34 +280,36 @@ public sealed class TodoBoardView : UserControl
 
     private void ShowCalendarWindow()
     {
-        var selected = _selectedDate is null
-            ? DateOnly.FromDateTime(DateTime.Today)
-            : ParseDate(_selectedDate);
+        var initial = _selectedDate is null
+            ? DateTime.Today
+            : ParseDate(_selectedDate).ToDateTime(TimeOnly.MinValue);
 
-        var calendar = new TKCode.Arc.Calendar
-        {
-            Width = 300,
-            SelectedDate = selected,
-            DisplayMonth = selected,
-            ShowToday = true,
-            TodayLabel = _t("TodayButton"),
-        };
+        Window? window = null;
+        var body = BuildCalendarBody(
+            initial,
+            date =>
+            {
+                _selectedDate = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                window?.Close();
+                Reload();
+            },
+            () => window?.Close());
 
         var surface = new Border
         {
             Padding = new Thickness(10),
             CornerRadius = new CornerRadius(16),
             BorderThickness = new Thickness(1),
-            Child = calendar,
+            Child = body,
         };
         ArcTokens.Bind(surface, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceRaised);
         ArcTokens.Bind(surface, Border.BorderBrushProperty, ArcDesignTokenKind.Border);
 
         var owner = TopLevel.GetTopLevel(this) as Window;
-        var window = new Window
+        window = new Window
         {
-            Width = 332,
-            Height = 410,
+            Width = 300,
+            Height = 300,
             SizeToContent = SizeToContent.Manual,
             WindowStartupLocation = owner is null
                 ? WindowStartupLocation.CenterScreen
@@ -320,12 +322,6 @@ public sealed class TodoBoardView : UserControl
             Content = surface,
         };
 
-        calendar.DateSelected += (_, _) =>
-        {
-            _selectedDate = calendar.SelectedDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            window.Close();
-            Reload();
-        };
         window.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) window.Close();
@@ -335,6 +331,198 @@ public sealed class TodoBoardView : UserControl
         if (owner is not null) window.Show(owner);
         else window.Show();
     }
+
+    private Control BuildCalendarBody(
+        DateTime initial,
+        Action<DateTime> pick,
+        Action close)
+    {
+        var display = new DateTime(initial.Year, initial.Month, 1);
+        var monthLabel = new TextBlock
+        {
+            FontSize = 12,
+            FontWeight = FontWeight.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        ArcTokens.Bind(monthLabel, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
+
+        var days = new Grid
+        {
+            RowDefinitions = new RowDefinitions("30,30,30,30,30,30"),
+            ColumnDefinitions = new ColumnDefinitions("*,*,*,*,*,*,*"),
+        };
+
+        void Render()
+        {
+            monthLabel.Text = display.ToString("Y", CultureInfo.CurrentUICulture);
+            days.Children.Clear();
+
+            var first = display;
+            var offset = (int)first.DayOfWeek;
+            var count = DateTime.DaysInMonth(display.Year, display.Month);
+
+            for (var i = 0; i < 42; i++)
+            {
+                var day = i - offset + 1;
+                if (day < 1 || day > count) continue;
+
+                var date = new DateTime(display.Year, display.Month, day);
+                var key = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                var cell = BuildDayCell(
+                    day,
+                    HealthFor(key),
+                    string.Equals(_selectedDate, key, StringComparison.Ordinal),
+                    date == DateTime.Today);
+                cell.PointerPressed += (_, e) =>
+                {
+                    pick(date);
+                    e.Handled = true;
+                };
+                Grid.SetRow(cell, i / 7);
+                Grid.SetColumn(cell, i % 7);
+                days.Children.Add(cell);
+            }
+        }
+
+        var prev = IconButton(LucideIconKind.ChevronLeft, _t("PreviousMonth"));
+        prev.Click += (_, _) =>
+        {
+            display = display.AddMonths(-1);
+            Render();
+        };
+
+        var next = IconButton(LucideIconKind.ChevronRight, _t("NextMonth"));
+        next.Click += (_, _) =>
+        {
+            display = display.AddMonths(1);
+            Render();
+        };
+
+        var today = YopetActions.Ghost(_t("TodayButton"));
+        today.Click += (_, _) => pick(DateTime.Today);
+
+        var closeButton = IconButton(LucideIconKind.X, _t("Cancel"));
+        closeButton.Click += (_, _) => close();
+
+        var header = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"),
+            ColumnSpacing = 2,
+        };
+        Grid.SetColumn(prev, 0);
+        Grid.SetColumn(monthLabel, 1);
+        Grid.SetColumn(next, 2);
+        Grid.SetColumn(today, 3);
+        Grid.SetColumn(closeButton, 4);
+        header.Children.Add(prev);
+        header.Children.Add(monthLabel);
+        header.Children.Add(next);
+        header.Children.Add(today);
+        header.Children.Add(closeButton);
+
+        var weekdays = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,*,*,*,*,*,*"),
+            Height = 18,
+        };
+        var names = CultureInfo.CurrentUICulture.DateTimeFormat.AbbreviatedDayNames;
+        for (var i = 0; i < 7; i++)
+        {
+            var label = new TextBlock
+            {
+                Text = names[i],
+                FontSize = 8,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            ArcTokens.Bind(label, TextBlock.ForegroundProperty, ArcDesignTokenKind.TextMuted);
+            Grid.SetColumn(label, i);
+            weekdays.Children.Add(label);
+        }
+
+        var legend = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 4, 0, 0),
+        };
+        legend.Children.Add(LegendDot("#22C55E", _t("CalendarLegendDone")));
+        legend.Children.Add(LegendDot("#EAB308", _t("CalendarLegendPartial")));
+        legend.Children.Add(LegendDot("#EF4444", _t("CalendarLegendHigh")));
+
+        Render();
+
+        return new StackPanel
+        {
+            Spacing = 2,
+            Children = { header, weekdays, days, legend },
+        };
+    }
+
+    private Control BuildDayCell(int day, TodoDateHealth? health, bool selected, bool today)
+    {
+        var text = new TextBlock
+        {
+            Text = day.ToString(CultureInfo.InvariantCulture),
+            FontSize = 10,
+            FontWeight = selected || today ? FontWeight.SemiBold : FontWeight.Normal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        var cell = new Border
+        {
+            Height = 28,
+            Margin = new Thickness(1),
+            CornerRadius = new CornerRadius(7),
+            BorderThickness = new Thickness(selected ? 1 : 0),
+            Background = health is { } value
+                ? new SolidColorBrush(WithAlpha(HealthColor(value), 40))
+                : Brushes.Transparent,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = text,
+        };
+
+        if (selected)
+            ArcTokens.Bind(cell, Border.BorderBrushProperty, ArcDesignTokenKind.Accent);
+
+        if (health is { } healthValue)
+            text.Foreground = HealthBrush(healthValue);
+        else
+            ArcTokens.Bind(text, TextBlock.ForegroundProperty, ArcDesignTokenKind.TextSecondary);
+
+        return cell;
+    }
+
+    private Control LegendDot(string color, string label)
+    {
+        var dot = new Border
+        {
+            Width = 6,
+            Height = 6,
+            CornerRadius = new CornerRadius(3),
+            Background = new SolidColorBrush(Color.Parse(color)),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var text = new TextBlock
+        {
+            Text = label,
+            FontSize = 7,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        ArcTokens.Bind(text, TextBlock.ForegroundProperty, ArcDesignTokenKind.TextMuted);
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 3,
+            Children = { dot, text },
+        };
+    }
+
+    private static Color WithAlpha(Color color, byte alpha) =>
+        Color.FromArgb(alpha, color.R, color.G, color.B);
 
     private Control StatusChip(string key, string label)
     {
@@ -409,13 +597,15 @@ public sealed class TodoBoardView : UserControl
     private static string FormatDate(string key) =>
         DateOnly.TryParse(key, out var date) ? date.ToString("MM-dd") : key;
 
-    private static IBrush HealthBrush(TodoDateHealth health) => new SolidColorBrush(
-        Color.Parse(health switch
-        {
-            TodoDateHealth.Green => "#22C55E",
-            TodoDateHealth.Yellow => "#EAB308",
-            _ => "#EF4444",
-        }));
+    private static IBrush HealthBrush(TodoDateHealth health) =>
+        new SolidColorBrush(HealthColor(health));
+
+    private static Color HealthColor(TodoDateHealth health) => Color.Parse(health switch
+    {
+        TodoDateHealth.Green => "#22C55E",
+        TodoDateHealth.Yellow => "#EAB308",
+        _ => "#EF4444",
+    });
 
     private Control BuildRow(TodoRowData data)
     {
