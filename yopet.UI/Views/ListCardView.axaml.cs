@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using TKCode.Arc;
+using TKCode.Arc.DesignTokens;
 
 namespace yopet.Views;
 
@@ -21,6 +23,8 @@ public partial class ListCardView : UserControl
     public ListCardView()
     {
         InitializeComponent();
+
+        ArcTokens.Bind(TitleText, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
 
         // 整张卡片都可点（和原来一致：点图片区/标题都算）
         PointerPressed += (_, _) => OnOpen?.Invoke();
