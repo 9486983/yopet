@@ -50,7 +50,7 @@ public partial class ListCardView : UserControl
         base.OnPropertyChanged(change);
 
         if (change.Property == TitleProperty)
-            Card.Title = change.GetNewValue<string?>() ?? "";
+            TitleText.Text = change.GetNewValue<string?>() ?? "";
         else if (change.Property == MediaProperty)
             MediaHost.Content = change.GetNewValue<Control?>();
     }

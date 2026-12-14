@@ -713,6 +713,7 @@ public partial class PetWindow : Window
         var config = new ListDialogConfig
         {
             LayoutMode = ListDialogLayoutMode.CardGrid,
+            Width = 300,
             Title = T("Localization.Petdex.Title"),
             Emoji = "🎮",
             CardTextKey = "name",

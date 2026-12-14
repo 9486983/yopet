@@ -302,7 +302,7 @@ public static class ListDialog
                     media = new Image
                     {
                         Source = new Bitmap(imagePath),
-                        Height = 110,
+                        Height = 56,
                         Stretch = Stretch.Uniform,
                     };
                 }

@@ -1,15 +1,27 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:c="clr-namespace:yopet.UI.Components"
              x:Class="yopet.Views.ListCardView"
              x:CompileBindings="False">
 
-  <!-- 卡片网格单元：封面 / 兜底图标 + 标题。排版在这里，数据由 ListDialog 注入。 -->
-  <arc:Card Name="Card"
-            HorizontalAlignment="Stretch"
-            VerticalAlignment="Top">
-    <arc:Card.Media>
-      <ContentControl Name="MediaHost" />
-    </arc:Card.Media>
-  </arc:Card>
+  <!-- 卡片网格单元：固定高度，图片等比缩放，标题单行省略。
+       原来用 arc:Card 的标题会换行，导致同一行卡片高度不一致。 -->
+  <c:YopetSurface Name="Card"
+                  Height="100"
+                  Padding="8"
+                  HorizontalAlignment="Stretch"
+                  VerticalAlignment="Stretch">
+    <StackPanel Spacing="4">
+      <ContentControl Name="MediaHost"
+                      Height="56"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center" />
+      <TextBlock Name="TitleText"
+                 FontSize="10"
+                 TextAlignment="Center"
+                 TextWrapping="NoWrap"
+                 TextTrimming="CharacterEllipsis"
+                 VerticalAlignment="Center" />
+    </StackPanel>
+  </c:YopetSurface>
 </UserControl>
