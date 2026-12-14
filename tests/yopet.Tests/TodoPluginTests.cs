@@ -188,6 +188,42 @@ public class TodoPluginTests
     }
 
     [Fact]
+    public void Outlook_meeting_row_is_not_turned_into_todo_even_if_model_says_todo()
+    {
+        var mail = new MailItem
+        {
+            Id = "meeting-1",
+            Subject = "Production BOM testing",
+            IsMeeting = true,
+        };
+        var summary = new MailSummary
+        {
+            Mail = mail,
+            Category = SummaryVocabulary.Todo,
+            NeedMe = SummaryVocabulary.Yes,
+            Status = SummaryVocabulary.Open,
+            TodoTitle = "参加 Production BOM testing 会议",
+        };
+
+        Assert.Null(TodoDraftFactory.FromSummary(summary));
+    }
+
+    [Fact]
+    public void Fyi_that_needs_me_is_not_turned_into_todo()
+    {
+        var summary = new MailSummary
+        {
+            Mail = Mail("Notification"),
+            Category = SummaryVocabulary.Fyi,
+            NeedMe = SummaryVocabulary.Yes,
+            Status = SummaryVocabulary.Open,
+            TodoTitle = "查看通知",
+        };
+
+        Assert.Null(TodoDraftFactory.FromSummary(summary));
+    }
+
+    [Fact]
     public void Closed_fyi_email_is_not_turned_into_todo()
     {
         var summary = new MailSummary

@@ -65,6 +65,8 @@ public static class OutlookRowParser
             From = parts.From,
             Date = date,
             Body = body,
+            IsMeeting = row.Aria.StartsWith("Meeting ", StringComparison.OrdinalIgnoreCase)
+                        || row.Aria.Contains("Meeting start time", StringComparison.OrdinalIgnoreCase),
             Url = "https://outlook.cloud.microsoft/mail/inbox/id/" + Uri.EscapeDataString(row.ConvId),
             AttachmentCount = row.Aria.Contains("Has attachments", StringComparison.OrdinalIgnoreCase) ? 1 : 0,
         };

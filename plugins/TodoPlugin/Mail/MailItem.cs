@@ -49,6 +49,9 @@ public sealed class MailItem
         @"^\s*(?:(?:re|回复|答复|回覆|aw|wg)\s*[:：])",
         RegexOptions.IgnoreCase);
 
+    /// <summary>Outlook 列表行本身标记为会议邀请；不依赖 AI 的分类结果。</summary>
+    public bool IsMeeting { get; init; }
+
     /// <summary>用于合并同一会话的键：主题 + 发件人地址。</summary>
     public string ThreadKey => NormalizedSubject + "|" + FromAddress;
 

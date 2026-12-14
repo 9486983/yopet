@@ -9,8 +9,8 @@ public static class TodoDraftFactory
     public static TodoDraft? FromSummary(MailSummary summary)
     {
         // 只收「待办」分类；会议邀请和 FYI 即使 needMe=是 也不进入待办清单。
-        // 「重点关注」只是标记，不参与准入。
-        if (summary.Category != SummaryVocabulary.Todo) return null;
+        // Outlook 行标记为 Meeting 时以硬闸门为准，避免模型把邀请误标成待办。
+        if (summary.Mail.IsMeeting || summary.Category != SummaryVocabulary.Todo) return null;
 
         // 已经闭环 / 已解决，且没有明确要求本人行动的，不再生成新待办
         if (SummaryVocabulary.IsClosedStatus(summary.Status)
