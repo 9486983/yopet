@@ -172,6 +172,22 @@ public class TodoPluginTests
     }
 
     [Fact]
+    public void Meeting_that_needs_me_is_not_turned_into_todo()
+    {
+        var summary = new MailSummary
+        {
+            Mail = Mail("Production BOM testing"),
+            Category = SummaryVocabulary.Meeting,
+            NeedMe = SummaryVocabulary.Yes,
+            Status = SummaryVocabulary.Open,
+            TodoTitle = "参加 Production BOM testing 会议",
+            DueDate = "2026-12-15",
+        };
+
+        Assert.Null(TodoDraftFactory.FromSummary(summary));
+    }
+
+    [Fact]
     public void Closed_fyi_email_is_not_turned_into_todo()
     {
         var summary = new MailSummary

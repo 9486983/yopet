@@ -8,12 +8,9 @@ public static class TodoDraftFactory
 {
     public static TodoDraft? FromSummary(MailSummary summary)
     {
-        // 只有「待办」分类或明确需要本人行动才进入清单；
-        // 「重点关注」是标记，不是待办，FYI 不因为 focus=true 就变成待办。
-        var needsAction = summary.Category == SummaryVocabulary.Todo
-                          || summary.NeedMe == SummaryVocabulary.Yes;
-
-        if (!needsAction) return null;
+        // 只收「待办」分类；会议邀请和 FYI 即使 needMe=是 也不进入待办清单。
+        // 「重点关注」只是标记，不参与准入。
+        if (summary.Category != SummaryVocabulary.Todo) return null;
 
         // 已经闭环 / 已解决，且没有明确要求本人行动的，不再生成新待办
         if (SummaryVocabulary.IsClosedStatus(summary.Status)
