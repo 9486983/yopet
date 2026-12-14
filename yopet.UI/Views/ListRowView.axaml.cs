@@ -31,7 +31,7 @@ public partial class ListRowView : UserControl
         InitializeComponent();
 
         ArcTokens.Bind(TitleBlock, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
-        ArcTokens.Bind(TitleBlock, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeSM);
+        ArcTokens.Bind(TitleBlock, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeXS);
         ArcTokens.Bind(SubtitleBlock, TextBlock.ForegroundProperty, ArcDesignTokenKind.TextSecondary);
         ArcTokens.Bind(SubtitleBlock, TextBlock.FontSizeProperty, ArcDesignTokenKind.TypeXS);
 

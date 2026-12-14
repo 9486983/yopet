@@ -17,7 +17,6 @@
                       HorizontalAlignment="Center"
                       VerticalAlignment="Center" />
       <TextBlock Name="TitleText"
-                 FontSize="10"
                  TextAlignment="Center"
                  TextWrapping="NoWrap"
                  TextTrimming="CharacterEllipsis"

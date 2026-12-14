@@ -355,6 +355,7 @@ public class PinTopPlugin : PluginBase
                         new()
                         {
                             Label = T("UnpinAction"), Emoji = "🔓",
+                            Compact = true,
                             Callback = row =>
                             {
                                 if (IntPtr.TryParse(row["hwnd"], out var h) && _msgWnd != IntPtr.Zero)

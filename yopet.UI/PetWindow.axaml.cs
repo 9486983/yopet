@@ -533,15 +533,15 @@ public partial class PetWindow : Window
             text.Contains("待办", StringComparison.Ordinal)
             || text.Contains("Todo", StringComparison.OrdinalIgnoreCase);
 
-        static bool IsBookshelfText(string text) =>
-            text.Contains("书架", StringComparison.Ordinal)
-            || text.Contains("Bookshelf", StringComparison.OrdinalIgnoreCase)
-            || text.Contains("电子书", StringComparison.Ordinal)
-            || text.Contains("Ebooks", StringComparison.OrdinalIgnoreCase);
-
         static bool IsTodoAction(PetActionConfig action) => IsTodoText(ActionText(action));
 
-        static bool IsBookshelfAction(PetActionConfig action) => IsBookshelfText(ActionText(action));
+        static bool IsPinnedText(string text) =>
+            text.Contains("Pinned", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("PinTop", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("置顶", StringComparison.Ordinal)
+            || text.Contains("窗口", StringComparison.Ordinal);
+
+        static bool IsPinnedAction(PetActionConfig action) => IsPinnedText(ActionText(action));
 
         void AddHeading(string text, LucideIconKind? icon = null)
         {
@@ -636,19 +636,19 @@ public partial class PetWindow : Window
                 })
                 .ToList();
 
-            // 整个待办分组（待办清单 + 导入邮件）移动到书架分组之前
+            // 整个待办分组（待办清单 + 导入邮件）移动到窗口置顶分组之后
             var todoGroup = groups.FirstOrDefault(group =>
                 IsTodoText(group.Key) || group.Actions.Any(IsTodoAction));
-            var bookshelfGroup = groups.FirstOrDefault(group =>
-                IsBookshelfText(group.Key) || group.Actions.Any(IsBookshelfAction));
+            var pinnedGroup = groups.FirstOrDefault(group =>
+                IsPinnedText(group.Key) || group.Actions.Any(IsPinnedAction));
 
             if (todoGroup is not null
-                && bookshelfGroup is not null
-                && !ReferenceEquals(todoGroup, bookshelfGroup))
+                && pinnedGroup is not null
+                && !ReferenceEquals(todoGroup, pinnedGroup))
             {
                 groups.Remove(todoGroup);
-                var index = groups.IndexOf(bookshelfGroup);
-                if (index >= 0) groups.Insert(index, todoGroup);
+                var index = groups.IndexOf(pinnedGroup);
+                if (index >= 0) groups.Insert(index + 1, todoGroup);
             }
 
             foreach (var group in groups)
