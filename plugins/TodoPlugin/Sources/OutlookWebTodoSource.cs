@@ -1,3 +1,4 @@
+using TodoPlugin.Mail;
 using TodoPlugin.Outlook;
 using TodoPlugin.Summarization;
 
@@ -31,7 +32,10 @@ public sealed class OutlookWebTodoSource : ITodoSource
             {
                 var snapshot = await reader.ReadAsync(context.Now, context.Options.MaxMails, cancellationToken);
                 if (snapshot.Available)
+                {
+                    await EnrichBodiesAsync(reader, snapshot.Mails, context, result, cancellationToken);
                     return await BuildAsync(snapshot, context, result, cancellationToken);
+                }
 
                 last = snapshot;
             }
@@ -48,6 +52,42 @@ public sealed class OutlookWebTodoSource : ITodoSource
         result.Unavailable = true;
         result.Note = last?.Error ?? "Outlook Web 当前不可用";
         return result;
+    }
+
+    private static async Task EnrichBodiesAsync(
+        IOutlookReader reader,
+        IReadOnlyList<MailItem> mails,
+        TodoSourceContext context,
+        TodoSourceResult result,
+        CancellationToken cancellationToken)
+    {
+        if (reader is not IOutlookBodyReader bodyReader) return;
+
+        // 列表行只有预览；没有预览的邮件打开阅读窗格读完整会话，
+        // 这样 AI 能看到最新回复到底在找谁，而不是只看 “pending your action”。
+        var candidates = mails
+            .Where(mail => mail.Body.Contains("No preview is available", StringComparison.OrdinalIgnoreCase))
+            .Take(6)
+            .ToList();
+
+        foreach (var mail in candidates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var body = await bodyReader.ReadBodyAsync(mail, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(body))
+                    mail.Body = body;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                result.Warn($"「{mail.Subject}」读取正文失败（{ex.Message}），继续使用列表预览");
+            }
+        }
     }
 
     private static async Task<TodoSourceResult> BuildAsync(

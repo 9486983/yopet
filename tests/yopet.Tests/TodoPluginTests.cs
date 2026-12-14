@@ -271,6 +271,84 @@ public class TodoPluginTests
     }
 
     [Fact]
+    public void Reply_subjects_are_detected_as_thread_followups()
+    {
+        Assert.True(Mail("Re: BOM issue").IsReply);
+        Assert.True(Mail("回复: BOM issue").IsReply);
+        Assert.False(Mail("BOM issue").IsReply);
+    }
+
+    [Fact]
+    public void Store_does_not_create_a_todo_from_a_reply_without_a_parent()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "yopet-todo-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+
+        try
+        {
+            var store = new TodoStore(Path.Combine(directory, "todos.json"));
+            var reply = new TodoDraft
+            {
+                Title = "回复：报价已更新",
+                Source = "email",
+                IsReply = true,
+                SourceKey = "email:thread-without-parent",
+            };
+
+            Assert.Equal(TodoDraftResult.Skipped, store.AddOrUpdate(reply, Now));
+            Assert.Empty(store.All);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Store_keeps_parent_title_and_description_when_a_reply_updates_the_thread()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "yopet-todo-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+
+        try
+        {
+            var store = new TodoStore(Path.Combine(directory, "todos.json"));
+            var original = new TodoDraft
+            {
+                Title = "处理 12-11 的报价单",
+                Description = "原始描述，不能被回复覆盖",
+                Source = "email",
+                SourceKey = "email:thread-1",
+                Priority = TodoPriority.High,
+            };
+            Assert.Equal(TodoDraftResult.Added, store.AddOrUpdate(original, Now));
+
+            var reply = new TodoDraft
+            {
+                Title = "回复：报价单已更新",
+                Description = "这是回复内容",
+                Source = "email",
+                IsReply = true,
+                SourceKey = "email:thread-1",
+                SourceRef = "https://outlook.cloud.microsoft/mail/inbox/id/thread-1",
+                Priority = TodoPriority.Normal,
+            };
+
+            Assert.Equal(TodoDraftResult.Updated, store.AddOrUpdate(reply, Now.AddHours(1)));
+
+            var item = Assert.Single(store.All);
+            Assert.Equal("处理 12-11 的报价单", item.Title);
+            Assert.Equal("原始描述，不能被回复覆盖", item.Description);
+            Assert.Equal(TodoPriority.High, item.Priority);
+            Assert.Equal("https://outlook.cloud.microsoft/mail/inbox/id/thread-1", item.SourceRef);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Digest_renderer_lists_open_items_and_completed_items()
     {
         var store = new TodoStore(Path.Combine(Path.GetTempPath(), "yopet-todo-tests", Guid.NewGuid().ToString("N"), "todos.json"));

@@ -29,7 +29,7 @@ public sealed class MailItem
 
     public DateTimeOffset? Date { get; init; }
 
-    public string Body { get; init; } = "";
+    public string Body { get; set; } = "";
 
     public string SourcePath { get; init; } = "";
 
@@ -42,6 +42,12 @@ public sealed class MailItem
     public int ThreadCount { get; set; } = 1;
 
     public string NormalizedSubject => NormalizeSubject(Subject);
+
+    /// <summary>主题是回复（Re: / 回复: / 答复: 等），说明是同一会话里的后续消息。</summary>
+    public bool IsReply => Regex.IsMatch(
+        Subject ?? "",
+        @"^\s*(?:(?:re|回复|答复|回覆|aw|wg)\s*[:：])",
+        RegexOptions.IgnoreCase);
 
     /// <summary>用于合并同一会话的键：主题 + 发件人地址。</summary>
     public string ThreadKey => NormalizedSubject + "|" + FromAddress;

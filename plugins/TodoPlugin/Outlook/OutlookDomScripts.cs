@@ -15,6 +15,14 @@ public static class OutlookDomScripts
         })()
         """;
 
+    public const string BodyText =
+        """
+        (() => {
+          const main = document.querySelector('[role="main"]') || document.body;
+          return (main.innerText || '').slice(0, 12000);
+        })()
+        """;
+
     public const string Scroll =
         """
         (() => {

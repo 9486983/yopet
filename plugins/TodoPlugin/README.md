@@ -33,12 +33,14 @@
 - 24 小时窗口提示、主题去重、Outlook 深链
 - AI 分类（待办 / 会议 / FYI）、重点关注、是否需要本人行动
 - 已回复主题注入提示词，辅助模型判「已闭环」
+- 没有预览的邮件会打开阅读窗格读取完整会话，再交给 AI（Alma 通道）
+- 同一会话的回复不会覆盖原待办；回复归为无需本人行动时自动闭环
 - 登录态检测、失败明确报错
 
 待实现：
 
 - `.open_items.json` 跨日未闭环跟踪与停滞天数
-- 展开阅读窗格读取完整正文（当前基于列表 `aria` / 预览摘要）
+- Edge 通道读取完整正文（当前 Edge 仍用列表预览）
 - 周末口径与更精细的 `今天 / 昨天` 分组切分
 
 ## 统一输入模型
@@ -55,8 +57,9 @@ Outlook Web / 手动 / 后续来源
    列表 / Markdown 日报
 ```
 
-- `TodoDraft` 字段：Title、Description、Source、SourceKey、SourceRef、DueAt、Priority、Tags、Category、Focus、Engine
+- `TodoDraft` 字段：Title、Description、Source、IsReply、SourceKey、SourceRef、DueAt、Priority、Tags、Category、Focus、Engine
 - `SourceKey` 用于幂等导入：同一封邮件重复导入只更新，不会无限新增
+- 同一会话的回复不会覆盖原待办的标题/描述，也不会在没有原待办时单独新增一条；明确写了「已修复 / 已解决」的回复会把原待办自动置为 Done
 - 已完成 / 已取消的条目不因为再次导入而复活
 - 手动创建的待办永远不会被去重合并
 - 只有「待办」分类或「是否需要我做 = 是」的邮件才进入清单；FYI 不会因为 focus=true 就变成待办

@@ -84,6 +84,9 @@ public sealed class TodoStore
 
             if (existing is null)
             {
+                // 会话回复不是新任务：没有对应原待办时不要凭空新增一条
+                if (draft.IsReply) return TodoDraftResult.Skipped;
+
                 items.Add(draft.ToItem(now));
                 SaveUnsafe(items);
                 return TodoDraftResult.Added;
@@ -91,6 +94,17 @@ public sealed class TodoStore
 
             // 已完成 / 已取消的条目不因为再次导入而复活
             if (TodoStatus.IsClosed(existing.Status)) return TodoDraftResult.Skipped;
+
+            // 同一会话的后续消息只刷新来源链接，保留原始标题和描述；
+            // 否则回复内容会把 12-11 的原待办覆盖掉。
+            if (IsThreadFollowUp(existing, draft))
+            {
+                if (!string.IsNullOrWhiteSpace(draft.SourceRef)) existing.SourceRef = draft.SourceRef;
+                if (!string.IsNullOrWhiteSpace(draft.Engine)) existing.Engine = draft.Engine;
+                existing.UpdatedAt = now;
+                SaveUnsafe(items);
+                return TodoDraftResult.Updated;
+            }
 
             existing.Title = string.IsNullOrWhiteSpace(draft.Title) ? existing.Title : draft.Title.Trim();
             if (!string.IsNullOrWhiteSpace(draft.Description)) existing.Description = draft.Description.Trim();
@@ -221,6 +235,19 @@ public sealed class TodoStore
             if (removed) SaveUnsafe(items);
             return removed;
         }
+    }
+
+    private static bool IsThreadFollowUp(TodoItem existing, TodoDraft draft)
+    {
+        if (!string.Equals(existing.Source, "email", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(draft.Source, "email", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (draft.IsReply) return true;
+
+        // 有些 Outlook 行会丢掉 Re: 前缀，但同一会话的新邮件时间一定更晚。
+        var previous = existing.ReceivedAt ?? existing.CreatedAt;
+        return draft.ReceivedAt is { } incoming && incoming > previous;
     }
 
     private static TodoItem? FindExisting(List<TodoItem> items, TodoDraft draft)

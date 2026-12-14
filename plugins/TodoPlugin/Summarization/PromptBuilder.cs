@@ -42,6 +42,8 @@ public static class PromptBuilder
                      状态：有本人回复且对方无后续新消息 → 已闭环；问题已明确解决 → 已解决；证据不足 → 待确认。
                      会议类：若正文含具体会议日期，dueDate 用该日期（yyyy-MM-dd）。
                      如果最新回复（尤其同事）明确说已修复 / 已解决 / 已处理，status=已解决、needMe=否、todoTitle 留空；只是回复但问题仍在，保持未闭环。
+                     如果主题以 Re: / 回复: / 答复: 开头，说明是同一会话的跟进：不要把它当成一条新任务，默认不要生成新的 todoTitle；只有正文明确提出新的、需要本人执行的行动时才生成。否则视为原会话进展，保持原待办不变。
+                     如果正文最新消息是在请求同事/他人（例如点名 Ming、Sherry 等，而收件人里没有本人），不要归为待办，归 FYI、needMe=否、todoTitle 留空；不要只因为标题里有 “pending your action” 就生成待办。
                      只有需要本人采取行动时才生成 todoTitle；FYI 的 todoTitle 留空。
 
                      硬性要求：
@@ -72,6 +74,9 @@ public static class PromptBuilder
         }
 
         builder.AppendLine();
+        if (mail.IsReply)
+            builder.AppendLine("这是一封会话回复：不要单独新增待办；除非正文提出新的行动，否则只更新原会话状态。");
+
         builder.AppendLine("邮件如下：");
         builder.AppendLine($"主题：{mail.Subject}");
         builder.AppendLine($"发件人：{(mail.From.Length == 0 ? "未知" : mail.From)}");

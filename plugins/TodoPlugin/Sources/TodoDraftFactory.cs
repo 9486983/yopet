@@ -37,6 +37,7 @@ public static class TodoDraftFactory
             Title = title,
             Description = BuildDescription(summary),
             Source = "email",
+            IsReply = summary.Mail.IsReply,
             SourceKey = "email:" + summary.Mail.Id,
             SourceRef = summary.Mail.Link,
             DueAt = summary.DueDate,

@@ -10,7 +10,7 @@ namespace TodoPlugin.Outlook;
 /// 通过 Alma 的内置浏览器（iab）读取已登录的 Outlook Web。
 /// 只复用登录态，不碰账号密码；其他用户没有 Alma 时会返回明确的不可用原因。
 /// </summary>
-public sealed class AlmaIabOutlookReader : IOutlookReader
+public sealed class AlmaIabOutlookReader : IOutlookReader, IOutlookBodyReader
 {
     private const string InboxUrl = "https://outlook.cloud.microsoft/mail/inbox/";
     private const string SentUrl = "https://outlook.cloud.microsoft/mail/sentitems";
@@ -68,6 +68,19 @@ public sealed class AlmaIabOutlookReader : IOutlookReader
             Mails = mails,
             SentSubjects = sentSubjects,
         };
+    }
+
+    public async Task<string?> ReadBodyAsync(TodoPlugin.Mail.MailItem mail, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(mail.Url)) return null;
+
+        var page = await GotoAsync(mail.Url, cancellationToken);
+        if (page.Url is null) return null;
+
+        await Task.Delay(900, cancellationToken);
+        var body = await EvalAsync(OutlookDomScripts.BodyText, cancellationToken);
+        await GotoAsync(InboxUrl, cancellationToken);
+        return body.Error is null ? body.Value : null;
     }
 
     private static async Task<(string Url, string Title, string? Error)> EnsureOpenAsync(CancellationToken ct)

@@ -61,22 +61,24 @@ public static class MailBatchSummarizer
         foreach (var summary in summaries)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            // 已有待办对应的邮件如果被同事回复“已修复/已解决”，导入时自动置为 Done。
+            // 会话后续被归为 FYI（例如只是回复同事、无需本人行动）也视为闭环。
+            // 先登记闭环，避免回复同时被 AI 判成待办时又被当成一条新任务。
+            var shouldAutoClose = ShouldAutoClose(summary)
+                || (summary.Category == SummaryVocabulary.Fyi
+                    && summary.NeedMe != SummaryVocabulary.Yes);
+            if (shouldAutoClose)
+                result.AutoClosedSourceKeys.Add("email:" + summary.Mail.Id);
+
             var draft = TodoDraftFactory.FromSummary(summary);
             if (draft is not null)
-            {
                 result.Drafts.Add(draft);
-                continue;
-            }
-
-            // 已有待办对应的邮件如果被同事回复“已修复/已解决”，导入时自动置为 Done
-            if (ShouldAutoClose(summary))
-                result.AutoClosedSourceKeys.Add("email:" + summary.Mail.Id);
         }
     }
 
     private static bool ShouldAutoClose(MailSummary summary)
     {
-        if (summary.NeedMe == SummaryVocabulary.Yes) return false;
         if (SummaryVocabulary.IsClosedStatus(summary.Status)) return true;
 
         var text = summary.Summary + " " + summary.StatusNote + " " + summary.Mail.Body;
@@ -89,6 +91,7 @@ public static class MailBatchSummarizer
             || text.Contains("还没修", StringComparison.Ordinal))
             return false;
 
+        // 明确的“已修复 / 已解决”优先于 NeedMe，避免回复被继续当成待办
         return text.Contains("已修复", StringComparison.Ordinal)
                || text.Contains("已解决", StringComparison.Ordinal)
                || text.Contains("fixed", StringComparison.OrdinalIgnoreCase)

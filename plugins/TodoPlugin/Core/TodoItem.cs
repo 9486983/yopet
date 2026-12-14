@@ -127,6 +127,9 @@ public sealed class TodoDraft
 
     public string Source { get; init; } = "manual";
 
+    /// <summary>同一会话里的回复消息；不覆盖原待办，也不会单独新增一条。</summary>
+    public bool IsReply { get; init; }
+
     public string SourceKey { get; init; } = "";
 
     public string SourceRef { get; init; } = "";
