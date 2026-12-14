@@ -5,7 +5,7 @@
              x:CompileBindings="False">
 
   <!-- 列表行：标题 + 次要说明 + 右侧操作。排版在这里，数据和回调由 ListDialog 注入。 -->
-  <c:YopetSurface Padding="10,7" MinHeight="46">
+  <c:YopetSurface Padding="10,5" MinHeight="42">
     <Grid ColumnDefinitions="*,Auto">
       <StackPanel Grid.Column="0"
                   Name="TextArea"

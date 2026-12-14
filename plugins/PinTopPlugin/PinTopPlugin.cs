@@ -326,6 +326,7 @@ public class PinTopPlugin : PluginBase
         var config = new ListDialogConfig
         {
             Title = T("PinnedWindows"),
+            Width = 300,
             Emoji = "📌",
             DataSource = () =>
             {
