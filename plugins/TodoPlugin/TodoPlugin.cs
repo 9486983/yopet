@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using TodoPlugin.Core;
+using TodoPlugin.Devops;
 using TodoPlugin.Outlook;
 using TodoPlugin.Report;
 using TodoPlugin.Sources;
 using TodoPlugin.Views;
+using TodoPlugin.Workspace;
 using yopet.Core.Models;
 using yopet.Sdk;
 using yopet.Sdk.Ai;
@@ -29,8 +31,11 @@ public sealed class TodoBoardPlugin : PluginBase
 
     private IPluginHost? _host;
     private TodoBoardView? _boardView;
+    private TodoWorkspaceView? _workspaceView;
     private TodoStore? _store;
     private string? _storePath;
+    private WorkspaceStore? _workspaceStore;
+    private string? _workspacePath;
     private IReadOnlyList<ITodoSource> _sources = Array.Empty<ITodoSource>();
 
     public TodoBoardPlugin(PluginContext context)
@@ -137,6 +142,7 @@ public sealed class TodoBoardPlugin : PluginBase
             refresh: () =>
             {
                 GetStore().Reload();
+                GetWorkspaceStore(); // 确保工作区文件路径已初始化
                 return Task.CompletedTask;
             },
             export: ExportDigestAsync,
@@ -148,7 +154,8 @@ public sealed class TodoBoardPlugin : PluginBase
             toggle: ToggleAsync,
             edit: id => ShowEditorAsync(GetStore().GetById(id)),
             openSource: OpenSourceAsync,
-            delete: DeleteFromBoardAsync);
+            delete: DeleteFromBoardAsync,
+            expand: ShowWorkspaceAsync);
 
         _boardView = view;
         view.DetachedFromVisualTree += (_, _) =>
@@ -157,6 +164,48 @@ public sealed class TodoBoardPlugin : PluginBase
         };
 
         await host.ShowCustomViewAsync(view, T("BoardTitle"));
+    }
+
+    // ──────────────────────────────────────────────
+    //  工作区（票据 + 邮件大页面）
+    // ──────────────────────────────────────────────
+
+    private async Task ShowWorkspaceAsync()
+    {
+        var host = _host;
+        if (host is null) return;
+
+        if (_workspaceView is not null)
+        {
+            _workspaceView.Reload();
+            return;
+        }
+
+        var view = new TodoWorkspaceView(
+            load: () => WorkspaceQuery.Build(GetWorkspaceStore().Load()),
+            localize: T,
+            sync: () => SyncFromWorkspaceAsync(),
+            openUrl: reference => OpenUrlAsync(reference, silent: true),
+            collapse: () =>
+            {
+                _workspaceView = null;
+                _ = ShowBoardAsync();
+                return Task.CompletedTask;
+            });
+
+        _workspaceView = view;
+        view.DetachedFromVisualTree += (_, _) =>
+        {
+            if (ReferenceEquals(_workspaceView, view)) _workspaceView = null;
+        };
+
+        await host.ShowCustomViewAsync(view, T("WorkspaceTitle"));
+    }
+
+    private async Task SyncFromWorkspaceAsync()
+    {
+        await ImportAsync(manual: true);
+        _workspaceView?.Reload();
     }
 
     private IReadOnlyList<TodoRowData> BuildRowData()
@@ -202,7 +251,11 @@ public sealed class TodoBoardPlugin : PluginBase
         return string.Join(" · ", parts);
     }
 
-    private void NotifyBoard() => _boardView?.Reload();
+    private void NotifyBoard()
+    {
+        _boardView?.Reload();
+        _workspaceView?.Reload();
+    }
 
     // ──────────────────────────────────────────────
     //  编辑 / 完成 / 删除
@@ -317,13 +370,21 @@ public sealed class TodoBoardPlugin : PluginBase
             return Task.CompletedTask;
         }
 
+        return OpenUrlAsync(reference, silent: false);
+    }
+
+    private Task OpenUrlAsync(string reference, bool silent)
+    {
+        if (string.IsNullOrWhiteSpace(reference)) return Task.CompletedTask;
+
         try
         {
             Process.Start(new ProcessStartInfo(reference) { UseShellExecute = true });
         }
         catch (Exception ex)
         {
-            host.ShowThought(T("FailedTitle"), ex.Message);
+            if (!silent) _host?.ShowThought(T("FailedTitle"), ex.Message);
+            Logger.Error($"打开链接失败：{reference}", ex);
         }
 
         return Task.CompletedTask;
@@ -347,82 +408,65 @@ public sealed class TodoBoardPlugin : PluginBase
         try
         {
             var options = TodoOptions.FromConfig(GetConfig);
-            var warnings = new System.Collections.Concurrent.ConcurrentBag<string>();
-            var source = _sources.FirstOrDefault(candidate => candidate.Id == "outlook-web")
-                         ?? new OutlookWebTodoSource();
-            var ai = host.Services.Get<IAiChatService>();
-            TodoSourceResult? result = null;
+            SyncOutcome? outcome = null;
 
             await host.RunWithAnimation(PetAnimation.Running, async token =>
             {
-                var context = new TodoSourceContext
-                {
-                    Options = options,
-                    Now = Now,
-                    Ai = ai,
-                    Warn = message => warnings.Add(message),
-                };
+                var emailSource = _sources.FirstOrDefault(candidate => candidate.Id == "outlook-web")
+                                  ?? new OutlookWebTodoSource();
+                var devopsSource = _sources.OfType<DevopsTicketSource>().FirstOrDefault()
+                                   ?? new DevopsTicketSource();
 
-                result = await source.CollectAsync(context, token);
+                var sync = new TodoSyncService(
+                    GetStore(),
+                    GetWorkspaceStore(),
+                    () => host.Services.Get<IAiChatService>(),
+                    GetConfig,
+                    emailSource,
+                    devopsSource);
+
+                outcome = await sync.SyncAsync(Now, token);
             });
 
-            if (result is null) return;
+            if (outcome is null) return;
 
-            if (result.Unavailable)
+            // 两个来源都不可用：直接把原因告诉用户
+            if (!outcome.DevopsAvailable && !outcome.MailAvailable)
             {
                 if (manual)
-                    host.ShowThought(T("OutlookUnavailableTitle"), result.Note);
-                return;
-            }
-
-            if (result.ScannedMails == 0)
-            {
-                if (manual)
-                    host.ShowThought(T("NoMailsTitle"), string.Format(T("NoMailsMsg"), options.WindowHours));
-                return;
-            }
-
-            var now = Now;
-            var store = GetStore();
-            var added = 0;
-            var updated = 0;
-            var skipped = 0;
-
-            foreach (var draft in result.Drafts)
-            {
-                switch (store.AddOrUpdate(draft, now))
                 {
-                    case TodoDraftResult.Added:
-                        added++;
-                        break;
-                    case TodoDraftResult.Updated:
-                        updated++;
-                        break;
-                    default:
-                        skipped++;
-                        break;
+                    var reason = outcome.Warnings.FirstOrDefault()
+                                 ?? outcome.DevopsNote
+                                 ?? outcome.MailNote
+                                 ?? T("FailedTitle");
+                    host.ShowThought(T("SyncUnavailableTitle"), reason);
                 }
+                return;
             }
 
-            // 同事回复“已修复/已解决”的邮件：把此前导入的待办自动置为 Done
-            var autoClosed = 0;
-            foreach (var key in result.AutoClosedSourceKeys.Distinct(StringComparer.OrdinalIgnoreCase))
-            {
-                if (store.SetStatusBySourceKey(key, TodoStatus.Done, now)) autoClosed++;
-            }
+            var changed = outcome.Added > 0 || outcome.Updated > 0 || outcome.AutoClosed > 0
+                          || outcome.Absorbed > 0 || outcome.LinkedCount > 0;
+            if (!manual && !changed) return;
 
-            if (!manual && added == 0 && updated == 0 && autoClosed == 0) return;
+            var message = string.Format(
+                T("SyncDoneMsg"),
+                outcome.TicketCount,
+                outcome.MailCount,
+                outcome.LinkedCount,
+                outcome.Added,
+                outcome.Updated,
+                outcome.Skipped);
+            if (outcome.Absorbed > 0)
+                message += "\n" + string.Format(T("SyncAbsorbedLine"), outcome.Absorbed);
+            if (outcome.AutoClosed > 0)
+                message += "\n" + string.Format(T("AutoClosedLine"), outcome.AutoClosed);
+            if (!string.IsNullOrWhiteSpace(outcome.LinkNote))
+                message += "\n" + string.Format(T("SyncLinkLine"), outcome.LinkNote);
+            if (outcome.Warnings.Count > 0)
+                message += "\n" + string.Format(T("WarningsLine"), outcome.Warnings.Count);
 
-            var message = string.Format(T("ImportDoneMsg"), result.ScannedMails, result.Drafts.Count, added, updated, skipped);
-            if (autoClosed > 0)
-                message += "\n" + string.Format(T("AutoClosedLine"), autoClosed);
-            if (!string.IsNullOrWhiteSpace(result.Note))
-                message += "\n" + string.Format(T("EngineLine"), result.Note);
-            if (warnings.Count > 0)
-                message += "\n" + string.Format(T("WarningsLine"), warnings.Count);
-
-            host.ShowThought(T("ImportDoneTitle"), message);
-            host.ShowReaction(added > 0 ? "📥" : "✅");
+            host.ShowThought(T("SyncDoneTitle"), message);
+            host.ShowReaction(outcome.Added > 0 ? "📥" : "✅");
             NotifyBoard();
         }
         catch (OperationCanceledException)
@@ -431,7 +475,7 @@ public sealed class TodoBoardPlugin : PluginBase
         }
         catch (Exception ex)
         {
-            Logger.Error("导入待办失败", ex);
+            Logger.Error("同步待办失败", ex);
             host.ShowThought(T("FailedTitle"), ex.Message);
         }
         finally
@@ -500,10 +544,12 @@ public sealed class TodoBoardPlugin : PluginBase
         if (key is TodoKeys.AutoImport or TodoKeys.Cron)
             RestartSchedule();
 
-        if (key == TodoKeys.StoreFile)
+        if (key is TodoKeys.StoreFile or TodoKeys.WorkspaceFile)
         {
             _store = null;
             _storePath = null;
+            _workspaceStore = null;
+            _workspacePath = null;
             NotifyBoard();
         }
     }
@@ -523,6 +569,19 @@ public sealed class TodoBoardPlugin : PluginBase
         }
 
         return _store;
+    }
+
+    private WorkspaceStore GetWorkspaceStore()
+    {
+        var options = TodoOptions.FromConfig(GetConfig);
+
+        if (_workspaceStore is null || !string.Equals(_workspacePath, options.WorkspaceFile, StringComparison.OrdinalIgnoreCase))
+        {
+            _workspaceStore = new WorkspaceStore(options.WorkspaceFile);
+            _workspacePath = options.WorkspaceFile;
+        }
+
+        return _workspaceStore;
     }
 
     private string StatusLabel(string status) => status switch

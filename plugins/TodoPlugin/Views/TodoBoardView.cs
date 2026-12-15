@@ -51,6 +51,7 @@ public sealed class TodoBoardView : UserControl
     private readonly Func<string, Task> _edit;
     private readonly Func<string, Task> _openSource;
     private readonly Func<string, Task> _delete;
+    private readonly Func<Task> _expand;
 
     private readonly Grid _filterBar;
     private readonly StackPanel _rows;
@@ -71,7 +72,8 @@ public sealed class TodoBoardView : UserControl
         Func<string, Task> toggle,
         Func<string, Task> edit,
         Func<string, Task> openSource,
-        Func<string, Task> delete)
+        Func<string, Task> delete,
+        Func<Task>? expand = null)
     {
         _load = load ?? throw new ArgumentNullException(nameof(load));
         _t = localize ?? throw new ArgumentNullException(nameof(localize));
@@ -84,6 +86,7 @@ public sealed class TodoBoardView : UserControl
         _edit = edit;
         _openSource = openSource;
         _delete = delete;
+        _expand = expand ?? (() => Task.CompletedTask);
 
         Width = 300;
 
@@ -184,6 +187,15 @@ public sealed class TodoBoardView : UserControl
                 (_t("BoardExport"), LucideIconKind.FileText, _export),
                 (_t("BoardSettings"), LucideIconKind.Settings, _openSettings),
             }));
+
+        // 右上角放大：进入票据 + 邮件的工作区大页面
+        var expand = IconButton(LucideIconKind.Maximize2, _t("ExpandWorkspace"));
+        expand.Click += async (_, _) =>
+        {
+            CloseHost();
+            await _expand();
+        };
+        panel.Children.Add(expand);
 
         return panel;
     }

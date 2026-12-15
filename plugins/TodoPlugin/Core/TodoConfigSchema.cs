@@ -25,6 +25,7 @@ public static class TodoConfigSchema
                 {
                     TodoKeys.AutoImport,
                     TodoKeys.Cron,
+                    TodoKeys.DevopsEnabled,
                 },
             },
             new()
@@ -63,6 +64,14 @@ public static class TodoConfigSchema
                     new() { Label = t("CronInterval120"), Value = "0 */2 * * *" },
                     new() { Label = t("CronInterval240"), Value = "0 */4 * * *" },
                 },
+            },
+            new()
+            {
+                Key = TodoKeys.DevopsEnabled,
+                Label = t("DevopsEnabledLabel"),
+                Type = PluginConfigFieldType.Boolean,
+                DefaultValue = "true",
+                Description = t("DevopsEnabledDesc"),
             },
             new()
             {

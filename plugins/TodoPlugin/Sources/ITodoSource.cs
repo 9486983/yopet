@@ -36,6 +36,9 @@ public sealed class TodoSourceResult
 
     public List<TodoDraft> Drafts { get; } = new();
 
+    /// <summary>本次读到的邮件汇总（含原文信息），供工作区做邮件 ↔ 票据关联。</summary>
+    public List<TodoPlugin.Summarization.MailSummary> Summaries { get; } = new();
+
     public List<string> Warnings { get; } = new();
 
     /// <summary>同事回复已修复/已解决的邮件 SourceKey；导入后把已有待办置为 Done。</summary>

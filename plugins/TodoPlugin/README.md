@@ -1,6 +1,6 @@
 # TodoPlugin · 个人待办
 
-把 **已登录的 Outlook Web** 邮件和手动输入统一整理成个人待办清单。
+把 **Azure DevOps 最近更新的票据**、**已登录的 Outlook Web** 邮件和手动输入统一整理成个人待办清单。
 
 ## 功能
 
@@ -8,9 +8,32 @@
 - **日期筛选**：按「这条记录加入应用的日期」筛选（不是邮件收到时间，也不是截止日期），默认今天；日期旁显示健康色：全部完成 = 绿，高优先级已完成但仍有未完成 = 黄，任意高优先级未完成 = 红；点开月历后每一天也按同样规则着色
 - **新增 / 编辑**：和清单同宽的表单，Arc 输入框 + 状态/优先级选择器，编辑标题、描述、状态、优先级、截止日期、标签
 - **完成 / 重新打开 / 删除**：列表行内一键操作
-- **从 Outlook Web 导入**：读取收件箱 + 已发送，把需要本人行动的邮件提炼成待办
+- **同步数据**：一次同步 Azure DevOps 票据与 Outlook Web 邮件，自动做语义关联去重
+- **待办工作区（大页面）**：点待办看板右上角放大按钮进入；左侧为「票据 + 尚未关联的邮件」混合列表（支持搜索、全部/票据/邮件/我负责筛选），右侧为票据或邮件详情（描述、评论、关联邮件、跳转 DevOps / Outlook）
 - **导出日报**：把已有待办生成 `todo-YYYY-MM-DD.md` 并打开（不是导出邮件）
-- **定时导入**：每天按设定时间自动读取 Outlook Web（默认关闭）
+- **定时导入**：每天按设定时间自动同步（默认关闭）
+
+## 数据源：Azure DevOps
+
+- 读取项目里「最近更新」的工作项（WIQL 按 `System.ChangedDate` 倒序，默认最近 14 天，最多 100 条），并批量取字段与评论
+- 认证优先使用本机 `az login`（`az account get-access-token` 换取 Azure DevOps 令牌，不落盘密钥）；也可以设置环境变量 `YOPET_DEVOPS_PAT` / `AZURE_DEVOPS_EXT_PAT`，或高级配置项 `todo_devops_pat`
+- 默认组织 `1IVCProjectTeam`、项目 `PLM - Product Lifecycle Management`，可用高级配置 `todo_devops_org` / `todo_devops_project` / `todo_devops_days` 覆盖
+- 票据进入待办时以 `devops:{org}/{project}:{id}` 为 `SourceKey`，标题带 `#编号`；DevOps 状态为 Closed/Done/Removed 时同步关闭对应待办
+
+## 语义关联与去重（工作区）
+
+```text
+Azure DevOps 票据 ─┐
+                   ├─→ TicketEmailLinker ─→ TicketEmailLink[] ─→ WorkspaceQuery
+Outlook 邮件 ──────┘     ① 显式编号              │
+                          ② AI 语义                ├─ 已关联票据的邮件：挂在票据下，不再单独出现
+                          ③ 关键词/编号/标题回退   └─ 未关联票据的邮件：作为独立「邮件主体」展示
+```
+
+- **以 DevOps 数据为准**：票据是主体；邮件一旦绑定到票据，工作区与待办清单都不再重复出现该邮件（未完成的邮件待办会被吸收，已完成的保留作历史）
+- **邮件先独立、票据出现后绑定**：每次同步都会用全部票据重新匹配已存的邮件，DevOps 新出现的票据会自动认领之前独立的邮件
+- 关联证据随链接保存（`explicit` / `ai` / `keyword`、置信度、原因），右侧「关联邮件」里可见
+- 邮件与票据的快照、关联表存在 `yopet_todo_workspace.json`（与待办文件同目录），原子写入
 
 ## 数据源：Outlook Web
 
@@ -67,6 +90,17 @@ Outlook Web / 手动 / 后续来源
 ### 新增一个来源
 
 在 `Sources/` 下实现 `ITodoSource`（无参构造），插件启动时会通过 `TodoSourceRegistry` 自动发现。不需要改存储、列表或编辑页。
+
+### 目录结构
+
+```text
+Core/        统一模型与配置（TodoItem / TodoStore / TodoOptions，HtmlText）
+Sources/     ITodoSource 与 Outlook Web 来源
+Devops/      Azure DevOps 客户端、认证、工作项模型与草稿映射
+Workspace/   工作区模型 / 存储 / 语义关联器 / 同步服务
+Views/       TodoBoardView（小看板）、TodoWorkspaceView（大页面）、
+             TicketDetailView / EmailDetailView / WorkspaceEntryCard 等 UserControl
+```
 
 ## AI 能力：由 Quota Board 统一提供
 

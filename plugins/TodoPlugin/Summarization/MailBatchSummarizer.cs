@@ -61,6 +61,7 @@ public static class MailBatchSummarizer
         foreach (var summary in summaries)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            result.Summaries.Add(summary);
 
             // 已有待办对应的邮件如果被同事回复“已修复/已解决”，导入时自动置为 Done。
             // 会话后续被归为 FYI（例如只是回复同事、无需本人行动）也视为闭环。

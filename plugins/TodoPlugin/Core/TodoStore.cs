@@ -237,6 +237,31 @@ public sealed class TodoStore
         }
     }
 
+    /// <summary>
+    /// 邮件一旦绑定到 DevOps 票据，以票据为准：把之前由这些邮件生成的未完成待办吸收掉，
+    /// 避免待办清单里同时出现「邮件待办」和「同名票据」两条重复项。已完成/已取消的保留作历史。
+    /// </summary>
+    public int RemoveActiveBySourceKeys(IEnumerable<string> sourceKeys, DateTimeOffset now)
+    {
+        var keys = sourceKeys
+            .Where(key => !string.IsNullOrWhiteSpace(key))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (keys.Count == 0) return 0;
+
+        lock (_gate)
+        {
+            var items = LoadUnsafe();
+            var removed = items.RemoveAll(item =>
+                !TodoStatus.IsClosed(item.Status)
+                && keys.Contains(item.SourceKey));
+
+            if (removed == 0) return 0;
+
+            SaveUnsafe(items);
+            return removed;
+        }
+    }
+
     private static bool IsThreadFollowUp(TodoItem existing, TodoDraft draft)
     {
         if (!string.Equals(existing.Source, "email", StringComparison.OrdinalIgnoreCase)
