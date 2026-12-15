@@ -19,7 +19,8 @@ public sealed class TicketDetailView : UserControl
         IReadOnlyList<WorkspaceEmail> linkedEmails,
         IReadOnlyList<TicketEmailLink> links,
         Func<string, string> localize,
-        Func<string, Task> openUrl)
+        Func<string, Task> openUrl,
+        Action? onCollapse = null)
     {
         var t = localize ?? throw new ArgumentNullException(nameof(localize));
         _ = openUrl;
@@ -67,10 +68,40 @@ public sealed class TicketDetailView : UserControl
             if (!string.IsNullOrWhiteSpace(ticket.Url)) await openUrl(ticket.Url);
         };
 
+        var topActions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        if (onCollapse is not null)
+        {
+            var collapseButton = new TKCode.Arc.Button
+            {
+                Variant = ButtonVariant.Ghost,
+                Size = ControlSize.Small,
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 4,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children =
+                    {
+                        WorkspaceUi.Icon(LucideIconKind.PanelRightClose, 12, ArcDesignTokenKind.TextSecondary),
+                        WorkspaceUi.Text(t("CollapseDetail"), ArcDesignTokenKind.TextSecondary, ArcDesignTokenKind.TypeXS),
+                    },
+                },
+            };
+            ToolTip.SetTip(collapseButton, t("CollapseDetailTip"));
+            collapseButton.Click += (_, _) => onCollapse();
+            topActions.Children.Add(collapseButton);
+        }
+        topActions.Children.Add(openButton);
+
         Grid.SetColumn(badges, 0);
-        Grid.SetColumn(openButton, 1);
+        Grid.SetColumn(topActions, 1);
         top.Children.Add(badges);
-        top.Children.Add(openButton);
+        top.Children.Add(topActions);
         root.Children.Add(top);
 
         // ── 标题 ──

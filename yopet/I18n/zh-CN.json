@@ -860,7 +860,9 @@
       "MailSentTitle": "邮件已发送",
       "RecipientsRequired": "请先填写收件人。",
       "SelectForReport": "勾选用于汇报邮件",
-      "SelectedCountFmt": "已选 {0} 项"
+      "SelectedCountFmt": "已选 {0} 项",
+      "CollapseDetail": "收起明细",
+      "CollapseDetailTip": "收起右侧明细，回到票据列表"
     },
     "Theme": {
       "Label": "主题",

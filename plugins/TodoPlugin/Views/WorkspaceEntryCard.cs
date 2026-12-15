@@ -20,7 +20,8 @@ public sealed class WorkspaceEntryCard : UserControl
         bool selected,
         Action<string> onSelect,
         bool isChecked = false,
-        Action<string, bool>? onCheckedChanged = null)
+        Action<string, bool>? onCheckedChanged = null,
+        bool inlineTitle = false)
     {
         var t = localize ?? throw new ArgumentNullException(nameof(localize));
 
@@ -33,27 +34,43 @@ public sealed class WorkspaceEntryCard : UserControl
         };
         ArcTokens.Bind(accent, Border.BackgroundProperty, entry.IsTicket ? StateAccent(entry) : AccentColor(entry));
 
-        var content = new StackPanel { Spacing = 5 };
+        var content = new StackPanel { Spacing = 3 };
 
-        // 顶部：勾选框（用于汇报邮件）/ 类型 / 编号 / 状态 + 时间
-        var top = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        // 顶部：勾选框（用于汇报邮件）/ 类型 / 编号 / 状态 + 标题（宽视图同行）+ 时间
+        var top = new Grid
+        {
+            ColumnDefinitions = inlineTitle
+                ? new ColumnDefinitions("Auto,Auto,*,Auto")
+                : new ColumnDefinitions("Auto,*,Auto"),
+        };
         var checkbox = new TKCode.Arc.Checkbox
         {
             IsChecked = isChecked,
             Content = null,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 4, 0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            // Arc Checkbox 的 44px 点击热区会撑高整行；这里用 22×22 的裁切容器只露出中间的 18px 勾选框
+            Margin = new Thickness(-11, -11, 0, 0),
         };
         ToolTip.SetTip(checkbox, t("SelectForReport"));
         checkbox.IsCheckedChanged += (_, _) => onCheckedChanged?.Invoke(entry.Key, checkbox.IsChecked == true);
         checkbox.PointerPressed += (_, e) => e.Handled = true;
-        Grid.SetColumn(checkbox, 0);
-        top.Children.Add(checkbox);
+        var checkboxHost = new Border
+        {
+            Width = 22,
+            Height = 22,
+            ClipToBounds = true,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 2, 0),
+            Child = checkbox,
+        };
+        Grid.SetColumn(checkboxHost, 0);
+        top.Children.Add(checkboxHost);
 
         var badges = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 5,
+            Spacing = 4,
             VerticalAlignment = VerticalAlignment.Center,
         };
 
@@ -78,48 +95,57 @@ public sealed class WorkspaceEntryCard : UserControl
         time.HorizontalAlignment = HorizontalAlignment.Right;
         time.Margin = new Thickness(6, 0, 0, 0);
 
-        Grid.SetColumn(badges, 1);
-        Grid.SetColumn(time, 2);
-        top.Children.Add(badges);
-        top.Children.Add(time);
-        content.Children.Add(top);
-
-        // 标题（最多两行）
+        // 标题（紧凑列表：小一号字体；宽视图里与类型/编号同行，窄视图最多两行）
         var title = WorkspaceUi.Text(
             entry.Title,
             entry.IsClosed ? ArcDesignTokenKind.TextMuted : ArcDesignTokenKind.Foreground,
-            ArcDesignTokenKind.TypeBase,
+            ArcDesignTokenKind.TypeSM,
             semibold: !entry.IsClosed,
-            wrap: true);
-        title.MaxLines = 2;
+            wrap: !inlineTitle);
+        title.MaxLines = inlineTitle ? 1 : 2;
         title.TextTrimming = TextTrimming.CharacterEllipsis;
-        content.Children.Add(title);
 
-        // 底部：负责人 / 发件人 + 关联邮件 / 标签
+        Grid.SetColumn(badges, 1);
+        if (inlineTitle)
+        {
+            title.Margin = new Thickness(8, 0, 0, 0);
+            title.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(title, 2);
+            Grid.SetColumn(time, 3);
+            top.Children.Add(badges);
+            top.Children.Add(title);
+            top.Children.Add(time);
+        }
+        else
+        {
+            Grid.SetColumn(time, 2);
+            top.Children.Add(badges);
+            top.Children.Add(time);
+        }
+        content.Children.Add(top);
+        if (!inlineTitle) content.Children.Add(title);
+
+        // 底部：负责人 / 发件人 + 关联邮件 / 标签（去掉大头像，保持行高紧凑）
         var bottom = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         var left = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 5,
+            Spacing = 4,
             VerticalAlignment = VerticalAlignment.Center,
         };
 
         if (entry.Ticket is { } owner)
         {
             var name = string.IsNullOrWhiteSpace(owner.AssignedTo) ? t("Unassigned") : owner.AssignedTo;
-            left.Children.Add(new TKCode.Arc.Avatar
-            {
-                DisplayName = name,
-                Size = AvatarSize.Small,
-            });
+            left.Children.Add(WorkspaceUi.Icon(LucideIconKind.User, 10, ArcDesignTokenKind.TextMuted));
             left.Children.Add(WorkspaceUi.Text(name, ArcDesignTokenKind.TextSecondary, ArcDesignTokenKind.TypeXS));
 
             if (entry.LinkedEmails.Count > 0)
             {
                 var pill = new Border
                 {
-                    Padding = new Thickness(6, 1, 6, 1),
-                    Margin = new Thickness(4, 0, 0, 0),
+                    Padding = new Thickness(5, 0, 5, 0),
+                    Margin = new Thickness(3, 0, 0, 0),
                     VerticalAlignment = VerticalAlignment.Center,
                     Child = new StackPanel
                     {
@@ -127,7 +153,7 @@ public sealed class WorkspaceEntryCard : UserControl
                         Spacing = 3,
                         Children =
                         {
-                            WorkspaceUi.Icon(LucideIconKind.Mail, 10, ArcDesignTokenKind.Accent),
+                            WorkspaceUi.Icon(LucideIconKind.Mail, 9, ArcDesignTokenKind.Accent),
                             WorkspaceUi.Text(
                                 string.Format(t("LinkedCountFmt"), entry.LinkedEmails.Count),
                                 ArcDesignTokenKind.Accent,
@@ -143,11 +169,7 @@ public sealed class WorkspaceEntryCard : UserControl
         else if (entry.Email is { } mail)
         {
             var name = DisplayName(mail.From);
-            left.Children.Add(new TKCode.Arc.Avatar
-            {
-                DisplayName = name,
-                Size = AvatarSize.Small,
-            });
+            left.Children.Add(WorkspaceUi.Icon(LucideIconKind.Mail, 10, ArcDesignTokenKind.Accent));
             left.Children.Add(WorkspaceUi.Text(name, ArcDesignTokenKind.TextSecondary, ArcDesignTokenKind.TypeXS));
         }
 
@@ -170,7 +192,7 @@ public sealed class WorkspaceEntryCard : UserControl
         var grid = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-            ColumnSpacing = 9,
+            ColumnSpacing = 7,
         };
         Grid.SetColumn(accent, 0);
         Grid.SetColumn(content, 1);
@@ -179,7 +201,7 @@ public sealed class WorkspaceEntryCard : UserControl
 
         var surface = new Border
         {
-            Padding = new Thickness(10, 9, 10, 9),
+            Padding = new Thickness(8, 6, 8, 6),
             BorderThickness = new Thickness(selected ? 1.5 : 1),
             Child = grid,
             Cursor = new Cursor(StandardCursorType.Hand),

@@ -464,13 +464,51 @@ public class TodoWorkspaceTests
         Assert.Equal(2, logical.OfType<WorkspaceEntryCard>().Count());
         Assert.Single(logical.OfType<TKCode.Arc.SearchField>());
         Assert.Single(logical.OfType<TKCode.Arc.SegmentedControl>());
+        Assert.Equal(2, logical.OfType<TKCode.Arc.Select>().Count());
+        Assert.Equal(2, logical.OfType<TKCode.Arc.Checkbox>().Count());
+
+        // 默认收起明细：只显示票据列表
+        Assert.False(view.IsDetailOpen);
+        Assert.Empty(logical.OfType<TicketDetailView>());
+        Assert.Empty(logical.OfType<TKCode.Arc.Tabs>());
+
+        // 点击条目后才展开右侧明细
+        var ticketKey = WorkspaceQuery.Build(state).Entries.First(entry => entry.IsTicket).Key;
+        view.OpenDetail(ticketKey);
+        logical = view.GetLogicalDescendants().ToList();
+        Assert.True(view.IsDetailOpen);
+        Assert.Single(logical.OfType<TicketDetailView>());
         Assert.Single(logical.OfType<TKCode.Arc.Tabs>());
         Assert.NotEmpty(logical.OfType<TKCode.Arc.ScrollArea>());
         Assert.NotEmpty(logical.OfType<TKCode.Arc.Badge>());
         Assert.NotEmpty(logical.OfType<TKCode.Arc.Markdown>());
         Assert.NotEmpty(logical.OfType<TKCode.Arc.Button>());
-        Assert.Equal(2, logical.OfType<TKCode.Arc.Select>().Count());
-        Assert.Equal(2, logical.OfType<TKCode.Arc.Checkbox>().Count());
+
+        // 收起明细后回到列表视图
+        view.CollapseDetail();
+        logical = view.GetLogicalDescendants().ToList();
+        Assert.False(view.IsDetailOpen);
+        Assert.Empty(logical.OfType<TicketDetailView>());
+        Assert.Equal(2, logical.OfType<WorkspaceEntryCard>().Count());
+    }
+
+    [AvaloniaFact]
+    public void Ticket_detail_collapse_button_invokes_callback()
+    {
+        var collapsed = false;
+        var detail = new TicketDetailView(
+            Ticket(),
+            Array.Empty<WorkspaceEmail>(),
+            Array.Empty<TicketEmailLink>(),
+            key => key,
+            _ => Task.CompletedTask,
+            () => collapsed = true);
+
+        var collapseButton = detail.GetLogicalDescendants().OfType<TKCode.Arc.Button>()
+            .First(button => button.GetLogicalDescendants().OfType<TextBlock>().Any(text => text.Text == "CollapseDetail"));
+        collapseButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+
+        Assert.True(collapsed);
     }
 
     // ──────────────────────────────────────────────

@@ -41,6 +41,8 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
     private readonly TextBlock _selectionText;
     private readonly StackPanel _listPanel;
     private readonly ContentControl _detailHost;
+    private readonly Border _detailFrame;
+    private readonly Grid _root;
 
     private readonly HashSet<string> _checkedKeys = new(StringComparer.Ordinal);
 
@@ -50,6 +52,7 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
     private string _stateFilter = WorkspaceDefaults.FilterDefault;
     private string _query = "";
     private string? _selectedKey;
+    private bool _detailOpen;
     private bool _syncing;
     private bool _updatingFilterSelects;
 
@@ -74,15 +77,16 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
         };
-        var detailFrame = new Border
+        _detailFrame = new Border
         {
             Padding = new Thickness(16),
             BorderThickness = new Thickness(1),
             Child = _detailHost,
+            IsVisible = false,
         };
-        ArcTokens.Bind(detailFrame, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceMuted);
-        ArcTokens.Bind(detailFrame, Border.BorderBrushProperty, ArcDesignTokenKind.BorderSubtle);
-        detailFrame.BindCornerRadius(ArcDesignTokenKind.RadiusPanel);
+        ArcTokens.Bind(_detailFrame, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceMuted);
+        ArcTokens.Bind(_detailFrame, Border.BorderBrushProperty, ArcDesignTokenKind.BorderSubtle);
+        _detailFrame.BindCornerRadius(ArcDesignTokenKind.RadiusPanel);
 
         // ── 左侧：同步信息 / 搜索 / 筛选 / 列表 ──
         _syncInfo = WorkspaceUi.Text(_t("WorkspaceNeverSynced"), ArcDesignTokenKind.TextMuted, ArcDesignTokenKind.TypeXS);
@@ -236,19 +240,20 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
         left.Children.Add(listScroll);
         left.Children.Add(_selectionBar);
 
-        var root = new Grid
+        // 默认只看票据列表（明细收起）；点击条目后才展开右侧明细
+        _root = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("392,*"),
-            ColumnSpacing = 14,
+            ColumnDefinitions = new ColumnDefinitions("*,0"),
+            ColumnSpacing = 0,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
         };
         Grid.SetColumn(left, 0);
-        Grid.SetColumn(detailFrame, 1);
-        root.Children.Add(left);
-        root.Children.Add(detailFrame);
+        Grid.SetColumn(_detailFrame, 1);
+        _root.Children.Add(left);
+        _root.Children.Add(_detailFrame);
 
-        Content = root;
+        Content = _root;
 
         // ── 标题行右侧操作：收起回列表 + 立即同步 ──
         _headerActions = new StackPanel
@@ -307,22 +312,62 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
 
     public bool IsOpen => TopLevel.GetTopLevel(this) is not null;
 
+    public bool IsDetailOpen => _detailOpen;
+
     public void Reload()
     {
         _snapshot = _load();
         var alive = _snapshot.Entries.Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
         _checkedKeys.RemoveWhere(key => !alive.Contains(key));
 
+        if (_detailOpen && (_selectedKey is null || _snapshot.Find(_selectedKey) is null))
+        {
+            _detailOpen = false;
+            _selectedKey = null;
+        }
+        if (!_detailOpen) _selectedKey = null;
+
         RenderFilterSelects();
         RenderSegments();
         RenderSyncInfo();
         UpdateSelectionBar();
-
-        if (_selectedKey is null || _snapshot.Find(_selectedKey) is null)
-            _selectedKey = VisibleEntries().FirstOrDefault()?.Key;
-
+        ApplyDetailLayout();
         RenderList();
         RenderDetail();
+    }
+
+    private void ApplyDetailLayout()
+    {
+        _detailFrame.IsVisible = _detailOpen;
+        _root.ColumnDefinitions = _detailOpen
+            ? new ColumnDefinitions("392,*")
+            : new ColumnDefinitions("*,0");
+        _root.ColumnSpacing = _detailOpen ? 14 : 0;
+    }
+
+    /// <summary>点击条目：展开右侧明细并显示该条目。</summary>
+    public void OpenDetail(string key)
+    {
+        if (_snapshot.Find(key) is null) return;
+        if (_detailOpen && string.Equals(_selectedKey, key, StringComparison.Ordinal)) return;
+
+        _selectedKey = key;
+        _detailOpen = true;
+        ApplyDetailLayout();
+        RenderList();
+        RenderDetail();
+    }
+
+    /// <summary>收起右侧明细，回到全宽的票据列表视图。</summary>
+    public void CollapseDetail()
+    {
+        if (!_detailOpen) return;
+
+        _detailOpen = false;
+        _selectedKey = null;
+        ApplyDetailLayout();
+        _detailHost.Content = null;
+        RenderList();
     }
 
     private void RenderFilterSelects()
@@ -508,40 +553,41 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
                 selected: string.Equals(entry.Key, _selectedKey, StringComparison.Ordinal),
                 onSelect: SelectEntry,
                 isChecked: _checkedKeys.Contains(entry.Key),
-                onCheckedChanged: OnEntryCheckedChanged));
+                onCheckedChanged: OnEntryCheckedChanged,
+                inlineTitle: !_detailOpen));
         }
     }
 
-    private void SelectEntry(string key)
-    {
-        if (string.Equals(_selectedKey, key, StringComparison.Ordinal)) return;
-        _selectedKey = key;
-        RenderList();
-        RenderDetail();
-    }
+    private void SelectEntry(string key) => OpenDetail(key);
 
     private void RenderDetail()
     {
+        if (!_detailOpen || _selectedKey is null)
+        {
+            _detailHost.Content = null;
+            return;
+        }
+
         var entry = _snapshot.Find(_selectedKey);
         if (entry is null)
         {
-            _detailHost.Content = BuildEmptyDetail();
+            _detailHost.Content = null;
             return;
         }
 
         if (entry.Ticket is { } ticket)
         {
-            _detailHost.Content = new TicketDetailView(ticket, entry.LinkedEmails, entry.Links, _t, _openUrl);
+            _detailHost.Content = new TicketDetailView(ticket, entry.LinkedEmails, entry.Links, _t, _openUrl, CollapseDetail);
             return;
         }
 
         if (entry.Email is { } email)
         {
-            _detailHost.Content = new EmailDetailView(email, _t, _openUrl);
+            _detailHost.Content = new EmailDetailView(email, _t, _openUrl, CollapseDetail);
             return;
         }
 
-        _detailHost.Content = BuildEmptyDetail();
+        _detailHost.Content = null;
     }
 
     private Control BuildEmptyDetail()
