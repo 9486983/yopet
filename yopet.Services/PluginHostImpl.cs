@@ -62,7 +62,7 @@ public class PluginHostImpl : IPluginHost,
     /// <summary>显示气泡文字的 UI 回调</summary>
     public Action<string, string>? OnShowThought { get; set; }
 
-    /// <summary>队列消息展示回调（由 Queue 消费者调用，不触发自动隐藏）</summary>
+    /// <summary>队列消息展示回调（由 Queue 消费者调用；每条消息展示 DurationMs 后会触发 <see cref="OnHideThought"/>）</summary>
     public Action<string, string>? OnShowQueuedThought { get; set; }
 
     /// <summary>隐藏气泡回调</summary>
@@ -254,8 +254,13 @@ public class PluginHostImpl : IPluginHost,
                     await Task.Delay(msg.DurationMs).ConfigureAwait(false);
                 }
                 catch { /* 单条消息失败不影响后续 */ }
+                finally
+                {
+                    // 每条消息到时后都要收起气泡；之前只在队列循环结束后才隐藏，
+                    // 而队列永远不会 Complete，导致最后一条消息一直挂在屏幕上不消失。
+                    OnHideThought?.Invoke();
+                }
             }
-            OnHideThought?.Invoke();
         }
         catch { /* 消费者崩溃时静默恢复：下一次入队会重新拉起 */ }
     }
