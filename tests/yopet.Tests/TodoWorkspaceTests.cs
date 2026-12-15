@@ -469,6 +469,203 @@ public class TodoWorkspaceTests
         Assert.NotEmpty(logical.OfType<TKCode.Arc.Badge>());
         Assert.NotEmpty(logical.OfType<TKCode.Arc.Markdown>());
         Assert.NotEmpty(logical.OfType<TKCode.Arc.Button>());
+        Assert.Equal(2, logical.OfType<TKCode.Arc.Select>().Count());
+        Assert.Equal(2, logical.OfType<TKCode.Arc.Checkbox>().Count());
+    }
+
+    // ──────────────────────────────────────────────
+    //  默认类型 / 状态筛选
+    // ──────────────────────────────────────────────
+
+    [Fact]
+    public void Default_filters_prioritize_common_types_and_actionable_states()
+    {
+        Assert.True(WorkspaceDefaults.IsDefaultType("Bug"));
+        Assert.True(WorkspaceDefaults.IsDefaultType("Defect"));
+        Assert.True(WorkspaceDefaults.IsDefaultType("Requirement"));
+        Assert.False(WorkspaceDefaults.IsDefaultType("Test Case"));
+
+        foreach (var state in new[] { "Active", "Failed", "Fixed", "In Progress", "New", "Not Started" })
+            Assert.True(WorkspaceDefaults.IsDefaultState(state), state);
+
+        Assert.False(WorkspaceDefaults.IsDefaultState("Retest"));
+        Assert.False(WorkspaceDefaults.IsDefaultState("Resolved"));
+        Assert.False(WorkspaceDefaults.IsDefaultState("Closed"));
+
+        Assert.True(WorkspaceDefaults.MatchesTicket(Ticket(), WorkspaceDefaults.FilterDefault, WorkspaceDefaults.FilterDefault));
+        var retest = Ticket();
+        retest.State = "Retest";
+        Assert.False(WorkspaceDefaults.MatchesTicket(retest, WorkspaceDefaults.FilterDefault, WorkspaceDefaults.FilterDefault));
+        Assert.True(WorkspaceDefaults.MatchesTicket(retest, WorkspaceDefaults.FilterDefault, "Retest"));
+        Assert.True(WorkspaceDefaults.MatchesTicket(retest, WorkspaceDefaults.FilterAll, WorkspaceDefaults.FilterAll));
+
+        var testCase = Ticket();
+        testCase.WorkItemType = "Test Case";
+        Assert.False(WorkspaceDefaults.MatchesTicket(testCase, WorkspaceDefaults.FilterDefault, WorkspaceDefaults.FilterDefault));
+        Assert.True(WorkspaceDefaults.MatchesTicket(testCase, "Test Case", WorkspaceDefaults.FilterDefault));
+
+        var typeOptions = WorkspaceDefaults.BuildTypeOptions(new[] { Ticket(), testCase });
+        Assert.Equal("Bug", typeOptions[0]);
+        Assert.Contains("Test Case", typeOptions);
+        var stateOptions = WorkspaceDefaults.BuildStateOptions(new[] { retest });
+        Assert.Contains("Retest", stateOptions);
+        Assert.Equal("Active", stateOptions[0]);
+    }
+
+    [AvaloniaFact]
+    public void Workspace_view_applies_default_ticket_filter_and_can_switch_to_retest()
+    {
+        var active = Ticket(21501, "Active bug on BOM");
+        var retest = Ticket(21502, "Retest bug on quotation");
+        retest.State = "Retest";
+        retest.ChangedAt = Now.AddMinutes(-1);
+        var testCase = Ticket(21503, "Test case item");
+        testCase.WorkItemType = "Test Case";
+        testCase.ChangedAt = Now.AddMinutes(-2);
+        var email = Email("mail-9", "Standalone email", "No ticket yet.");
+
+        var state = new WorkspaceState
+        {
+            MyEmail = "Yue.Zhuo@ivcinc.com",
+            Tickets = new List<DevopsTicket> { active, retest, testCase },
+            Emails = new List<WorkspaceEmail> { email },
+        };
+
+        var view = new TodoWorkspaceView(
+            () => WorkspaceQuery.Build(state),
+            key => key,
+            () => Task.CompletedTask,
+            _ => Task.CompletedTask,
+            () => Task.CompletedTask);
+        view.Reload();
+
+        // 默认：Bug/Active + 独立邮件；Retest 和 Test Case 暂不显示
+        var cards = view.GetLogicalDescendants().OfType<WorkspaceEntryCard>().ToList();
+        Assert.Equal(2, cards.Count);
+        Assert.Contains(cards, card => card.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text == "Active bug on BOM"));
+        Assert.Contains(cards, card => card.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text == "Standalone email"));
+
+        // 状态切到 Retest：显示 Retest 票据 + 独立邮件，Test Case 仍被默认类型挡住
+        var selects = view.GetLogicalDescendants().OfType<TKCode.Arc.Select>().ToList();
+        var stateSelect = selects[1];
+        var stateOptions = stateSelect.ItemsSource!.Cast<SelectOption>().ToList();
+        var retestIndex = stateOptions.FindIndex(option =>
+            string.Equals(option.Value?.ToString(), "Retest", StringComparison.OrdinalIgnoreCase));
+        Assert.True(retestIndex >= 0);
+        stateSelect.SelectedIndex = retestIndex;
+
+        cards = view.GetLogicalDescendants().OfType<WorkspaceEntryCard>().ToList();
+        Assert.Equal(2, cards.Count);
+        Assert.Contains(cards, card => card.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text == "Retest bug on quotation"));
+    }
+
+    // ──────────────────────────────────────────────
+    //  汇报邮件
+    // ──────────────────────────────────────────────
+
+    [Fact]
+    public void Report_email_builder_parses_recipients_and_appends_selected_items()
+    {
+        Assert.Equal(new[] { "a@x.com", "b@y.com" }, ReportEmailBuilder.ParseAddresses("a@x.com; b@y.com, a@x.com"));
+        Assert.Empty(ReportEmailBuilder.ParseAddresses("not-an-email"));
+
+        var ticket = Ticket(21506, "【Aubrey】 487499 Approvers");
+        ticket.State = "Fixed";
+        ticket.Tags.Add("X");
+        var entry = new WorkspaceEntry { Key = "ticket:21506", Ticket = ticket, ActivityAt = Now };
+        var emailEntry = new WorkspaceEntry { Key = "email:m9", Email = Email("m9", "Follow up <b>email</b>"), ActivityAt = Now };
+
+        var report = ReportEmailBuilder.Build(
+            new[] { entry, emailEntry },
+            "lead@ivcinc.com; colleague@ivcinc.com",
+            "cc@ivcinc.com",
+            "",
+            "今天处理了以下内容：\n请查收。",
+            Now);
+
+        Assert.Equal(new[] { "lead@ivcinc.com", "colleague@ivcinc.com" }, report.To);
+        Assert.Equal(new[] { "cc@ivcinc.com" }, report.Cc);
+        Assert.Contains("2026-12-15", report.Subject);
+        Assert.Contains("今天处理了以下内容", report.PlainBody);
+        Assert.Contains("处理明细（2 项）", report.PlainBody);
+        Assert.Contains("#21506", report.PlainBody);
+        Assert.Contains("[Fixed]", report.PlainBody);
+        Assert.Contains(ticket.Url, report.PlainBody);
+        Assert.Contains("Follow up &lt;b&gt;email&lt;/b&gt;", report.HtmlBody);
+        Assert.DoesNotContain("<b>email</b>", report.HtmlBody);
+    }
+
+    [Fact]
+    public void Report_email_suggests_assignees_without_self()
+    {
+        var ticket = Ticket();
+        ticket.AssignedEmail = "Tina.Willis@ivcinc.com";
+        var entry = new WorkspaceEntry { Key = "ticket:21468", Ticket = ticket, ActivityAt = Now };
+        var mine = Ticket(21469);
+        mine.AssignedEmail = "Yue.Zhuo@ivcinc.com";
+        var mineEntry = new WorkspaceEntry { Key = "ticket:21469", Ticket = mine, ActivityAt = Now };
+
+        var suggested = ReportEmailBuilder.SuggestRecipients(new[] { entry, mineEntry }, "Yue.Zhuo@ivcinc.com");
+
+        Assert.DoesNotContain("Yue.Zhuo@ivcinc.com", suggested);
+        Assert.Contains("Tina.Willis@ivcinc.com", suggested);
+    }
+
+    [Fact]
+    public void Mail_sender_builds_outlook_compose_and_mailto_links()
+    {
+        var entry = new WorkspaceEntry { Key = "ticket:21506", Ticket = Ticket(21506, "Approvers issue"), ActivityAt = Now };
+        var report = ReportEmailBuilder.Build(new[] { entry }, "lead@ivcinc.com", "cc@ivcinc.com", "Report", "Body text", Now);
+
+        var compose = TodoPlugin.Outlook.OutlookMailSender.BuildComposeUrl(report);
+        Assert.StartsWith("https://outlook.cloud.microsoft/mail/deeplink/compose?", compose);
+        Assert.Contains("to=lead%40ivcinc.com", compose);
+        Assert.Contains("cc=cc%40ivcinc.com", compose);
+        Assert.Contains("subject=Report", compose);
+        Assert.Contains("body=", compose);
+
+        var mailto = TodoPlugin.Outlook.OutlookMailSender.BuildMailtoUri(report);
+        Assert.StartsWith("mailto:lead@ivcinc.com?", mailto);
+        Assert.Contains("cc=cc%40ivcinc.com", mailto);
+        Assert.Contains("subject=Report", mailto);
+    }
+
+    [AvaloniaFact]
+    public async Task Compose_view_sends_report_with_typed_body_and_selected_items()
+    {
+        var ticket = Ticket(21506, "Approvers issue");
+        var entry = new WorkspaceEntry { Key = "ticket:21506", Ticket = ticket, ActivityAt = Now };
+        ReportEmail? captured = null;
+        var finished = new TaskCompletionSource<SendMailResult>();
+
+        var view = new TodoReportComposeView(
+            new[] { entry },
+            "Yue.Zhuo@ivcinc.com",
+            key => key,
+            report =>
+            {
+                captured = report;
+                var result = SendMailResult.Ok("sent");
+                finished.TrySetResult(result);
+                return Task.FromResult(result);
+            });
+
+        var textBoxes = view.GetLogicalDescendants().OfType<TextBox>().ToList();
+        Assert.True(textBoxes.Count >= 4);
+        textBoxes[0].Text = "lead@ivcinc.com";
+        textBoxes[3].Text = "本轮已处理以下票据。";
+
+        var send = view.GetLogicalDescendants().OfType<TKCode.Arc.Button>()
+            .First(button => Avalonia.Automation.AutomationProperties.GetName(button) == "ComposeSend");
+        send.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+
+        var result = await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(result.Sent);
+        Assert.NotNull(captured);
+        Assert.Equal(new[] { "lead@ivcinc.com" }, captured!.To);
+        Assert.Equal("本轮已处理以下票据。", captured.UserBody);
+        Assert.Contains("#21506", captured.PlainBody);
+        Assert.Contains("Approvers issue", captured.PlainBody);
     }
 
     [AvaloniaFact]

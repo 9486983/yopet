@@ -6,6 +6,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Win32;
+using TodoPlugin.Workspace;
 
 namespace TodoPlugin.Outlook;
 
@@ -153,6 +154,115 @@ public sealed class EdgeCdpOutlookReader : IOutlookReader
                 }
             }
 
+            launched?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// 通过 Edge CDP 打开 Outlook Web 撰写页并尝试点击「发送」。
+    /// 浏览器/Edge 不可用时返回 null（上层可回退到 mailto）；找到页面但找不到发送按钮时保留草稿页让用户手动发送。
+    /// </summary>
+    public async Task<SendMailResult?> TrySendComposeAsync(string composeUrl, CancellationToken cancellationToken)
+    {
+        var edge = FindEdge();
+        if (edge is null) return null;
+
+        var profile = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "yopet", "edge-outlook");
+        Directory.CreateDirectory(profile);
+
+        Process? launched = null;
+        if (!await IsPortOpenAsync(DebugPort, cancellationToken))
+        {
+            launched = StartEdge(edge, profile);
+            if (launched is null) return null;
+        }
+
+        CdpClient? cdp = null;
+        var keepOpen = false;
+
+        try
+        {
+            var target = await WaitForTargetAsync(DebugPort, cancellationToken);
+            if (target is null) return null;
+
+            cdp = new CdpClient(target);
+            await cdp.ConnectAsync(cancellationToken);
+
+            var page = await ReadPageInfoAsync(cdp, cancellationToken);
+            if (page is null)
+            {
+                keepOpen = true;
+                return SendMailResult.Failed("Edge 页面没有返回信息");
+            }
+
+            if (IsLoginPage(page.Value.Url, page.Value.Title))
+            {
+                // 未登录：交给 mailto 回退，不在这里直接失败
+                return null;
+            }
+
+            await cdp.NavigateAsync(composeUrl, cancellationToken);
+
+            var clicked = false;
+            var sawCompose = false;
+            for (var attempt = 0; attempt < 15; attempt++)
+            {
+                await Task.Delay(attempt == 0 ? 1500 : 1000, cancellationToken);
+                var probe = await cdp.EvalAsync(OutlookDomScripts.ClickSend, cancellationToken);
+                var text = (probe.Value ?? "").Trim();
+                if (text.StartsWith("clicked", StringComparison.Ordinal))
+                {
+                    clicked = true;
+                    break;
+                }
+                if (text == "login") return null;
+                if (text.StartsWith("waiting:", StringComparison.Ordinal)
+                    && int.TryParse(text["waiting:".Length..], out var editors)
+                    && editors > 0)
+                    sawCompose = true;
+            }
+
+            if (clicked)
+            {
+                await Task.Delay(1800, cancellationToken);
+                return SendMailResult.Ok("已通过 Outlook Web（Edge）发送");
+            }
+
+            if (sawCompose)
+            {
+                keepOpen = true;
+                return SendMailResult.Draft("已在 Outlook Web（Edge）打开邮件草稿，请确认内容后手动点击发送");
+            }
+
+            return null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            keepOpen = true;
+            throw;
+        }
+        catch (Exception ex)
+        {
+            keepOpen = true;
+            return SendMailResult.Failed("Edge 发送失败：" + ex.Message);
+        }
+        finally
+        {
+            if (cdp is not null)
+            {
+                if (!keepOpen)
+                {
+                    try { await cdp.CloseBrowserAsync(CancellationToken.None); } catch (Exception) { }
+                }
+                await cdp.DisposeAsync();
+            }
+
+            if (!keepOpen && launched is { HasExited: false })
+            {
+                try { launched.Kill(entireProcessTree: true); } catch (Exception) { }
+            }
             launched?.Dispose();
         }
     }

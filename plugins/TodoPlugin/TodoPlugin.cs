@@ -191,7 +191,8 @@ public sealed class TodoBoardPlugin : PluginBase
                 _workspaceView = null;
                 _ = ShowBoardAsync();
                 return Task.CompletedTask;
-            });
+            },
+            compose: ShowReportComposeAsync);
 
         _workspaceView = view;
         view.DetachedFromVisualTree += (_, _) =>
@@ -206,6 +207,44 @@ public sealed class TodoBoardPlugin : PluginBase
     {
         await ImportAsync(manual: true);
         _workspaceView?.Reload();
+    }
+
+    /// <summary>勾选已处理条目后打开汇报邮件撰写页。</summary>
+    private async Task ShowReportComposeAsync(IReadOnlyList<string> keys)
+    {
+        var host = _host;
+        if (host is null || keys.Count == 0) return;
+
+        var snapshot = WorkspaceQuery.Build(GetWorkspaceStore().Load());
+        var entries = keys
+            .Select(snapshot.Find)
+            .Where(entry => entry is not null)
+            .Select(entry => entry!)
+            .ToList();
+        if (entries.Count == 0) return;
+
+        var sender = new OutlookMailSender();
+        var view = new TodoReportComposeView(
+            entries,
+            snapshot.MyEmail,
+            T,
+            async report =>
+            {
+                var result = await sender.SendAsync(report);
+                if (result.Sent)
+                {
+                    host.ShowReaction("📧");
+                    host.ShowThought(T("MailSentTitle"), result.Message);
+                }
+                else if (result.DraftOpened)
+                {
+                    host.ShowThought(T("MailDraftTitle"), result.Message);
+                }
+
+                return result;
+            });
+
+        await host.ShowCustomViewAsync(view, T("ComposeTitle"));
     }
 
     private IReadOnlyList<TodoRowData> BuildRowData()

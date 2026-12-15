@@ -34,4 +34,30 @@ public static class OutlookDomScripts
           return String(rows.length);
         })()
         """;
+
+    /// <summary>在已打开的 Outlook Web 撰写页里点击「发送」。返回 clicked:... / waiting:... / login。</summary>
+    public const string ClickSend =
+        """
+        (() => {
+          const href = location.href || '';
+          if (href.includes('login.microsoftonline.com') || href.includes('login.live.com')) return 'login';
+          const selectors = [
+            'button[aria-label="Send"]',
+            'button[aria-label="发送"]',
+            'button[data-automationid="send"]',
+            'button[name="Send"]',
+            '[data-testid="send"]'
+          ];
+          for (const selector of selectors) {
+            const nodes = document.querySelectorAll(selector);
+            for (const node of nodes) {
+              if (node.disabled || node.getAttribute('aria-disabled') === 'true') continue;
+              node.click();
+              return 'clicked:' + selector;
+            }
+          }
+          const editors = document.querySelectorAll('[contenteditable="true"], div[role="textbox"]').length;
+          return 'waiting:' + editors;
+        })()
+        """;
 }

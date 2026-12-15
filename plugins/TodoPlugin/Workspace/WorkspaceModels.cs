@@ -230,6 +230,8 @@ public sealed class WorkspaceSnapshot
 
     public string LastNote { get; init; } = "";
 
+    public string MyEmail { get; init; } = "";
+
     public static WorkspaceSnapshot Empty { get; } = new();
 
     public WorkspaceEntry? Find(string? key) =>
@@ -329,6 +331,7 @@ public static class WorkspaceQuery
             MineCount = entries.Count(entry => entry.IsTicket && entry.IsMine),
             LastSyncAt = state.LastSyncAt,
             LastNote = state.LastNote,
+            MyEmail = myEmail,
         };
     }
 }

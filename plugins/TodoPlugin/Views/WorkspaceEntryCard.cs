@@ -18,7 +18,9 @@ public sealed class WorkspaceEntryCard : UserControl
         WorkspaceEntry entry,
         Func<string, string> localize,
         bool selected,
-        Action<string> onSelect)
+        Action<string> onSelect,
+        bool isChecked = false,
+        Action<string, bool>? onCheckedChanged = null)
     {
         var t = localize ?? throw new ArgumentNullException(nameof(localize));
 
@@ -33,8 +35,21 @@ public sealed class WorkspaceEntryCard : UserControl
 
         var content = new StackPanel { Spacing = 5 };
 
-        // 顶部：类型 / 编号 / 状态 + 时间
-        var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        // 顶部：勾选框（用于汇报邮件）/ 类型 / 编号 / 状态 + 时间
+        var top = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        var checkbox = new TKCode.Arc.Checkbox
+        {
+            IsChecked = isChecked,
+            Content = null,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 4, 0),
+        };
+        ToolTip.SetTip(checkbox, t("SelectForReport"));
+        checkbox.IsCheckedChanged += (_, _) => onCheckedChanged?.Invoke(entry.Key, checkbox.IsChecked == true);
+        checkbox.PointerPressed += (_, e) => e.Handled = true;
+        Grid.SetColumn(checkbox, 0);
+        top.Children.Add(checkbox);
+
         var badges = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -63,8 +78,8 @@ public sealed class WorkspaceEntryCard : UserControl
         time.HorizontalAlignment = HorizontalAlignment.Right;
         time.Margin = new Thickness(6, 0, 0, 0);
 
-        Grid.SetColumn(badges, 0);
-        Grid.SetColumn(time, 1);
+        Grid.SetColumn(badges, 1);
+        Grid.SetColumn(time, 2);
         top.Children.Add(badges);
         top.Children.Add(time);
         content.Children.Add(top);

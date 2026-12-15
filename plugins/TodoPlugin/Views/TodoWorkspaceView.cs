@@ -27,6 +27,7 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
     private readonly Func<Task> _sync;
     private readonly Func<string, Task> _openUrl;
     private readonly Func<Task> _collapse;
+    private readonly Func<IReadOnlyList<string>, Task> _compose;
 
     private readonly StackPanel _headerActions;
     private readonly TKCode.Arc.Button _syncButton;
@@ -34,27 +35,38 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
     private readonly TextBlock _syncInfo;
     private readonly TKCode.Arc.SearchField _search;
     private readonly TKCode.Arc.SegmentedControl _segments;
+    private readonly TKCode.Arc.Select _typeSelect;
+    private readonly TKCode.Arc.Select _stateSelect;
+    private readonly Border _selectionBar;
+    private readonly TextBlock _selectionText;
     private readonly StackPanel _listPanel;
     private readonly ContentControl _detailHost;
 
+    private readonly HashSet<string> _checkedKeys = new(StringComparer.Ordinal);
+
     private WorkspaceSnapshot _snapshot = WorkspaceSnapshot.Empty;
     private string _filter = "all";
+    private string _typeFilter = WorkspaceDefaults.FilterDefault;
+    private string _stateFilter = WorkspaceDefaults.FilterDefault;
     private string _query = "";
     private string? _selectedKey;
     private bool _syncing;
+    private bool _updatingFilterSelects;
 
     public TodoWorkspaceView(
         Func<WorkspaceSnapshot> load,
         Func<string, string> localize,
         Func<Task> sync,
         Func<string, Task> openUrl,
-        Func<Task> collapse)
+        Func<Task> collapse,
+        Func<IReadOnlyList<string>, Task>? compose = null)
     {
         _load = load ?? throw new ArgumentNullException(nameof(load));
         _t = localize ?? throw new ArgumentNullException(nameof(localize));
         _sync = sync ?? throw new ArgumentNullException(nameof(sync));
         _openUrl = openUrl ?? throw new ArgumentNullException(nameof(openUrl));
         _collapse = collapse ?? throw new ArgumentNullException(nameof(collapse));
+        _compose = compose ?? (_ => Task.CompletedTask);
 
         // ── 右侧详情容器 ──
         _detailHost = new ContentControl
@@ -84,6 +96,7 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
         _search.TextChanged += (_, _) =>
         {
             _query = (_search.Text ?? "").Trim();
+            RenderSegments();
             RenderList();
         };
 
@@ -103,6 +116,49 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
             RenderList();
         };
 
+        // 类型 / 状态筛选：默认只优先显示常见类型与待处理状态，也可切到全部或单个状态（如 Retest / Fixed）
+        _typeSelect = new TKCode.Arc.Select
+        {
+            Size = ControlSize.Small,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            MaxDropDownHeight = 260,
+        };
+        ToolTip.SetTip(_typeSelect, _t("FilterTypeDefaultTip"));
+        _typeSelect.SelectionChanged += (_, _) =>
+        {
+            if (_updatingFilterSelects) return;
+            _typeFilter = (_typeSelect.SelectedValue?.ToString() ?? WorkspaceDefaults.FilterDefault).Trim();
+            if (_typeFilter.Length == 0) _typeFilter = WorkspaceDefaults.FilterDefault;
+            RenderSegments();
+            RenderList();
+        };
+
+        _stateSelect = new TKCode.Arc.Select
+        {
+            Size = ControlSize.Small,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            MaxDropDownHeight = 260,
+        };
+        ToolTip.SetTip(_stateSelect, _t("FilterStateDefaultTip"));
+        _stateSelect.SelectionChanged += (_, _) =>
+        {
+            if (_updatingFilterSelects) return;
+            _stateFilter = (_stateSelect.SelectedValue?.ToString() ?? WorkspaceDefaults.FilterDefault).Trim();
+            if (_stateFilter.Length == 0) _stateFilter = WorkspaceDefaults.FilterDefault;
+            RenderSegments();
+            RenderList();
+        };
+
+        var filterRow = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,*"),
+            ColumnSpacing = 6,
+        };
+        Grid.SetColumn(_typeSelect, 0);
+        Grid.SetColumn(_stateSelect, 1);
+        filterRow.Children.Add(_typeSelect);
+        filterRow.Children.Add(_stateSelect);
+
         _listPanel = new StackPanel { Spacing = 6 };
 
         var listScroll = new ScrollArea
@@ -114,19 +170,71 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
             Padding = new Thickness(0, 0, 4, 0),
         };
 
+        // ── 底部勾选操作条：勾选已处理条目 → 写汇报邮件 ──
+        _selectionText = WorkspaceUi.Text("", ArcDesignTokenKind.TextSecondary, ArcDesignTokenKind.TypeXS, semibold: true);
+
+        var clearSelection = new TKCode.Arc.Button
+        {
+            Variant = ButtonVariant.Ghost,
+            Size = ControlSize.Small,
+            Height = 24,
+            MinHeight = 0,
+            Padding = new Thickness(6, 0, 6, 0),
+            Content = WorkspaceUi.Text(_t("ClearSelection"), ArcDesignTokenKind.TextSecondary, ArcDesignTokenKind.TypeXS),
+        };
+        clearSelection.Click += (_, _) =>
+        {
+            _checkedKeys.Clear();
+            UpdateSelectionBar();
+            RenderList();
+        };
+
+        var composeButton = YopetActions.Primary(_t("ComposeReport"), LucideIconKind.Send);
+        composeButton.Height = 26;
+        composeButton.MinHeight = 0;
+        composeButton.Padding = new Thickness(10, 0, 10, 0);
+        composeButton.Click += async (_, _) =>
+        {
+            if (_checkedKeys.Count == 0) return;
+            await _compose(_checkedKeys.ToList());
+        };
+
+        var selectionGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 4 };
+        Grid.SetColumn(_selectionText, 0);
+        Grid.SetColumn(clearSelection, 1);
+        Grid.SetColumn(composeButton, 2);
+        selectionGrid.Children.Add(_selectionText);
+        selectionGrid.Children.Add(clearSelection);
+        selectionGrid.Children.Add(composeButton);
+
+        _selectionBar = new Border
+        {
+            Padding = new Thickness(9, 6, 8, 6),
+            BorderThickness = new Thickness(1),
+            IsVisible = false,
+            Child = selectionGrid,
+        };
+        ArcTokens.Bind(_selectionBar, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceMuted);
+        ArcTokens.Bind(_selectionBar, Border.BorderBrushProperty, ArcDesignTokenKind.BorderSubtle);
+        _selectionBar.BindCornerRadius(ArcDesignTokenKind.RadiusControl);
+
         var left = new Grid
         {
-            RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"),
+            RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*,Auto"),
             RowSpacing = 8,
         };
         Grid.SetRow(_syncInfo, 0);
         Grid.SetRow(_search, 1);
         Grid.SetRow(_segments, 2);
-        Grid.SetRow(listScroll, 3);
+        Grid.SetRow(filterRow, 3);
+        Grid.SetRow(listScroll, 4);
+        Grid.SetRow(_selectionBar, 5);
         left.Children.Add(_syncInfo);
         left.Children.Add(_search);
         left.Children.Add(_segments);
+        left.Children.Add(filterRow);
         left.Children.Add(listScroll);
+        left.Children.Add(_selectionBar);
 
         var root = new Grid
         {
@@ -202,14 +310,93 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
     public void Reload()
     {
         _snapshot = _load();
+        var alive = _snapshot.Entries.Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
+        _checkedKeys.RemoveWhere(key => !alive.Contains(key));
+
+        RenderFilterSelects();
         RenderSegments();
         RenderSyncInfo();
+        UpdateSelectionBar();
 
         if (_selectedKey is null || _snapshot.Find(_selectedKey) is null)
             _selectedKey = VisibleEntries().FirstOrDefault()?.Key;
 
         RenderList();
         RenderDetail();
+    }
+
+    private void RenderFilterSelects()
+    {
+        _updatingFilterSelects = true;
+        try
+        {
+            var tickets = _snapshot.Entries
+                .Where(entry => entry.Ticket is not null)
+                .Select(entry => entry.Ticket!)
+                .ToList();
+
+            var typeOptions = new List<SelectOption>
+            {
+                new(WorkspaceDefaults.FilterDefault, _t("FilterTypeDefault")),
+                new(WorkspaceDefaults.FilterAll, _t("FilterTypeAll")),
+            };
+            foreach (var type in WorkspaceDefaults.BuildTypeOptions(tickets))
+                typeOptions.Add(new SelectOption(type, type));
+
+            _typeSelect.ItemsSource = typeOptions;
+            var typeIndex = typeOptions.FindIndex(option =>
+                string.Equals(option.Value?.ToString(), _typeFilter, StringComparison.OrdinalIgnoreCase));
+            if (typeIndex < 0)
+            {
+                _typeFilter = WorkspaceDefaults.FilterDefault;
+                typeIndex = 0;
+            }
+            _typeSelect.SelectedIndex = typeIndex;
+
+            var stateOptions = new List<SelectOption>
+            {
+                new(WorkspaceDefaults.FilterDefault, _t("FilterStateDefault")),
+                new(WorkspaceDefaults.FilterAll, _t("FilterStateAll")),
+            };
+            foreach (var state in WorkspaceDefaults.BuildStateOptions(tickets))
+                stateOptions.Add(new SelectOption(state, state));
+
+            _stateSelect.ItemsSource = stateOptions;
+            var stateIndex = stateOptions.FindIndex(option =>
+                string.Equals(option.Value?.ToString(), _stateFilter, StringComparison.OrdinalIgnoreCase));
+            if (stateIndex < 0)
+            {
+                _stateFilter = WorkspaceDefaults.FilterDefault;
+                stateIndex = 0;
+            }
+            _stateSelect.SelectedIndex = stateIndex;
+        }
+        finally
+        {
+            _updatingFilterSelects = false;
+        }
+    }
+
+    private bool MatchesTicketFilters(WorkspaceEntry entry) =>
+        entry.Ticket is not { } ticket
+        || WorkspaceDefaults.MatchesTicket(ticket, _typeFilter, _stateFilter);
+
+    private IEnumerable<WorkspaceEntry> FilteredPool() =>
+        _snapshot.Entries
+            .Where(MatchesTicketFilters)
+            .Where(entry => _query.Length == 0 || Matches(entry, _query));
+
+    private void OnEntryCheckedChanged(string key, bool isChecked)
+    {
+        if (isChecked) _checkedKeys.Add(key);
+        else _checkedKeys.Remove(key);
+        UpdateSelectionBar();
+    }
+
+    private void UpdateSelectionBar()
+    {
+        _selectionBar.IsVisible = _checkedKeys.Count > 0;
+        _selectionText.Text = string.Format(_t("SelectedCountFmt"), _checkedKeys.Count);
     }
 
     private async Task SyncAsync()
@@ -248,19 +435,20 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
     private void RenderSegments()
     {
         var index = _segments.SelectedIndex;
+        var pool = FilteredPool().ToList();
         _segments.ItemsSource = new[]
         {
-            new SegmentedOption("all", string.Format(_t("WorkspaceSegmentAllFmt"), _snapshot.Entries.Count(entry => entry.IsTicket || !entry.IsTicket && entry.Email is not null && !entry.IsClosed))),
-            new SegmentedOption("tickets", string.Format(_t("WorkspaceSegmentTicketsFmt"), _snapshot.TicketCount)),
-            new SegmentedOption("emails", string.Format(_t("WorkspaceSegmentEmailsFmt"), _snapshot.StandaloneEmailCount)),
-            new SegmentedOption("mine", string.Format(_t("WorkspaceSegmentMineFmt"), _snapshot.MineCount)),
+            new SegmentedOption("all", string.Format(_t("WorkspaceSegmentAllFmt"), pool.Count)),
+            new SegmentedOption("tickets", string.Format(_t("WorkspaceSegmentTicketsFmt"), pool.Count(entry => entry.IsTicket))),
+            new SegmentedOption("emails", string.Format(_t("WorkspaceSegmentEmailsFmt"), pool.Count(entry => !entry.IsTicket))),
+            new SegmentedOption("mine", string.Format(_t("WorkspaceSegmentMineFmt"), pool.Count(entry => entry.IsTicket && entry.IsMine))),
         };
         _segments.SelectedIndex = index < 0 ? 0 : Math.Min(index, 3);
     }
 
     private IReadOnlyList<WorkspaceEntry> VisibleEntries()
     {
-        IEnumerable<WorkspaceEntry> items = _snapshot.Entries;
+        IEnumerable<WorkspaceEntry> items = FilteredPool();
 
         items = _filter switch
         {
@@ -269,12 +457,6 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
             "mine" => items.Where(entry => entry.IsTicket && entry.IsMine),
             _ => items,
         };
-
-        if (_query.Length > 0)
-        {
-            var query = _query;
-            items = items.Where(entry => Matches(entry, query));
-        }
 
         return items.ToList();
     }
@@ -324,7 +506,9 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
                 entry,
                 _t,
                 selected: string.Equals(entry.Key, _selectedKey, StringComparison.Ordinal),
-                onSelect: SelectEntry));
+                onSelect: SelectEntry,
+                isChecked: _checkedKeys.Contains(entry.Key),
+                onCheckedChanged: OnEntryCheckedChanged));
         }
     }
 
