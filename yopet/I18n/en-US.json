@@ -862,7 +862,8 @@
       "SelectForReport": "Select for report email",
       "SelectedCountFmt": "{0} selected",
       "CollapseDetail": "Collapse details",
-      "CollapseDetailTip": "Collapse the detail pane and return to the ticket list"
+      "CollapseDetailTip": "Collapse the detail pane and return to the ticket list",
+      "MailSyncInProgress": "Fetching email and running AI analysis…"
     },
     "Theme": {
       "Label": "Theme",

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Avalonia.Threading;
 using TodoPlugin.Core;
 using TodoPlugin.Devops;
 using TodoPlugin.Outlook;
@@ -464,7 +465,7 @@ public sealed class TodoBoardPlugin : PluginBase
                     emailSource,
                     devopsSource);
 
-                outcome = await sync.SyncAsync(Now, token);
+                outcome = await sync.SyncAsync(Now, OnSyncStageAsync, token);
             });
 
             if (outcome is null) return;
@@ -521,6 +522,22 @@ public sealed class TodoBoardPlugin : PluginBase
         {
             _importLock.Release();
         }
+    }
+
+    /// <summary>
+    /// 分阶段刷新：DevOps 先出列表；邮件和 AI 汇总还在跑时在同步信息里提示进度，
+    /// 全部完成后再刷新一次。
+    /// </summary>
+    private async Task OnSyncStageAsync(SyncStage stage, SyncOutcome progress)
+    {
+        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            _boardView?.Reload();
+            _workspaceView?.Reload();
+
+            if (stage == SyncStage.DevopsReady)
+                _workspaceView?.ShowSyncProgress(T("MailSyncInProgress"));
+        });
     }
 
     // ──────────────────────────────────────────────

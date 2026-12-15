@@ -314,6 +314,19 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
 
     public bool IsDetailOpen => _detailOpen;
 
+    /// <summary>同步进度提示（例如「正在抓取邮件并调用 AI 分析…」）；传 null 恢复显示上次同步时间。</summary>
+    public void ShowSyncProgress(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            RenderSyncInfo();
+            return;
+        }
+
+        _syncInfo.Text = message;
+        ToolTip.SetTip(_syncInfo, null);
+    }
+
     public void Reload()
     {
         _snapshot = _load();

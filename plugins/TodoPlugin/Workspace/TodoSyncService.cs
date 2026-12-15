@@ -38,6 +38,16 @@ public sealed class SyncOutcome
     public List<string> Warnings { get; } = new();
 }
 
+/// <summary>同步阶段：DevOps 先出结果，邮件 + AI 汇总完成后再刷新一次。</summary>
+public enum SyncStage
+{
+    /// <summary>票据已落盘、待办已更新；邮件仍在抓取 / AI 汇总中。</summary>
+    DevopsReady,
+
+    /// <summary>邮件内容、AI 汇总与语义关联全部完成。</summary>
+    Completed,
+}
+
 /// <summary>
 /// 一次完整同步：Azure DevOps 票据 + Outlook 邮件 → 语义关联 → 工作区落盘 → 待办清单去重同步。
 /// 邮件只是数据来源之一；邮件一旦关联到票据，就以票据为主体，不再在待办/工作区里重复出现。
@@ -67,7 +77,18 @@ public sealed class TodoSyncService
         _devopsSource = devopsSource ?? new DevopsTicketSource();
     }
 
-    public async Task<SyncOutcome> SyncAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
+    public Task<SyncOutcome> SyncAsync(DateTimeOffset now, CancellationToken cancellationToken = default) =>
+        SyncAsync(now, null, cancellationToken);
+
+    /// <summary>
+    /// 分阶段同步：DevOps 先落盘并回调 <see cref="SyncStage.DevopsReady"/>，
+    /// 邮件 + AI 汇总 + 语义关联完成后再落盘并回调 <see cref="SyncStage.Completed"/>。
+    /// 邮件抓取从一开始就与 DevOps 并行，避免第一阶段白等。
+    /// </summary>
+    public async Task<SyncOutcome> SyncAsync(
+        DateTimeOffset now,
+        Func<SyncStage, SyncOutcome, Task>? onStage,
+        CancellationToken cancellationToken = default)
     {
         var options = TodoOptions.FromConfig(_getConfig);
         var outcome = new SyncOutcome { DevopsEnabled = options.DevopsEnabled };
@@ -87,13 +108,11 @@ public sealed class TodoSyncService
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        // DevOps 与邮件互不依赖，并行拉取；任一来源不可用都不影响另一个
+        // DevOps 与邮件互不依赖，立即并行拉取；DevOps 先完成就先发布，邮件继续在后台抓取 + AI 汇总
         var devopsTask = FetchDevopsAsync(options, context, outcome, cancellationToken);
         var mailTask = FetchMailAsync(context, outcome, cancellationToken);
-        await Task.WhenAll(devopsTask, mailTask);
 
         var devopsFetch = await devopsTask;
-        var mailResult = await mailTask;
 
         var state = _workspaceStore.Load();
         if (string.IsNullOrWhiteSpace(state.MyEmail) && !string.IsNullOrWhiteSpace(options.MyEmail))
@@ -118,7 +137,16 @@ public sealed class TodoSyncService
         if (string.IsNullOrWhiteSpace(state.MyEmail))
             state.MyEmail = await DevopsAuth.TryGetAzEmailAsync(cancellationToken);
 
-        // ── 邮件：本次读到的汇总 upsert 进工作区 ──
+        // ── 第一阶段：先把 DevOps 票据落盘并同步到待办清单，立刻刷新界面 ──
+        SyncTicketsToTodoStore(state.Tickets, outcome, now);
+        state.LastSyncAt = now;
+        state.LastNote = BuildStateNote(outcome);
+        _workspaceStore.Save(state);
+        await NotifyStageAsync(onStage, SyncStage.DevopsReady, outcome);
+
+        // ── 第二阶段：等邮件抓取 + AI 汇总完成，再更新邮件、关联并刷新 ──
+        var mailResult = await mailTask;
+
         if (mailResult is { Unavailable: false })
         {
             outcome.MailAvailable = true;
@@ -184,17 +212,28 @@ public sealed class TodoSyncService
         state.LastNote = BuildStateNote(outcome);
         _workspaceStore.Save(state);
 
-        // ── 同步到待办清单：票据为主，已关联票据的邮件不再重复生成待办 ──
         var linkedEmailIds = state.Links
             .Select(link => link.EmailId)
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        // 已关联票据的邮件：以票据为准，吸收未完成邮件待办
         outcome.Absorbed = _todoStore.RemoveActiveBySourceKeys(
             linkedEmailIds.Select(id => "email:" + id),
             now);
 
-        foreach (var ticket in state.Tickets)
+        SyncEmailsToTodoStore(mailResult, linkedEmailIds, outcome, now);
+
+        await NotifyStageAsync(onStage, SyncStage.Completed, outcome);
+        return outcome;
+    }
+
+    private void SyncTicketsToTodoStore(
+        IReadOnlyList<DevopsTicket> tickets,
+        SyncOutcome outcome,
+        DateTimeOffset now)
+    {
+        foreach (var ticket in tickets)
         {
             var draft = DevopsTicketDraftFactory.FromTicket(ticket);
             switch (_todoStore.AddOrUpdate(draft, now))
@@ -212,45 +251,64 @@ public sealed class TodoSyncService
 
             // 票据在 DevOps 里已关闭/移除时，同步把对应待办置为完成/取消
             if (!string.IsNullOrWhiteSpace(draft.Status) && TodoStatus.IsClosed(draft.Status))
-            {
                 _todoStore.SetStatusBySourceKey(draft.SourceKey, draft.Status, now);
-            }
         }
+    }
 
-        if (mailResult is { Unavailable: false })
+    private void SyncEmailsToTodoStore(
+        TodoSourceResult? mailResult,
+        HashSet<string> linkedEmailIds,
+        SyncOutcome outcome,
+        DateTimeOffset now)
+    {
+        if (mailResult is not { Unavailable: false }) return;
+
+        foreach (var draft in mailResult.Drafts)
         {
-            foreach (var draft in mailResult.Drafts)
+            // 已经绑定到票据的邮件：以票据为准，不单独建待办（已有未完成待办已在上方吸收）
+            var emailId = draft.SourceKey.StartsWith("email:", StringComparison.OrdinalIgnoreCase)
+                ? draft.SourceKey[6..]
+                : "";
+            if (emailId.Length > 0 && linkedEmailIds.Contains(emailId)) continue;
+
+            switch (_todoStore.AddOrUpdate(draft, now))
             {
-                // 已经绑定到票据的邮件：以票据为准，不单独建待办（已有未完成待办已在上面吸收）
-                var emailId = draft.SourceKey.StartsWith("email:", StringComparison.OrdinalIgnoreCase)
-                    ? draft.SourceKey[6..]
-                    : "";
-                if (emailId.Length > 0 && linkedEmailIds.Contains(emailId)) continue;
-
-                switch (_todoStore.AddOrUpdate(draft, now))
-                {
-                    case TodoDraftResult.Added:
-                        outcome.Added++;
-                        break;
-                    case TodoDraftResult.Updated:
-                        outcome.Updated++;
-                        break;
-                    default:
-                        outcome.Skipped++;
-                        break;
-                }
-            }
-
-            foreach (var key in mailResult.AutoClosedSourceKeys.Distinct(StringComparer.OrdinalIgnoreCase))
-            {
-                if (key.StartsWith("email:", StringComparison.OrdinalIgnoreCase)
-                    && linkedEmailIds.Contains(key[6..])) continue;
-
-                if (_todoStore.SetStatusBySourceKey(key, TodoStatus.Done, now)) outcome.AutoClosed++;
+                case TodoDraftResult.Added:
+                    outcome.Added++;
+                    break;
+                case TodoDraftResult.Updated:
+                    outcome.Updated++;
+                    break;
+                default:
+                    outcome.Skipped++;
+                    break;
             }
         }
 
-        return outcome;
+        foreach (var key in mailResult.AutoClosedSourceKeys.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (key.StartsWith("email:", StringComparison.OrdinalIgnoreCase)
+                && linkedEmailIds.Contains(key[6..])) continue;
+
+            if (_todoStore.SetStatusBySourceKey(key, TodoStatus.Done, now)) outcome.AutoClosed++;
+        }
+    }
+
+    private static async Task NotifyStageAsync(
+        Func<SyncStage, SyncOutcome, Task>? onStage,
+        SyncStage stage,
+        SyncOutcome outcome)
+    {
+        if (onStage is null) return;
+
+        try
+        {
+            await onStage(stage, outcome);
+        }
+        catch
+        {
+            // 界面刷新失败不应中断同步本身
+        }
     }
 
     private async Task<DevopsFetchResult?> FetchDevopsAsync(

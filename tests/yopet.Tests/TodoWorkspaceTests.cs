@@ -427,6 +427,73 @@ public class TodoWorkspaceTests
         }
     }
 
+    [Fact]
+    public async Task Sync_publishes_devops_before_slow_email_and_ai_finishes()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "yopet-sync-stages", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var emailSource = new GatedEmailSource(Email());
+            var devopsClient = new FakeDevopsClient();
+            devopsClient.Result.Tickets.Add(Ticket(21600, "Unrelated database index rebuild"));
+            var config = new Dictionary<string, string?>
+            {
+                [TodoKeys.StoreFile] = Path.Combine(directory, "todos.json"),
+                [TodoKeys.WorkspaceFile] = Path.Combine(directory, "workspace.json"),
+            };
+
+            var todoStore = new TodoStore(config[TodoKeys.StoreFile]!);
+            var workspaceStore = new WorkspaceStore(config[TodoKeys.WorkspaceFile]!);
+            var service = new TodoSyncService(
+                todoStore,
+                workspaceStore,
+                () => null,
+                key => config.GetValueOrDefault(key),
+                emailSource,
+                new DevopsTicketSource(devopsClient));
+
+            var stages = new List<SyncStage>();
+            var firstStage = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var syncTask = service.SyncAsync(Now, (stage, _) =>
+            {
+                lock (stages) stages.Add(stage);
+                if (stage == SyncStage.DevopsReady) firstStage.TrySetResult(true);
+                return Task.CompletedTask;
+            });
+
+            // DevOps 阶段先到：票据已经在工作区里，邮件 + AI 还在跑
+            var completed = await Task.WhenAny(firstStage.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+            Assert.Same(firstStage.Task, completed);
+            Assert.True(emailSource.Started);
+            Assert.False(emailSource.Completed);
+
+            var midState = workspaceStore.Load();
+            var midSnapshot = WorkspaceQuery.Build(midState);
+            Assert.Equal(Now, midState.LastSyncAt);
+            Assert.Equal(1, midSnapshot.TicketCount);
+            Assert.Equal(0, midSnapshot.StandaloneEmailCount);
+            Assert.Contains(todoStore.All, item => item.SourceKey.StartsWith("devops:", StringComparison.OrdinalIgnoreCase));
+
+            // 邮件抓取 + AI 汇总完成后再刷新一次
+            emailSource.Release.TrySetResult(true);
+            var final = await Task.WhenAny(syncTask, Task.Delay(TimeSpan.FromSeconds(5)));
+            Assert.Same(syncTask, final);
+            var outcome = await syncTask;
+
+            Assert.Equal(new[] { SyncStage.DevopsReady, SyncStage.Completed }, stages);
+            var snapshot = WorkspaceQuery.Build(workspaceStore.Load());
+            Assert.Equal(1, snapshot.TicketCount);
+            Assert.Equal(1, snapshot.StandaloneEmailCount);
+            Assert.Equal(1, outcome.TicketCount);
+            Assert.Equal(1, outcome.MailCount);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     // ──────────────────────────────────────────────
     //  界面：大页面结构
     // ──────────────────────────────────────────────
@@ -744,6 +811,35 @@ public class TodoWorkspaceTests
             Task.FromResult(new AiChatResult(true, content, "fake", request.Model ?? "fake-model"));
     }
 
+    private static TodoSourceResult BuildEmailResult(WorkspaceEmail email)
+    {
+        var result = new TodoSourceResult { ScannedMails = 1, Note = "fake mail" };
+        var summary = new MailSummary
+        {
+            Mail = new MailItem
+            {
+                Id = email.Id,
+                Subject = email.Subject,
+                From = email.From,
+                Date = email.Date,
+                Body = email.Body,
+                Url = email.Link,
+            },
+            Category = email.Category,
+            NeedMe = email.NeedMe,
+            Status = email.Status,
+            Summary = email.SummaryText,
+            Action = email.Action,
+            TodoTitle = email.TodoTitle,
+            Tags = email.Tags,
+            Engine = email.Engine,
+        };
+        result.Summaries.Add(summary);
+        var draft = TodoDraftFactory.FromSummary(summary);
+        if (draft is not null) result.Drafts.Add(draft);
+        return result;
+    }
+
     private sealed class FakeEmailSource(WorkspaceEmail email) : ITodoSource
     {
         public WorkspaceEmail Email { get; } = email;
@@ -752,33 +848,30 @@ public class TodoWorkspaceTests
 
         public string Name => "Fake Outlook";
 
-        public Task<TodoSourceResult> CollectAsync(TodoSourceContext context, CancellationToken cancellationToken)
+        public Task<TodoSourceResult> CollectAsync(TodoSourceContext context, CancellationToken cancellationToken) =>
+            Task.FromResult(BuildEmailResult(Email));
+    }
+
+    /// <summary>模拟慢邮件源：DevOps 阶段已经回调后，邮件 + AI 仍在等待。</summary>
+    private sealed class GatedEmailSource(WorkspaceEmail email) : ITodoSource
+    {
+        public TaskCompletionSource<bool> Release { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool Started { get; private set; }
+
+        public bool Completed { get; private set; }
+
+        public string Id => "outlook-web";
+
+        public string Name => "Gated Outlook";
+
+        public async Task<TodoSourceResult> CollectAsync(TodoSourceContext context, CancellationToken cancellationToken)
         {
-            var result = new TodoSourceResult { ScannedMails = 1, Note = "fake mail" };
-            var summary = new MailSummary
-            {
-                Mail = new MailItem
-                {
-                    Id = Email.Id,
-                    Subject = Email.Subject,
-                    From = Email.From,
-                    Date = Email.Date,
-                    Body = Email.Body,
-                    Url = Email.Link,
-                },
-                Category = Email.Category,
-                NeedMe = Email.NeedMe,
-                Status = Email.Status,
-                Summary = Email.SummaryText,
-                Action = Email.Action,
-                TodoTitle = Email.TodoTitle,
-                Tags = Email.Tags,
-                Engine = Email.Engine,
-            };
-            result.Summaries.Add(summary);
-            var draft = TodoDraftFactory.FromSummary(summary);
-            if (draft is not null) result.Drafts.Add(draft);
-            return Task.FromResult(result);
+            Started = true;
+            await Release.Task.WaitAsync(cancellationToken);
+            Completed = true;
+            return BuildEmailResult(email);
         }
     }
 

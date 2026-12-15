@@ -862,7 +862,8 @@
       "SelectForReport": "勾选用于汇报邮件",
       "SelectedCountFmt": "已选 {0} 项",
       "CollapseDetail": "收起明细",
-      "CollapseDetailTip": "收起右侧明细，回到票据列表"
+      "CollapseDetailTip": "收起右侧明细，回到票据列表",
+      "MailSyncInProgress": "正在抓取邮件并调用 AI 分析…"
     },
     "Theme": {
       "Label": "主题",
