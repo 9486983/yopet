@@ -465,9 +465,24 @@ public class TodoWorkspaceTests
         Assert.Single(logical.OfType<TKCode.Arc.SearchField>());
         Assert.Single(logical.OfType<TKCode.Arc.SegmentedControl>());
         Assert.Single(logical.OfType<TKCode.Arc.Tabs>());
+        Assert.NotEmpty(logical.OfType<TKCode.Arc.ScrollArea>());
         Assert.NotEmpty(logical.OfType<TKCode.Arc.Badge>());
         Assert.NotEmpty(logical.OfType<TKCode.Arc.Markdown>());
         Assert.NotEmpty(logical.OfType<TKCode.Arc.Button>());
+    }
+
+    [AvaloniaFact]
+    public void Ticket_detail_uses_outer_scroll_area_for_all_tabs()
+    {
+        var ticket = Ticket();
+        ticket.Comments = Enumerable.Range(1, 6)
+            .Select(index => new DevopsComment { Author = "Tester " + index, Date = Now.AddHours(-index), Text = "Comment body " + index })
+            .ToList();
+        var view = new TicketDetailView(ticket, Array.Empty<WorkspaceEmail>(), Array.Empty<TicketEmailLink>(), key => key, _ => Task.CompletedTask);
+
+        var scroll = Assert.IsType<TKCode.Arc.ScrollArea>(view.Content);
+        var content = Assert.IsType<StackPanel>(scroll.Content);
+        Assert.Single(content.Children.OfType<TKCode.Arc.Tabs>());
     }
 
     [AvaloniaFact]

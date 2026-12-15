@@ -31,7 +31,6 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
     private readonly StackPanel _headerActions;
     private readonly TKCode.Arc.Button _syncButton;
     private readonly TKCode.Arc.Button _collapseButton;
-    private readonly Grid _statsGrid;
     private readonly TextBlock _syncInfo;
     private readonly TKCode.Arc.SearchField _search;
     private readonly TKCode.Arc.SegmentedControl _segments;
@@ -73,13 +72,7 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
         ArcTokens.Bind(detailFrame, Border.BorderBrushProperty, ArcDesignTokenKind.BorderSubtle);
         detailFrame.BindCornerRadius(ArcDesignTokenKind.RadiusPanel);
 
-        // ── 左侧：统计 / 搜索 / 筛选 / 列表 ──
-        _statsGrid = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,*,*,*"),
-            ColumnSpacing = 6,
-        };
-
+        // ── 左侧：同步信息 / 搜索 / 筛选 / 列表 ──
         _syncInfo = WorkspaceUi.Text(_t("WorkspaceNeverSynced"), ArcDesignTokenKind.TextMuted, ArcDesignTokenKind.TypeXS);
 
         _search = new SearchField
@@ -123,15 +116,13 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
 
         var left = new Grid
         {
-            RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*"),
+            RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"),
             RowSpacing = 8,
         };
-        Grid.SetRow(_statsGrid, 0);
-        Grid.SetRow(_syncInfo, 1);
-        Grid.SetRow(_search, 2);
-        Grid.SetRow(_segments, 3);
-        Grid.SetRow(listScroll, 4);
-        left.Children.Add(_statsGrid);
+        Grid.SetRow(_syncInfo, 0);
+        Grid.SetRow(_search, 1);
+        Grid.SetRow(_segments, 2);
+        Grid.SetRow(listScroll, 3);
         left.Children.Add(_syncInfo);
         left.Children.Add(_search);
         left.Children.Add(_segments);
@@ -211,7 +202,6 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
     public void Reload()
     {
         _snapshot = _load();
-        RenderStats();
         RenderSegments();
         RenderSyncInfo();
 
@@ -239,46 +229,6 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
             _syncButton.IsLoading = false;
             _syncButton.IsEnabled = true;
         }
-    }
-
-    private void RenderStats()
-    {
-        _statsGrid.Children.Clear();
-        var tiles = new[]
-        {
-            (_snapshot.TicketCount, _t("StatTickets"), ArcDesignTokenKind.Accent),
-            (_snapshot.MineCount, _t("StatMine"), ArcDesignTokenKind.Warning),
-            (_snapshot.StandaloneEmailCount, _t("StatEmails"), ArcDesignTokenKind.TextSecondary),
-            (_snapshot.LinkedEmailCount, _t("StatLinked"), ArcDesignTokenKind.Success),
-        };
-
-        for (var i = 0; i < tiles.Length; i++)
-        {
-            var tile = BuildStatTile(tiles[i].Item1, tiles[i].Item2, tiles[i].Item3);
-            Grid.SetColumn(tile, i);
-            _statsGrid.Children.Add(tile);
-        }
-    }
-
-    private static Control BuildStatTile(int value, string label, ArcDesignTokenKind accent)
-    {
-        var stack = new StackPanel { Spacing = 1 };
-        var number = WorkspaceUi.Text(value.ToString(), ArcDesignTokenKind.Foreground, ArcDesignTokenKind.TypeLG, semibold: true);
-        var caption = WorkspaceUi.Text(label, ArcDesignTokenKind.TextMuted, ArcDesignTokenKind.TypeXS);
-        stack.Children.Add(number);
-        stack.Children.Add(caption);
-
-        var tile = new Border
-        {
-            Padding = new Thickness(9, 6, 9, 6),
-            BorderThickness = new Thickness(1),
-            Child = stack,
-        };
-        ArcTokens.Bind(tile, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceMuted);
-        ArcTokens.Bind(tile, Border.BorderBrushProperty, ArcDesignTokenKind.BorderSubtle);
-        tile.BindCornerRadius(ArcDesignTokenKind.RadiusControl);
-        _ = accent;
-        return tile;
     }
 
     private void RenderSyncInfo()

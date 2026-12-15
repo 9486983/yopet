@@ -24,9 +24,12 @@ public sealed class TicketDetailView : UserControl
         var t = localize ?? throw new ArgumentNullException(nameof(localize));
         _ = openUrl;
 
-        var root = new Grid
+        // 整个右侧详情共用外层滚动：头部信息 + 标签页内容一起滚动，
+        // 避免标签页内部 ScrollArea 被 ContentPresenter 以无限高度测量导致无法滚动。
+        var root = new StackPanel
         {
-            RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"),
+            Spacing = 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
 
         // ── 顶部：徽标 + 打开链接 ──
@@ -68,13 +71,11 @@ public sealed class TicketDetailView : UserControl
         Grid.SetColumn(openButton, 1);
         top.Children.Add(badges);
         top.Children.Add(openButton);
-        Grid.SetRow(top, 0);
         root.Children.Add(top);
 
         // ── 标题 ──
         var title = WorkspaceUi.Text(ticket.Title, ArcDesignTokenKind.Foreground, ArcDesignTokenKind.TypeXL, semibold: true, wrap: true);
         title.Margin = new Thickness(0, 10, 0, 0);
-        Grid.SetRow(title, 1);
         root.Children.Add(title);
 
         // ── 元信息 + 标签 ──
@@ -122,7 +123,6 @@ public sealed class TicketDetailView : UserControl
         foreach (var tag in ticket.Tags.Take(8)) tagsPanel.Children.Add(WorkspaceUi.Chip(tag));
         if (tagsPanel.Children.Count > 0) metaPanel.Children.Add(tagsPanel);
 
-        Grid.SetRow(metaPanel, 2);
         root.Children.Add(metaPanel);
 
         // ── 标签页 ──
@@ -130,7 +130,7 @@ public sealed class TicketDetailView : UserControl
         {
             ContentMargin = new Thickness(0, 10, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch,
+            Margin = new Thickness(0, 4, 0, 0),
         };
         tabs.Items.Add(new TKCode.Arc.TabItem
         {
@@ -147,10 +147,21 @@ public sealed class TicketDetailView : UserControl
             Header = string.Format(t("TabLinkedEmailsFmt"), linkedEmails.Count),
             Content = BuildEmailsTab(linkedEmails, links, t, openUrl),
         });
-        Grid.SetRow(tabs, 3);
         root.Children.Add(tabs);
 
-        Content = root;
+        var scroll = new ScrollArea
+        {
+            Content = root,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+        };
+
+        // 切换标签页回到顶部
+        tabs.SelectionChanged += (_, _) => scroll.Offset = new Vector(0, 0);
+
+        Content = scroll;
     }
 
     private static Control BuildDescriptionTab(DevopsTicket ticket, Func<string, string> t)
@@ -183,14 +194,8 @@ public sealed class TicketDetailView : UserControl
         if (!hasContent)
             stack.Children.Add(EmptyHint(LucideIconKind.FileText, t("TicketNoDescriptionTitle"), t("TicketNoDescriptionDesc")));
 
-        return new ScrollArea
-        {
-            Content = stack,
-            VerticalAlignment = VerticalAlignment.Stretch,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        };
+        stack.Margin = new Thickness(0, 0, 0, 6);
+        return stack;
     }
 
     private static Control Section(string title, string text)
@@ -239,12 +244,8 @@ public sealed class TicketDetailView : UserControl
             stack.Children.Add(WorkspaceUi.Panel(content, 10));
         }
 
-        return new ScrollArea
-        {
-            Content = stack,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        };
+        stack.Margin = new Thickness(0, 0, 0, 6);
+        return stack;
     }
 
     private static Control BuildEmailsTab(
@@ -264,12 +265,8 @@ public sealed class TicketDetailView : UserControl
             stack.Children.Add(BuildEmailCard(email, link, t, openUrl));
         }
 
-        return new ScrollArea
-        {
-            Content = stack,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        };
+        stack.Margin = new Thickness(0, 0, 0, 6);
+        return stack;
     }
 
     private static Control BuildEmailCard(
