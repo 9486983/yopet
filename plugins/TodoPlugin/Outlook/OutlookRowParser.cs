@@ -123,7 +123,7 @@ public static class OutlookRowParser
 
     private static string ExtractSubjectFromAria(string aria)
     {
-        // aria 形如：Unread Collapsed Important Tina Willis; Emma Shi Subject Fri 21:11 preview…
+        // aria 形如：Unread Collapsed Important Alex Taylor; Dana Smith Subject Fri 21:11 preview…
         var value = Regex.Replace(
             aria,
             @"^(?:(?:Unread|Read|Collapsed|Expanded|Pinned|Meeting|Important|Mentioned|Has attachments)\s+)*",

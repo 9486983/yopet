@@ -31,9 +31,9 @@ public sealed class TodoOptions
 {
     public const string DefaultCron = "0 8 * * *";
 
-    public const string DefaultDevopsOrg = "1IVCProjectTeam";
+    public const string DefaultDevopsOrg = "your-organization";
 
-    public const string DefaultDevopsProject = "PLM - Product Lifecycle Management";
+    public const string DefaultDevopsProject = "Your Project";
 
     public const int DefaultDevopsDays = 14;
 

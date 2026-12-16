@@ -20,39 +20,39 @@ public class TodoWorkspaceTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 15, 9, 0, 0, TimeSpan.FromHours(8));
 
-    private static DevopsTicket Ticket(int id = 21468, string title = "BOM quantity calculation wrong on quotation") => new()
+    private static DevopsTicket Ticket(int id = 1001, string title = "BOM quantity calculation wrong on quotation") => new()
     {
         Id = id,
-        Org = "1IVCProjectTeam",
-        Project = "PLM - Product Lifecycle Management",
+        Org = "sample-org",
+        Project = "Sample Project",
         Title = title,
         WorkItemType = "Bug",
         State = "Active",
-        AssignedTo = "Yue Zhuo",
-        AssignedEmail = "Yue.Zhuo@ivcinc.com",
+        AssignedTo = "Mei Chen",
+        AssignedEmail = "me@example.com",
         Priority = 1,
         Severity = "1 - Critical",
-        AreaPath = "PLM - Product Lifecycle Management",
-        IterationPath = "PLM - Product Lifecycle Management",
+        AreaPath = "Sample Project",
+        IterationPath = "Sample Project",
         Tags = new List<string> { "BOM", "Quotation" },
         CreatedAt = Now.AddDays(-3),
         ChangedAt = Now.AddHours(-2),
         Description = "BOM quantity is wrong when a quotation has multiple lines.",
-        Url = "https://dev.azure.com/1IVCProjectTeam/PLM/_workitems/edit/" + id,
+        Url = "https://dev.azure.com/sample-org/Sample%20Project/_workitems/edit/" + id,
     };
 
     private static WorkspaceEmail Email(
         string id = "mail-1",
-        string subject = "BOM issue on quotation P20261209001",
-        string summary = "BOM quantity calculation regression on quotation P20261209001.")
+        string subject = "BOM issue on quotation Q-2026-001",
+        string summary = "BOM quantity calculation regression on quotation Q-2026-001.")
     {
         var mail = new MailItem
         {
             Id = id,
             Subject = subject,
-            From = "Meredith Alexander <meredith@example.com>",
+            From = "Alex Taylor <alex@example.com>",
             Date = Now.AddHours(-1),
-            Body = "Please check BOM quantity calculation for quotation P20261209001. Ticket 21468 may be related.",
+            Body = "Please check BOM quantity calculation for quotation Q-2026-001. Ticket 1001 may be related.",
             Url = "https://outlook.cloud.microsoft/mail/inbox/id/" + id,
         };
         var summaryModel = new MailSummary
@@ -99,11 +99,11 @@ public class TodoWorkspaceTests
     [Fact]
     public void Html_text_keeps_structure_and_strips_tags()
     {
-        var text = HtmlText.Clean("<div>First <b>bold</b> line<br/>Second &amp; line</div><div><a data-vss-mention=\"1\">@Yue</a> please check</div>");
+        var text = HtmlText.Clean("<div>First <b>bold</b> line<br/>Second &amp; line</div><div><a data-vss-mention=\"1\">@Mei</a> please check</div>");
 
         Assert.Contains("First bold line", text);
         Assert.Contains("Second & line", text);
-        Assert.Contains("@Yue please check", text);
+        Assert.Contains("@Mei please check", text);
         Assert.DoesNotContain("<", text);
     }
 
@@ -114,12 +114,12 @@ public class TodoWorkspaceTests
         var draft = DevopsTicketDraftFactory.FromTicket(ticket);
 
         Assert.Equal("devops", draft.Source);
-        Assert.Equal("devops:1IVCProjectTeam/PLM - Product Lifecycle Management:21468", draft.SourceKey);
-        Assert.StartsWith("#21468 ", draft.Title);
+        Assert.Equal("devops:sample-org/Sample Project:1001", draft.SourceKey);
+        Assert.StartsWith("#1001 ", draft.Title);
         Assert.Equal(TodoPriority.High, draft.Priority);
         Assert.Equal(TodoStatus.Open, draft.Status);
         Assert.Equal("2026-12-14", draft.DueAt ?? ticket.DueAt?.ToLocalTime().ToString("yyyy-MM-dd") ?? "2026-12-14");
-        Assert.Contains("Yue Zhuo", draft.Description);
+        Assert.Contains("Mei Chen", draft.Description);
         Assert.Contains("BOM", draft.Tags);
         Assert.Equal(ticket.Url, draft.SourceRef);
     }
@@ -147,21 +147,21 @@ public class TodoWorkspaceTests
             var url = request.RequestUri!.ToString();
             if (url.Contains("/_apis/wit/wiql"))
             {
-                return Json("""{"workItems":[{"id":21468}]}""");
+                return Json("""{"workItems":[{"id":1001}]}""");
             }
             if (url.Contains("/comments"))
             {
-                return Json("""{"comments":[{"createdBy":{"displayName":"Meredith Alexander"},"createdDate":"2026-12-14T10:00:00Z","text":"<div>Looking into it</div>"}]}""");
+                return Json("""{"comments":[{"createdBy":{"displayName":"Alex Taylor"},"createdDate":"2026-12-14T10:00:00Z","text":"<div>Looking into it</div>"}]}""");
             }
             if (url.Contains("/_apis/wit/workitems?"))
             {
                 return Json("""
-                            {"value":[{"id":21468,"fields":{
-                              "System.Id":21468,
+                            {"value":[{"id":1001,"fields":{
+                              "System.Id":1001,
                               "System.Title":"BOM quantity calculation wrong",
                               "System.WorkItemType":"Bug",
                               "System.State":"Active",
-                              "System.AssignedTo":{"displayName":"Yue Zhuo","uniqueName":"Yue.Zhuo@ivcinc.com"},
+                              "System.AssignedTo":{"displayName":"Mei Chen","uniqueName":"me@example.com"},
                               "System.Tags":"BOM; Quotation",
                               "Microsoft.VSTS.Common.Priority":1,
                               "Microsoft.VSTS.Common.Severity":"1 - Critical",
@@ -178,21 +178,21 @@ public class TodoWorkspaceTests
         var client = new DevopsClient(
             new HttpClient(handler),
             (_, _) => Task.FromResult("Bearer fake-token"));
-        var settings = new DevopsSettings("1IVCProjectTeam", "PLM - Product Lifecycle Management", "", 14);
+        var settings = new DevopsSettings("sample-org", "Sample Project", "", 14);
         var result = await client.FetchRecentlyUpdatedAsync(settings);
 
         var ticket = Assert.Single(result.Tickets);
-        Assert.Equal(21468, ticket.Id);
+        Assert.Equal(1001, ticket.Id);
         Assert.Equal("Bug", ticket.WorkItemType);
-        Assert.Equal("Yue Zhuo", ticket.AssignedTo);
-        Assert.Equal("Yue.Zhuo@ivcinc.com", ticket.AssignedEmail);
+        Assert.Equal("Mei Chen", ticket.AssignedTo);
+        Assert.Equal("me@example.com", ticket.AssignedEmail);
         Assert.Equal(1, ticket.Priority);
         Assert.Contains("Quotation", ticket.Tags);
         Assert.Equal("Steps here", ticket.Description);
         var comment = Assert.Single(ticket.Comments);
-        Assert.Equal("Meredith Alexander", comment.Author);
+        Assert.Equal("Alex Taylor", comment.Author);
         Assert.Equal("Looking into it", comment.Text);
-        Assert.EndsWith("/_workitems/edit/21468", ticket.Url);
+        Assert.EndsWith("/_workitems/edit/1001", ticket.Url);
     }
 
     // ──────────────────────────────────────────────
@@ -202,8 +202,8 @@ public class TodoWorkspaceTests
     [Fact]
     public async Task Linker_binds_email_by_explicit_ticket_id()
     {
-        var ticket = Ticket(21468);
-        var email = Email(subject: "Re: #21468 BOM issue");
+        var ticket = Ticket(1001);
+        var email = Email(subject: "Re: #1001 BOM issue");
 
         var result = await TicketEmailLinker.LinkAsync(
             new[] { ticket },
@@ -214,7 +214,7 @@ public class TodoWorkspaceTests
             Now);
 
         var link = Assert.Single(result.Links);
-        Assert.Equal("21468", link.TicketKey);
+        Assert.Equal("1001", link.TicketKey);
         Assert.Equal(email.Id, link.EmailId);
         Assert.Equal("explicit", link.Method);
         Assert.Equal(1.0, link.Confidence);
@@ -224,8 +224,8 @@ public class TodoWorkspaceTests
     [Fact]
     public async Task Linker_matches_by_code_and_keywords_without_ai()
     {
-        var ticket = Ticket(21500, "Bottle Count Missing from Interface - WMT655941N");
-        var email = Email("mail-2", "WMT655941N bottle count issue", "Bottle count missing for WMT655941N in interface.");
+        var ticket = Ticket(1002, "Quantity Field Missing from Interface - SKU-1001");
+        var email = Email("mail-2", "SKU-1001 quantity field issue", "Quantity field missing for SKU-1001 in interface.");
 
         var result = await TicketEmailLinker.LinkAsync(
             new[] { ticket },
@@ -236,20 +236,20 @@ public class TodoWorkspaceTests
             Now);
 
         var link = Assert.Single(result.Links);
-        Assert.Equal("21500", link.TicketKey);
+        Assert.Equal("1002", link.TicketKey);
         Assert.Equal("keyword", link.Method);
-        Assert.Contains("WMT655941N", link.Reason);
+        Assert.Contains("SKU-1001", link.Reason);
         Assert.Equal(1, result.KeywordLinked);
     }
 
     [Fact]
     public async Task Linker_uses_ai_semantic_match_and_falls_back_when_unrelated()
     {
-        var ticket = Ticket(21468, "Missing NPD information on Single Serve Powder Quotations");
-        var email = Email("mail-3", "Single serve powder quotation", "NPD fields are missing when generating single serve powder quotation.");
-        email.Body = "The NPD information is missing on the single serve powder quotation page.";
+        var ticket = Ticket(1001, "Missing NPD information on Sample Quotation Records");
+        var email = Email("mail-3", "Sample quotation request", "NPD fields are missing when generating sample quotation.");
+        email.Body = "The NPD information is missing on the sample quotation page.";
         var ai = new FakeAi(
-            """{"links":[{"email":"mail-3","ticket":21468,"confidence":0.86,"reason":"同一报价单问题"}]}""");
+            """{"links":[{"email":"mail-3","ticket":1001,"confidence":0.86,"reason":"同一报价单问题"}]}""");
 
         var result = await TicketEmailLinker.LinkAsync(
             new[] { ticket },
@@ -260,7 +260,7 @@ public class TodoWorkspaceTests
             Now);
 
         var link = Assert.Single(result.Links);
-        Assert.Equal("21468", link.TicketKey);
+        Assert.Equal("1001", link.TicketKey);
         Assert.Equal("ai", link.Method);
         Assert.Equal(0.86, link.Confidence);
         Assert.Equal("同一报价单问题", link.Reason);
@@ -277,7 +277,7 @@ public class TodoWorkspaceTests
         var email = Email();
         var state = new WorkspaceState
         {
-            MyEmail = "Yue.Zhuo@ivcinc.com",
+            MyEmail = "me@example.com",
             Emails = new List<WorkspaceEmail> { email },
         };
 
@@ -293,18 +293,18 @@ public class TodoWorkspaceTests
         state.Tickets = new List<DevopsTicket> { Ticket() };
         state.Links = new List<TicketEmailLink>
         {
-            new() { TicketKey = "21468", EmailId = email.Id, Confidence = 0.9, Method = "ai", Reason = "语义关联" },
+            new() { TicketKey = "1001", EmailId = email.Id, Confidence = 0.9, Method = "ai", Reason = "语义关联" },
         };
 
         var after = WorkspaceQuery.Build(state);
         var entry = Assert.Single(after.Entries);
         Assert.True(entry.IsTicket);
-        Assert.Equal("ticket:21468", entry.Key);
+        Assert.Equal("ticket:1001", entry.Key);
         Assert.Single(entry.LinkedEmails);
         Assert.Equal(0, after.StandaloneEmailCount);
         Assert.Equal(1, after.LinkedEmailCount);
         Assert.Equal(1, after.MineCount);
-        Assert.Equal("ticket:21468", after.Find("ticket:21468")!.Key);
+        Assert.Equal("ticket:1001", after.Find("ticket:1001")!.Key);
     }
 
     [Fact]
@@ -318,12 +318,12 @@ public class TodoWorkspaceTests
             var store = new WorkspaceStore(path);
             var state = new WorkspaceState
             {
-                MyEmail = "Yue.Zhuo@ivcinc.com",
+                MyEmail = "me@example.com",
                 Tickets = new List<DevopsTicket> { Ticket() },
                 Emails = new List<WorkspaceEmail> { Email() },
                 Links = new List<TicketEmailLink>
                 {
-                    new() { TicketKey = "21468", EmailId = "mail-1", Confidence = 1, Method = "explicit", Reason = "编号" },
+                    new() { TicketKey = "1001", EmailId = "mail-1", Confidence = 1, Method = "explicit", Reason = "编号" },
                 },
                 LastSyncAt = Now,
                 LastNote = "note",
@@ -333,7 +333,7 @@ public class TodoWorkspaceTests
             var loaded = store.Load();
             var ticket = Assert.Single(loaded.Tickets);
             Assert.Equal("BOM quantity calculation wrong on quotation", ticket.Title);
-            Assert.Equal("21468", ticket.Key);
+            Assert.Equal("1001", ticket.Key);
             var email = Assert.Single(loaded.Emails);
             Assert.Equal("mail-1", email.Id);
             var link = Assert.Single(loaded.Links);
@@ -390,12 +390,12 @@ public class TodoWorkspaceTests
             Assert.Equal(0, firstSnapshot.TicketCount);
 
             // 第二次同步：DevOps 出现匹配票据 → 自动关联，吸收邮件待办，改为票据待办
-            devopsClient.Result.Tickets.Add(Ticket(21500, "Bottle Count Missing on WMT655941N"));
-            emailSource.Email.Subject = "WMT655941N bottle count";
-            emailSource.Email.SummaryText = "Bottle count missing for WMT655941N in interface.";
-            emailSource.Email.TodoTitle = "Bottle count missing";
-            emailSource.Email.Body = "WMT655941N bottle count missing.";
-            config[TodoKeys.MyEmail] = "Yue.Zhuo@ivcinc.com";
+            devopsClient.Result.Tickets.Add(Ticket(1002, "Quantity Field Missing on SKU-1001"));
+            emailSource.Email.Subject = "SKU-1001 quantity field";
+            emailSource.Email.SummaryText = "Quantity field missing for SKU-1001 in interface.";
+            emailSource.Email.TodoTitle = "Quantity field missing";
+            emailSource.Email.Body = "SKU-1001 quantity field missing.";
+            config[TodoKeys.MyEmail] = "me@example.com";
 
             var second = await service.SyncAsync(Now.AddMinutes(30));
             Assert.Equal(1, second.TicketCount);
@@ -405,16 +405,16 @@ public class TodoWorkspaceTests
             var snapshot = WorkspaceQuery.Build(workspaceStore.Load());
             var entry = Assert.Single(snapshot.Entries);
             Assert.True(entry.IsTicket);
-            Assert.Equal("21500", entry.Ticket!.Key);
+            Assert.Equal("1002", entry.Ticket!.Key);
             Assert.Single(entry.LinkedEmails);
 
             var todos = todoStore.All.ToList();
             Assert.Single(todos);
             Assert.Equal("devops", todos[0].Source);
-            Assert.StartsWith("#21500", todos[0].Title);
+            Assert.StartsWith("#1002", todos[0].Title);
 
             // 票据关闭后同步 → 待办随票据变为已完成
-            var closedTicket = Ticket(21500, "Bottle Count Missing on WMT655941N");
+            var closedTicket = Ticket(1002, "Quantity Field Missing on SKU-1001");
             closedTicket.State = "Closed";
             devopsClient.Result.Tickets.Clear();
             devopsClient.Result.Tickets.Add(closedTicket);
@@ -436,7 +436,7 @@ public class TodoWorkspaceTests
         {
             var emailSource = new GatedEmailSource(Email());
             var devopsClient = new FakeDevopsClient();
-            devopsClient.Result.Tickets.Add(Ticket(21600, "Unrelated database index rebuild"));
+            devopsClient.Result.Tickets.Add(Ticket(1003, "Unrelated database index rebuild"));
             var config = new Dictionary<string, string?>
             {
                 [TodoKeys.StoreFile] = Path.Combine(directory, "todos.json"),
@@ -505,12 +505,12 @@ public class TodoWorkspaceTests
         var email = Email();
         var state = new WorkspaceState
         {
-            MyEmail = "Yue.Zhuo@ivcinc.com",
+            MyEmail = "me@example.com",
             Tickets = new List<DevopsTicket> { ticket },
             Emails = new List<WorkspaceEmail> { email },
             Links = new List<TicketEmailLink>
             {
-                new() { TicketKey = "21468", EmailId = email.Id, Confidence = 0.9, Method = "ai", Reason = "语义关联" },
+                new() { TicketKey = "1001", EmailId = email.Id, Confidence = 0.9, Method = "ai", Reason = "语义关联" },
             },
             LastSyncAt = Now,
         };
@@ -631,7 +631,7 @@ public class TodoWorkspaceTests
 
         var state = new WorkspaceState
         {
-            MyEmail = "Yue.Zhuo@ivcinc.com",
+            MyEmail = "me@example.com",
             Tickets = new List<DevopsTicket> { active, retest, testCase },
             Emails = new List<WorkspaceEmail> { email },
         };
@@ -682,14 +682,14 @@ public class TodoWorkspaceTests
 
         var report = ReportEmailBuilder.Build(
             new[] { entry, emailEntry },
-            "lead@ivcinc.com; colleague@ivcinc.com",
-            "cc@ivcinc.com",
+            "lead@example.com; colleague@example.com",
+            "cc@example.com",
             "",
             "今天处理了以下内容：\n请查收。",
             Now);
 
-        Assert.Equal(new[] { "lead@ivcinc.com", "colleague@ivcinc.com" }, report.To);
-        Assert.Equal(new[] { "cc@ivcinc.com" }, report.Cc);
+        Assert.Equal(new[] { "lead@example.com", "colleague@example.com" }, report.To);
+        Assert.Equal(new[] { "cc@example.com" }, report.Cc);
         Assert.Contains("2026-12-15", report.Subject);
         Assert.Contains("今天处理了以下内容", report.PlainBody);
         Assert.Contains("处理明细（2 项）", report.PlainBody);
@@ -704,34 +704,34 @@ public class TodoWorkspaceTests
     public void Report_email_suggests_assignees_without_self()
     {
         var ticket = Ticket();
-        ticket.AssignedEmail = "Tina.Willis@ivcinc.com";
-        var entry = new WorkspaceEntry { Key = "ticket:21468", Ticket = ticket, ActivityAt = Now };
+        ticket.AssignedEmail = "tina@example.com";
+        var entry = new WorkspaceEntry { Key = "ticket:1001", Ticket = ticket, ActivityAt = Now };
         var mine = Ticket(21469);
-        mine.AssignedEmail = "Yue.Zhuo@ivcinc.com";
+        mine.AssignedEmail = "me@example.com";
         var mineEntry = new WorkspaceEntry { Key = "ticket:21469", Ticket = mine, ActivityAt = Now };
 
-        var suggested = ReportEmailBuilder.SuggestRecipients(new[] { entry, mineEntry }, "Yue.Zhuo@ivcinc.com");
+        var suggested = ReportEmailBuilder.SuggestRecipients(new[] { entry, mineEntry }, "me@example.com");
 
-        Assert.DoesNotContain("Yue.Zhuo@ivcinc.com", suggested);
-        Assert.Contains("Tina.Willis@ivcinc.com", suggested);
+        Assert.DoesNotContain("me@example.com", suggested);
+        Assert.Contains("tina@example.com", suggested);
     }
 
     [Fact]
     public void Mail_sender_builds_outlook_compose_and_mailto_links()
     {
         var entry = new WorkspaceEntry { Key = "ticket:21506", Ticket = Ticket(21506, "Approvers issue"), ActivityAt = Now };
-        var report = ReportEmailBuilder.Build(new[] { entry }, "lead@ivcinc.com", "cc@ivcinc.com", "Report", "Body text", Now);
+        var report = ReportEmailBuilder.Build(new[] { entry }, "lead@example.com", "cc@example.com", "Report", "Body text", Now);
 
         var compose = TodoPlugin.Outlook.OutlookMailSender.BuildComposeUrl(report);
         Assert.StartsWith("https://outlook.cloud.microsoft/mail/deeplink/compose?", compose);
-        Assert.Contains("to=lead%40ivcinc.com", compose);
-        Assert.Contains("cc=cc%40ivcinc.com", compose);
+        Assert.Contains("to=lead%40example.com", compose);
+        Assert.Contains("cc=cc%40example.com", compose);
         Assert.Contains("subject=Report", compose);
         Assert.Contains("body=", compose);
 
         var mailto = TodoPlugin.Outlook.OutlookMailSender.BuildMailtoUri(report);
-        Assert.StartsWith("mailto:lead@ivcinc.com?", mailto);
-        Assert.Contains("cc=cc%40ivcinc.com", mailto);
+        Assert.StartsWith("mailto:lead@example.com?", mailto);
+        Assert.Contains("cc=cc%40example.com", mailto);
         Assert.Contains("subject=Report", mailto);
     }
 
@@ -745,7 +745,7 @@ public class TodoWorkspaceTests
 
         var view = new TodoReportComposeView(
             new[] { entry },
-            "Yue.Zhuo@ivcinc.com",
+            "me@example.com",
             key => key,
             report =>
             {
@@ -757,7 +757,7 @@ public class TodoWorkspaceTests
 
         var textBoxes = view.GetLogicalDescendants().OfType<TextBox>().ToList();
         Assert.True(textBoxes.Count >= 4);
-        textBoxes[0].Text = "lead@ivcinc.com";
+        textBoxes[0].Text = "lead@example.com";
         textBoxes[3].Text = "本轮已处理以下票据。";
 
         var send = view.GetLogicalDescendants().OfType<TKCode.Arc.Button>()
@@ -767,7 +767,7 @@ public class TodoWorkspaceTests
         var result = await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(result.Sent);
         Assert.NotNull(captured);
-        Assert.Equal(new[] { "lead@ivcinc.com" }, captured!.To);
+        Assert.Equal(new[] { "lead@example.com" }, captured!.To);
         Assert.Equal("本轮已处理以下票据。", captured.UserBody);
         Assert.Contains("#21506", captured.PlainBody);
         Assert.Contains("Approvers issue", captured.PlainBody);
@@ -877,7 +877,7 @@ public class TodoWorkspaceTests
 
     private sealed class FakeDevopsClient : IDevopsClient
     {
-        public DevopsFetchResult Result { get; } = new() { MyEmail = "Yue.Zhuo@ivcinc.com", Note = "fake devops" };
+        public DevopsFetchResult Result { get; } = new() { MyEmail = "me@example.com", Note = "fake devops" };
 
         public Task<DevopsFetchResult> FetchRecentlyUpdatedAsync(DevopsSettings settings, CancellationToken cancellationToken = default) =>
             Task.FromResult(Result);

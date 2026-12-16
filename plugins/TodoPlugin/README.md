@@ -19,7 +19,7 @@
 
 - 读取项目里「最近更新」的工作项（WIQL 按 `System.ChangedDate` 倒序，默认最近 14 天，最多 100 条），并批量取字段与评论
 - 认证优先使用本机 `az login`（`az account get-access-token` 换取 Azure DevOps 令牌，不落盘密钥）；也可以设置环境变量 `YOPET_DEVOPS_PAT` / `AZURE_DEVOPS_EXT_PAT`，或高级配置项 `todo_devops_pat`
-- 默认组织 `1IVCProjectTeam`、项目 `PLM - Product Lifecycle Management`，可用高级配置 `todo_devops_org` / `todo_devops_project` / `todo_devops_days` 覆盖
+- 默认组织/项目为通用占位 `your-organization` / `Your Project`，请用高级配置 `todo_devops_org` / `todo_devops_project`（以及 `todo_devops_days`）填入自己的组织与项目
 - 票据进入待办时以 `devops:{org}/{project}:{id}` 为 `SourceKey`，标题带 `#编号`；DevOps 状态为 Closed/Done/Removed 时同步关闭对应待办
 
 ## 语义关联与去重（工作区）
@@ -141,7 +141,7 @@ TodoPlugin ──IAiChatService──> Quota Board
   {
     "Id": "a1b2c3d4e5f6",
     "Title": "修复 BOM 数量计算",
-    "Description": "背景…\n\n需要做什么：…\n\n来源：Meredith · 2026-12-10 02:27 · 待办",
+    "Description": "背景…\n\n需要做什么：…\n\n来源：Alex · 2026-12-10 02:27 · 待办",
     "Status": "open",
     "Priority": "high",
     "Tags": ["PLM", "BOM"],

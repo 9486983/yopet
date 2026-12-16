@@ -32,7 +32,7 @@ public class TodoPluginTests
     {
         Id = "mail-1",
         Subject = subject,
-        From = "Meredith <meredith@example.com>",
+        From = "Alex <alex@example.com>",
         Date = Now.AddHours(-2),
         Body = "请修复 BOM 数量计算问题。截止 2026-12-15 前给出方案。",
         Url = "https://outlook.cloud.microsoft/mail/inbox/id/abc",
