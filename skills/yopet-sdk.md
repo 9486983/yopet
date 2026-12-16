@@ -1,88 +1,116 @@
 # yopet Plugin SDK 开发指南
 
+yopet（前身 MyPersonalTool）是一个基于 **Avalonia 12** 的跨平台桌面宠物应用（.NET 10，Windows / macOS / Linux）。
+插件是独立的 .NET 10 类库，引用 `yopet.Sdk`，放进程序的 `plugins/` 目录后由宿主在启动时热加载。
+
+- 源码仓库：`D:\A_MyFile\Backend\yopet`
+  - `yopet.Sdk/` — 插件唯一需要引用的程序集（命名空间 `yopet.Sdk`）
+  - `yopet.Core/` — 共享模型（`ItemType`、`LocalizedDisplay`、`PluginInfo` 等）
+  - `plugins/<XxxPlugin>/` — 内置插件源码，可作参考
+  - `docs/` — 设计文档（`product-principles.md`、`plugin-custom-ui-guideline.md` 等）
+  - `yopet/I18n/zh-CN.json`、`en-US.json` — 统一词条库
+
 > ## ⚠️ 跨平台约束（强制要求）
 >
-> yopet 是跨平台桌面应用（Windows / macOS / Linux 均需可编译、可运行）。开发或修改插件时必须遵守以下规则：
->
-> 1. **禁止裸调用平台专属 API**：不得直接使用注册表、`user32.dll` / `gdi32.dll` 等 P/Invoke、`powershell`、`cmd.exe`、`explorer.exe`、`notepad.exe`、`shutdown` / `powercfg` 等 Windows 专属命令、可执行文件或路径。
-> 2. **优先使用跨平台方案**：剪贴板优先用 Avalonia 内置 `Clipboard` API；打开文件/目录/URL 用 `Process.Start` + 按平台分支的命令（macOS 用 `open`，Windows 用 `explorer.exe` 等）。
-> 3. **平台 API 必须守卫**：确需平台专属 API 时，必须用 `OperatingSystem.IsWindows()` / `OperatingSystem.IsMacOS()` 守卫包裹，并提供非目标平台的降级实现（返回 false、提示不可用或跳过功能），禁止让整个插件初始化失败。
-> 4. **路径与进程跨平台**：路径一律用 `Path.Combine`，禁止硬编码 `\`、`C:\`、`python.exe` 等；可执行文件探测需覆盖各平台命名（如 `python` / `python3` / `py`）。
-> 5. **优雅降级而非依赖异常**：插件 `InitializeAsync` 抛出的异常虽会被宿主捕获并跳过，但平台不可用时应在代码内显式降级，而不是靠异常兜底。
+> 1. **禁止裸调用平台专属 API**：不得直接使用注册表、`user32.dll` / `gdi32.dll` P/Invoke、`powershell`、`cmd.exe`、`explorer.exe`、`notepad.exe`、`shutdown` / `powercfg` 等 Windows 专属命令或路径。
+> 2. **优先跨平台方案**：剪贴板用 Avalonia `Clipboard`；打开文件/目录/URL 用 `Process.Start` + 按平台分支（macOS `open`、Windows `explorer.exe`）。
+> 3. **平台 API 必须守卫**：用 `OperatingSystem.IsWindows()` / `IsMacOS()` 包裹，并提供降级实现（返回 false 或跳过），禁止让整个插件初始化失败。
+> 4. **路径与进程跨平台**：路径一律 `Path.Combine`，禁止硬编码 `\`、`C:\`、`python.exe`；可执行文件探测覆盖 `python` / `python3` / `py` 等各平台命名。
+> 5. **优雅降级而非依赖异常**：平台不可用时在代码内显式降级，而不是靠宿主 catch 异常兜底。
 
 ---
 
-当你需要开发、修改或理解 yopet 桌面宠物应用的插件时使用。本文档涵盖 `yopet.Sdk` 命名空间下所有核心接口和类的使用方法。
-
----
-
-## 1. 项目结构速览
+## 1. 项目结构与加载机制
 
 ```
-yopet.Sdk/              ← NuGet 引用：yopet.Core（命名空间统一为 yopet.Sdk）
-├── Interfaces/           IPlugin、IPluginHost、IPluginLogger、ILocalizer、IPluginScheduler
-│                         IPluginConfig、IPluginEvents、ISession 等接口
-├── Hosting/              PluginBase、PluginContext、PluginAttribute
-├── Configuration/        PluginConfig* 配置模型、HostPluginConfig、NullPluginConfig
-├── Events/               PluginEventPool、PluginEventScope、NullPluginEvents
-├── Scheduling/           NullPluginScheduler
-├── Logging/              NullPluginLogger
-├── Localization/         Localization、NullLocalizer
-├── UI/                   PluginAction、ThoughtMessage、PetAnimation、List* 弹窗模型
-│                         NullDispatcherService
-└── yopet.Sdk.csproj
+yopet.Sdk/
+├── Hosting/        PluginBase、PluginContext、PluginAttribute、PluginPermissions
+├── Interfaces/     IPlugin、IPluginHost、IPluginLogger、ILocalizer、IPluginScheduler、
+│                   IPluginConfig、IPluginEvents、ISession
+│   └── Host/       能力视图接口：IPluginServices、IPluginActionRegistry、IPluginConfigHost、
+│                   IPetSurface、IPluginDialogHost、IPluginSessionHost、IHostSettings
+├── Configuration/  PluginConfigSection / Field / FieldType / Group / Option
+├── Events/         PluginEventPool、EventNames、PluginEventScope、IEventBus、NullPluginEvents
+├── Files/          IFileDropHandler、FileDropContext
+├── Ai/             AiProviderInfo、AiChatMessage、AiChatRequest、AiChatResult、IAiChatService
+├── UI/             PluginAction、PetAnimation、ThoughtMessage、PromptDialogConfig、
+│                   ListDialogConfig / ListColumn / ListRowAction / ListToolbarAction、
+│                   IDialogView、DialogViewOptions、DialogChrome、AgentApprovalConfig
+├── Scheduling/     NullPluginScheduler
+├── Logging/        NullPluginLogger
+└── Localization/   Localization
 ```
 
-**依赖链**: 插件项目引用 `yopet.Sdk` → `yopet.Sdk` 内部引用 `yopet.Core`（仅使用 `ItemType`、`PetDefinition` 等模型）。
+**依赖链**：插件 → `yopet.Sdk` → `yopet.Core`（`ItemType`、`LocalizedDisplay`、`PluginInfo` 等模型）+ `Lang.Avalonia`。
+
+**加载机制**：
+- 宿主扫描 `plugins/` 目录下每个 `*.dll`，每个 DLL 在独立的可卸载 `AssemblyLoadContext(isCollectible: true)` 中加载（支持热重载）；
+- 扫描程序集中所有非抽象、实现了 `IPlugin` 的类，用 `ActivatorUtilities` 构造（可 DI 注入 `PluginContext` 及宿主服务）并调用 `InitializeAsync(host)`；
+- 单个插件初始化失败只影响它自己（宿主记录 `PluginInfo.Error`）；
+- 插件运行在主进程内，**异常会拖垮整个应用 —— 回调里务必自行 try/catch**。
 
 ---
 
-## 2. 快速开始 — 最小插件
+## 2. 快速开始
 
-### 2.1 项目文件 (.csproj)
+### 2.1 项目文件
 
 ```xml
+<!-- plugins/MyPlugin/MyPlugin.csproj -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\yopet.Sdk\yopet.Sdk.csproj" />
+    <ProjectReference Include="..\..\yopet.Sdk\yopet.Sdk.csproj" />
+    <!-- 需要在插件里写编译型 XAML / 自定义页面时：显式引用 Avalonia，版本与主程序一致（12.1.4） -->
+    <PackageReference Include="Avalonia" Version="12.1.4" />
+    <!-- 可选：Arc 控件库（已有插件在用） -->
+    <PackageReference Include="TKCode.Arc" Version="0.4.0-preview.1" />
   </ItemGroup>
+  <!-- 构建后复制 DLL 到主程序 plugins/ 目录 -->
+  <Target Name="CopyToPlugins" AfterTargets="Build">
+    <MakeDir Directories="..\..\yopet\bin\$(Configuration)\net10.0\plugins" />
+    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
+          DestinationFolder="..\..\yopet\bin\$(Configuration)\net10.0\plugins" />
+  </Target>
 </Project>
 ```
 
-### 2.2 插件主体
+注意：
+- 主程序实际目标框架是 `net10.0`，Avalonia 版本 **12.1.4**；
+- 只用 SDK（气泡、动作、配置、调度、弹窗）时不需要引用 Avalonia；写 `.axaml` 或 `Control` 自定义页面时必须显式引用 `Avalonia`（`Lang.Avalonia` 的依赖把 Build 目标 exclude 掉了，不显式引用会导致 `No precompiled XAML found`）。
+
+### 2.2 最小插件
 
 ```csharp
 using yopet.Sdk;
 
 namespace MyPlugin;
 
-[Plugin("我的插件", Version = "1.0.0", Description = "一个示例插件")]
+[Plugin("我的插件", Version = "1.0.0", Description = "一个示例插件",
+    Permissions = PluginPermissions.None)]
 public class MyPlugin : PluginBase
 {
-    // 宿主通过 DI 构造插件，PluginContext 聚合了 Logger / Localizer / Scheduler。
-    // 以后新增公共能力只需扩展 PluginContext，不需要修改所有插件构造函数。
+    // 推荐：构造函数注入 PluginContext（聚合 Logger / Localizer / Scheduler / Config / Dispatcher / Events）
     public MyPlugin(PluginContext context) : base(context)
     {
     }
 
-    // PluginBase 自动从 [Plugin] 特性读取 Description
     public override string Name => "我的插件";
 
     public override async Task InitializeAsync(IPluginHost host)
     {
-        await base.InitializeAsync(host);  // 保存 host 到 this.Host（DI 已注入的服务不会被覆盖）
+        await base.InitializeAsync(host);   // 保存 Host；DI 已注入的服务不会被覆盖
 
-        // 注册右键菜单动作
         host.RegisterAction(new PluginAction
         {
             Name = "打招呼",
             Emoji = "👋",
-            Group = "🙋 我的插件",       // 右键菜单中的分组
+            Group = "🙋 我的插件",
             Target = ActionTarget.ContextMenu,
             Callback = async () =>
             {
@@ -95,303 +123,177 @@ public class MyPlugin : PluginBase
 
     public override Task CleanupAsync()
     {
-        // 清理资源（主程序退出时调用）
+        // 释放资源（主程序退出 / 热重载前调用）
         return base.CleanupAsync();
     }
 }
 ```
 
-> **插件依赖注入**：宿主使用 `ActivatorUtilities` 创建插件，`PluginContext` 已按插件自动绑定专属 `Logger`、`Localizer`、隔离后的 `Scheduler`、`Config`、`Dispatcher`、插件级 `Events` 与 `Host`。
-> 插件也可在构造函数中追加宿主已注册的其他服务（如 `IPetdexService`）；未声明 DI 构造函数的旧插件仍可通过 `base.InitializeAsync(host)` 兼容运行。
-
-### 2.2.1 PluginContext 常用能力
-
-| 成员 | 说明 |
-|------|------|
-| `Logger` | 插件专属日志，自动带插件类型名 |
-| `Localizer` / `T(key)` | 插件专属本地化，自动绑定 `Localization.<程序集>` 前缀 |
-| `Scheduler` | 插件隔离的定时任务，jobId 自动加插件前缀，卸载时自动清理 |
-| `Config` | `Get` / `Set` / `SetMany`；键名保持原样（不加前缀），`PluginBase` 另提供 `GetConfig`、`SetConfig`、`SaveConfigValues` |
-| `Dispatcher` / `Post(action)` | 将回调投递到 UI 线程 |
-| `Events` | 插件级事件，自动绑定插件名，卸载时自动反注册 |
-| `Host` | 宿主接口；DI 插件在构造后即可使用，旧插件在 `InitializeAsync` 后可用 |
-
-```csharp
-public override async Task InitializeAsync(IPluginHost host)
-{
-    await base.InitializeAsync(host);
-
-    var apiKey = GetConfig("api_key");
-    Events.Register(EventNames.PetClicked, new Action(() =>
-        Post(() => Host?.ShowThought("Hello", apiKey ?? "未配置"))));
-}
-```
-
-### 2.3 构建与部署
-
-```bash
-# 构建
-dotnet build -c Release
-
-# 将输出的 .dll 复制到 yopet 输出目录的 plugins/ 下
-# 例如: yopet/bin/Release/net10.0/win-x64/publish/plugins/
-```
-
-启动 yopet 后，插件自动从 `plugins/` 目录加载。右键宠物即可看到插件注册的动作。
+没有 DI 构造函数的旧插件（只继承 `PluginBase`、无参构造）仍可通过 `base.InitializeAsync(host)` 兼容运行。
 
 ---
 
-## 3. 核心 API 详解
+## 3. PluginBase 与 PluginContext
 
-### 3.1 注册动作 (右键菜单 + 径向菜单)
+`PluginContext`（构造函数注入）：
 
-`PluginAction` 支持两种出现位置：
+| 成员 | 说明 |
+|------|------|
+| `Logger` : `IPluginLogger` | 插件专属日志，来源自动为插件类型名 |
+| `Localizer` : `ILocalizer` | 插件专属本地化，key 前缀自动绑定 `Localization.<程序集名>.` |
+| `Scheduler` : `IPluginScheduler` | 插件隔离的定时任务（jobId 自动加插件前缀，卸载自动清理） |
+| `Config` : `IPluginConfig` | `Get` / `Set` / `SetMany`（键名保持原样，不加前缀） |
+| `Dispatcher` : `IDispatcherService` | `Post(Action)` 投递到 UI 线程 |
+| `Events` : `IPluginEvents` | 插件级事件注册（自动绑定插件名，卸载自动反注册） |
+| `Host` : `IPluginHost?` | 宿主接口；DI 插件构造后即可用 |
 
-| Target | 出现位置 | 回调参数 |
-|--------|---------|---------|
-| `ActionTarget.ContextMenu` | 右键宠物菜单 | `Callback: Func<Task>` |
-| `ActionTarget.RadialMenu` | 拖放文件时弹出的径向菜单 | `FileCallback: Func<string[], Task>` |
+`PluginBase` 暴露的快捷成员（受保护，子类可用）：
 
-**右键菜单示例 (ContextMenu)**:
+| 成员 | 说明 |
+|------|------|
+| `Host` : `IPluginHost?` | `InitializeAsync` 后可用 |
+| `Logger` / `Localizer` | 同 PluginContext |
+| `Scheduler` / `Config` / `Dispatcher` / `Events` | 同 PluginContext |
+| `LocalizationPrefix` | 默认是插件程序集名，可重写 |
+| `T(string key)` | 读取本地化文本，自动补 `Localization.<前缀>.` |
+| `GetConfig(key)` / `SetConfig(key, value)` / `SaveConfigValues(kv)` | 配置读写 |
+| `Post(Action)` | 投递到 UI 线程 |
+
+`IPlugin` 接口（非 PluginBase 实现者需要自己实现）：`Name`、`Version`、`Description`、`InitializeAsync(IPluginHost)`、`CleanupAsync()`。
+
+### 配置注入的其它宿主服务
+
+需要宿主其它服务（如 `IPetdexService`）时直接在构造函数里追加参数，宿主会通过 `ActivatorUtilities` 注入：
+
+```csharp
+public MyPlugin(PluginContext context, IPetdexService petdex) : base(context) { }
+```
+
+---
+
+## 4. `[Plugin]` 特性与权限声明
+
+```csharp
+[Plugin("插件显示名", Version = "1.0.0", Description = "功能描述",
+    Permissions = PluginPermissions.Filesystem | PluginPermissions.Network | PluginPermissions.Ui)]
+public class MyPlugin : PluginBase { }
+```
+
+`Version` 默认 `"1.0.0"`，`Description` 可选，会被 `PluginBase.Description` 自动读取。
+
+### PluginPermissions（`[Flags]`，声明插件用到的宿主之外资源）
+
+| 权限 | 含义 |
+|------|------|
+| `None` | 只用宿主能力（气泡、配置、调度） |
+| `Filesystem` | 读写用户文件（拖放处理、扫描目录、缓存） |
+| `Process` | 启动/结束外部进程（脚本、外部程序） |
+| `Network` | 访问网络（额度查询、更新检查） |
+| `Clipboard` | 读写剪贴板 |
+| `Ui` | 打开自己的界面（自定义页面、列表弹窗） |
+| `Scheduler` | 注册定时任务 / 后台轮询 |
+
+宿主会对插件 DLL 做**静态元数据审计**（只看引用，不执行代码），与声明比对：
+- 检测到但未声明 → 按 `PluginPermissionPolicy` 处理：`Off` 不核验 / `Warn` 告警仍加载（默认）/ `Block` 拒绝加载；
+- 声明了但没用到 → 提示精简声明；
+- 权限结果与 `LoadedPlugins`（`PluginInfo.PermissionsText`、`UndeclaredPermissionsText`）在插件列表里展示。
+- 这只是「知情 + 可审计」，不是沙箱 —— 仍按最小权限声明；能通过宿主能力完成的，不要直接申请 `Network` / `Process`。
+
+---
+
+## 5. IPluginHost 全量 API
+
+> 兼容性注意：所有成员都声明在 `IPluginHost` 自身（不是基接口）。按职责拆出的能力视图接口（`IPluginServices`、`IPluginActionRegistry`、`IPluginConfigHost`、`IPetSurface`、`IPluginDialogHost`、`IPluginSessionHost`、`IHostSettings`）是**并列的窄接口**，只适合窄依赖组件使用，不要把它们当作 `IPluginHost` 的父接口。
+
+### 5.1 动作注册
+
 ```csharp
 host.RegisterAction(new PluginAction
 {
     Name = "查询余额",
     Emoji = "💰",
     Description = "查询 API 余额",
-    Group = "🔑 我的服务",     // 同名 Group 会自动折叠
-    Target = ActionTarget.ContextMenu,
+    Group = "🔑 我的服务",              // 同 Group 在右键菜单中折叠
+    Target = ActionTarget.ContextMenu,   // ContextMenu / RadialMenu
     Callback = async () => { /* ... */ },
+    // FileCallback = async paths => { /* RadialMenu 用 */ },
+    // AcceptType = ItemType.Both,       // File / Folder / Both
+    // FileExtensions = new[] { ".txt", ".md" },
+    // CanActivate = true,               // 允许设为默认拖放操作
+    // Display = LocalizedDisplay.Of(...) // 动态名称/分组/描述（切语言即时刷新）
 });
+
+host.UpdateActionName("旧名称", "新名称");  // 动态更新已注册动作的显示名称
 ```
 
-**径向菜单示例 (文件拖放)**:
-```csharp
-host.RegisterAction(new PluginAction
-{
-    Name = "压缩为 ZIP",
-    Emoji = "📦",
-    Target = ActionTarget.RadialMenu,
-    AcceptType = ItemType.Both,       // File / Folder / Both
-    FileExtensions = new[] { ".txt", ".md" },  // 文件过滤
-    CanActivate = true,               // 允许设为默认操作
-    FileCallback = async (paths) =>
-    {
-        // paths[0] 是被拖放的文件/文件夹路径
-        await host.RunWithAnimation(PetAnimation.Running, async token =>
-        {
-            // 执行耗时操作...
-        });
-    },
-});
-```
+| Target | 出现位置 | 回调 |
+|--------|---------|------|
+| `ActionTarget.ContextMenu` | 右键宠物菜单 | `Callback: Func<Task>` |
+| `ActionTarget.RadialMenu` | 拖放文件弹出的径向菜单 | `FileCallback: Func<string[], Task>` |
 
-### 3.2 显示气泡消息
+`PluginAction` 关键属性：`Name`、`Emoji`、`Description`、`Group`、`Display`（`LocalizedDisplay?`）、`Target`、`FileExtensions`、`AcceptType`、`Callback`、`FileCallback`、`CanActivate`。
+
+### 5.2 气泡消息
 
 ```csharp
-// 直接显示（新消息会覆盖当前气泡）
-host.ShowThought("📌 已置顶", "记事本");
+host.ShowThought("📌 已置顶", "记事本");        // 直接显示，新消息覆盖当前气泡
 
-// 排队显示（前一条播完再播下一条，不打断）
-host.EnqueueThought(new ThoughtMessage
+host.EnqueueThought(new ThoughtMessage          // 排队播放，不打断前一条
 {
     Title = "💬 第一条",
     Text = "重要消息",
-    DurationMs = 8000,  // 默认 5000ms
+    DurationMs = 8000,                          // 默认 5000
 });
-
-// 清空队列
-host.ClearThoughtQueue();
-
-// 隐藏气泡
-host.StopAnimation();  // 同时恢复待机动画
+host.ClearThoughtQueue();                       // 清空未播队列
 ```
 
-### 3.3 宠物动画控制
+### 5.3 宠物动画
 
 ```csharp
-// 触发一个短暂的反应动画（自动恢复待机）
-host.ShowReaction("💰", PetAnimation.Jump);
+host.ShowReaction("💰", PetAnimation.Jump);     // 短暂 emoji 反应（默认 Wave）
 
-// 持续动画（长时间任务时使用）
-host.StartAnimation(PetAnimation.Running);
+host.StartAnimation(PetAnimation.Running);      // 持续动画
+host.StopAnimation();                           // 恢复待机
+host.CancelCurrentTask();                       // 取消当前 RunWithAnimation
 
-// 恢复待机
-host.StopAnimation();
-
-// 推荐：RunWithAnimation — 执行异步委托，自动管理动画 + 可取消 + 恢复待机
+// 推荐：RunWithAnimation 自动管理动画 + 可取消 + 异常恢复
 await host.RunWithAnimation(PetAnimation.Running, async token =>
 {
     for (int i = 0; i < 10; i++)
     {
-        token.ThrowIfCancellationRequested();  // 用户点击进度环取消时抛出
+        token.ThrowIfCancellationRequested();   // 用户点进度环取消时抛出
         await Task.Delay(1000, token);
     }
 });
-
-// 多动画轮换（长时间任务在不同动画间切换，避免单调）
-await host.RunWithAnimation(
-    new[] { PetAnimation.Running, PetAnimation.Wave, PetAnimation.Jump },
-    async token =>
-    {
-        // 执行逻辑...
-    });
+await host.RunWithAnimation(new[] { PetAnimation.Running, PetAnimation.Wave, PetAnimation.Jump },
+    async token => { /* 长时间任务在多个动画间轮换 */ });
 ```
 
-**动画枚举**:
+`PetAnimation`（对应精灵图行号）：
 
-| 值 | 行号 | 含义 | 使用场景 |
-|-----|------|------|---------|
-| `Idle` | 0 | 待机/呼吸 | 默认状态 |
-| `RunningRight` | 1 | 向右跑 | 活跃、正面反馈 |
-| `RunningLeft` | 2 | 向左跑 | 返回、取消 |
-| `Wave` | 3 | 挥手 | 打招呼、响应 |
-| `Jump` | 4 | 跳跃 | 惊喜、成功 |
-| `Failed` | 5 | 失败/沮丧 | 错误反馈 |
-| `Waiting` | 6 | 等待 | 空闲等待 |
-| `Running` | 7 | 忙碌工作 | 处理中、查询 |
-| `Review` | 8 | 审查代码 | 阅读、分析 |
+| 值 | 行号 | 含义 |
+|----|------|------|
+| `Idle` | 0 | 待机 / 呼吸 |
+| `RunningRight` | 1 | 向右跑（活跃、正面） |
+| `RunningLeft` | 2 | 向左跑（返回、取消） |
+| `Wave` | 3 | 挥手 / 打招呼 |
+| `Jump` | 4 | 跳跃 / 惊喜 |
+| `Failed` | 5 | 失败 / 沮丧 |
+| `Waiting` | 6 | 等待 |
+| `Running` | 7 | 忙碌工作（处理中） |
+| `Review` | 8 | 审查代码（阅读、分析） |
 
-### 3.4 配置系统
-
-**注册配置定义** (在 `InitializeAsync` 中调用):
+### 5.4 对话框
 
 ```csharp
-host.RegisterConfig(new PluginConfigSection
-{
-    Title = "我的插件配置",
-    Emoji = "⚙️",
-    Groups = new()   // 可选分组
-    {
-        new PluginConfigGroup
-        {
-            Title = "基本设置",
-            Emoji = "🖥️",
-            FieldKeys = { "my_name", "my_count" },
-        },
-    },
-    Fields = new()
-    {
-        new()
-        {
-            Key = "my_name",
-            Label = "名称",
-            Type = PluginConfigFieldType.String,
-            DefaultValue = "默认值",
-            Description = "请输入名称",
-        },
-        new()
-        {
-            Key = "my_count",
-            Label = "次数",
-            Type = PluginConfigFieldType.Number,
-            DefaultValue = "10",
-            MinValue = 1,
-            MaxValue = 100,
-        },
-        new()
-        {
-            Key = "my_enabled",
-            Label = "启用",
-            Type = PluginConfigFieldType.Boolean,
-            DefaultValue = "true",
-        },
-        new()
-        {
-            Key = "my_mode",
-            Label = "模式",
-            Type = PluginConfigFieldType.Dropdown,
-            DefaultValue = "auto",
-            Options = new()
-            {
-                new() { Label = "自动", Value = "auto" },
-                new() { Label = "手动", Value = "manual" },
-            },
-        },
-        new()
-        {
-            Key = "my_path",
-            Label = "文件路径",
-            Type = PluginConfigFieldType.FilePath,
-            Placeholder = "选择文件...",
-        },
-        new()
-        {
-            Key = "my_notes",
-            Label = "备注",
-            Type = PluginConfigFieldType.TextArea,
-            TextAreaRows = 4,
-        },
-    },
-    // 保存前校验
-    Validate = values =>
-    {
-        var errors = new List<string>();
-        if (string.IsNullOrEmpty(values.GetValueOrDefault("my_name")))
-            errors.Add("名称不能为空");
-        return errors;
-    },
-}, Name);
-```
+// 输入框：取消返回 null
+string? input = await host.ShowInputDialog("标题", "占位符", "初始值");
 
-**读写配置值**:
+// 确认框：true=确认
+bool ok = await host.ShowConfirmDialog("确认删除", "确定要删除吗？");
 
-```csharp
-// 读取
-var enabled = host.GetConfig("my_enabled");    // 返回 string?，默认值由 DefaultValue 指定
-var count = int.TryParse(host.GetConfig("my_count"), out var n) ? n : 10;
-
-// 写入
-host.SetConfig("my_key", "my_value");
-
-// 监听配置变更
-host.ConfigValueChanged += (_, key) =>
-{
-    if (key == "my_enabled")
-        RestartSomething();
-};
-```
-
-**可用的字段类型**:
-
-| 类型 | 用途 | 额外属性 |
-|------|------|---------|
-| `String` | 单行文本 | Placeholder |
-| `Password` | 密码输入 | - |
-| `Number` | 数字 | MinValue, MaxValue |
-| `Boolean` | 开关 | - |
-| `Dropdown` | 下拉选择 | Options |
-| `FilePath` | 文件选择 | FileFilter, Placeholder |
-| `FolderPath` | 文件夹选择 | Placeholder |
-| `TextArea` | 多行文本 | TextAreaRows |
-| `CronExpression` | Cron 表达式 | CronPresets |
-| `Color` | 颜色选择 | - |
-
-### 3.5 打开配置弹窗
-
-```csharp
-// 在右键菜单回调或其他地方调用
-host.ShowConfigDialog("我的插件配置");  // 参数为注册时的 Title
-```
-
-### 3.6 弹窗交互
-
-**输入框**:
-```csharp
-var input = await host.ShowInputDialog("标题", "占位符", "初始值");
-if (input == null) return;  // 用户取消
-// 使用 input
-```
-
-**确认框**:
-```csharp
-var confirmed = await host.ShowConfirmDialog("确认删除", "确定要删除吗？");
-if (confirmed) { /* 执行删除 */ }
-```
-
-**选项/输入框**:
-```csharp
-var selected = await host.ShowPromptDialog(new PromptDialogConfig
+// 选项/输入框：取消返回 null；返回选中的选项或自定义输入列表
+IReadOnlyList<string>? selected = await host.ShowPromptDialog(new PromptDialogConfig
 {
     Title = "选择一个操作",
     Description = "可多选，或输入自定义回答。",
@@ -406,361 +308,337 @@ var selected = await host.ShowPromptDialog(new PromptDialogConfig
     ConfirmLabel = "提交",
     CancelLabel = "取消",
 });
-if (selected == null) return;  // 用户取消
-// selected 为选中的选项或自定义输入
+
+// 自定义交互视图（IDialogView<T>）：返回结果，取消为 default
+var chosen = await host.ShowDialogAsync(myDialogView);
+
+// 列表弹窗（见 §7）
+await host.ShowListDialog(listConfig);
+
+// 自定义页面（见 §8）：显示插件构建的 Control / 编译型 XAML
+await host.ShowCustomViewAsync(view, "页面标题");
 ```
 
-### 3.7 列表弹窗
+### 5.5 配置读写
 
-强大的数据列表组件，支持表格和卡片网格两种布局。
-
-**表格模式**:
 ```csharp
-host.RegisterAction(new PluginAction
+host.RegisterConfig(section, Name);        // 初始化时注册配置定义
+host.ShowConfigDialog("my_config");        // 按 Key 优先、Title 其次匹配
+string? v = host.GetConfig("key");
+host.SetConfig("key", "value");
+host.SaveConfigValues(new Dictionary<string, string?> { ["key"] = "value" });
+host.ConfigValueChanged += (_, key) => { /* 保存后触发的 key */ };
+```
+
+### 5.6 多步会话（拖放工作流）
+
+```csharp
+ISession? session = host.CurrentSession;     // 当前活跃会话或 null
+ISession s = host.StartSession("图片整理");  // 需与同名 PluginAction.Name 一致以便自动激活
+```
+
+`ISession`：`Title`、`Status`（气泡中展示）、`Progress`（0~1，-1=不确定进度）、`IsActive`、`Context`（`ConcurrentDictionary<string, object>`）、`Complete()`、`Cancel()`、`OnCompleted`、`OnCancelled`。
+
+### 5.7 日志 / 本地化 / 调度器
+
+```csharp
+host.Logger.Info("info");  host.Logger.Warn("warn");  host.Logger.Debug("debug");
+host.Logger.Error("error", ex);  host.Logger.LogPath = "...";  // 默认 plugins/logs/
+var sub = host.Logger.For("SubSource");
+
+string text = host.Localizer.Get("Localization.Dialogs.Ok");
+
+host.Scheduler.Register("job_id", "0 0 * * *", async () => { }, "描述");            // cron（5 字段 Unix 或 6/7 字段 Quartz）
+host.Scheduler.RegisterInterval("job_id", 30, async () => { }, "描述");             // 秒级
+host.Scheduler.RegisterInterval("job_id", TimeSpan.FromSeconds(1.5), async () => { }, "描述", runImmediately: false);
+host.Scheduler.RegisterOnce("job_id", TimeSpan.FromSeconds(15), async () => { }, "超时恢复");
+host.Scheduler.Pause("job_id");  host.Scheduler.Resume("job_id");
+host.Scheduler.Unregister("job_id");
+List<(string JobId, string Description, bool IsRunning)> jobs = host.Scheduler.GetJobs();
+```
+
+> **强制约定**：主程序用内置全局调度器（已替换掉 Quartz.NET），插件只能通过 `host.Scheduler` 或基类 `Scheduler` 访问（jobId 自动加插件前缀，卸载时自动清理）。**禁止**插件自建 `Timer` / `PeriodicTimer` / `DispatcherTimer`，也禁止用 `Task.Delay` 循环做周期任务。任务回调里短暂的 `await Task.Delay(...)`（UI 节奏/重试）允许。
+
+### 5.8 宿主外观与状态（设置类插件用）
+
+```csharp
+host.GetAnimationSpeedMs(); host.SetAnimationSpeedMs(120);
+host.GetDarkTheme();        host.SetDarkTheme(true);
+host.GetLanguage();         host.SetLanguage("en-US");   // 如 zh-CN / en-US；触发 LanguageChanged
+host.GetFontFamily();       host.SetFontFamily("...");   // 空字符串恢复默认
+host.LanguageChanged += (_, lang) => { };
+IReadOnlyList<PluginInfo> loaded = host.LoadedPlugins;
+IReadOnlyList<PluginConfigSection> sections = host.PluginConfigSections;
+```
+
+`PluginInfo`：`Name`、`Version`、`Description`、`LoadMs`、`InitMs`、`Error`、`IsHealthy`、`Permissions`、`PermissionsText`、`UndeclaredPermissions`、`UndeclaredPermissionsText`。
+
+### 5.9 事件池（交互事件）与事件总线（领域事件）
+
+```csharp
+// 事件池：宿主定义的交互事件，按事件名注册（同一插件重复注册会覆盖旧处理器；多插件共存会提示）
+host.Events.Register(EventNames.PetClicked, new Action(() => { /* 单击宠物 */ }));
+host.Events.Register(EventNames.PetDoubleClicked, new Action(() => { }));
+host.Events.Register(EventNames.PetHoverEntered, new Action(() => { }));
+host.Events.Register(EventNames.PetHoverExited, new Action(() => { }));
+host.Events.Unregister(EventNames.PetClicked);
+host.Events.UnregisterAll();
+
+// 强类型事件总线：有载荷的领域事件，编译期有类型，订阅随插件卸载自动解除
+using var sub = host.Bus.Subscribe<PetClickedEvent>(e => { /* e.At */ });
+host.Bus.Publish(new PluginWorkDoneEvent("MyPlugin", "done"));
+```
+
+`EventNames`：`PetHoverEntered` = `"pet.hover.entered"`、`PetHoverExited` = `"pet.hover.exited"`、`PetClicked` = `"pet.clicked"`、`PetDoubleClicked` = `"pet.doubleclicked"`（处理器类型 `Action`）。
+
+事件总线内置载荷：`PetClickedEvent(DateTimeOffset At)`、`PetDoubleClickedEvent(DateTimeOffset At)`、`FilesDroppedEvent(IReadOnlyList<string> Paths, bool Handled)`、`PluginWorkDoneEvent(string PluginName, string Summary)`；插件也可以自定义事件 record 类型。
+
+### 5.10 插件间能力注册表（能力传递，不传凭据）
+
+```csharp
+// 提供方：注册 / 注销（在 Cleanup 中注销自己的能力）
+host.Services.Register<IAiChatService>(_aiChatService, Name);
+host.Services.Unregister<IAiChatService>(Name);
+
+// 使用方：按接口取用，未注册返回 null —— 必须做降级
+var ai = host.Services.Get<IAiChatService>();
+bool available = host.Services.IsRegistered<IAiChatService>();
+```
+
+**AI 能力契约**（`yopet.Sdk.Ai`，由 AiQuotaPlugin / Quota Board 注册实现）：
+
+```csharp
+public enum AiProviderKind { Chat, Agent }
+public sealed record AiProviderInfo(string Id, string Name, string Emoji, AiProviderKind Kind,
+    bool Configured, IReadOnlyList<string> Models, string DefaultModel);
+public sealed record AiChatMessage(string Role, string Content);
+public sealed record AiChatRequest(IReadOnlyList<AiChatMessage> Messages,
+    string? ProviderId = null, string? Model = null, double Temperature = 0.2, int TimeoutSeconds = 120);
+public sealed record AiChatResult(bool Success, string Content, string ProviderId, string Model, string? Error = null);
+
+public interface IAiChatService
 {
-    Name = "脚本列表",
-    Emoji = "📜",
-    Group = "🐍 我的分组",
-    Target = ActionTarget.ContextMenu,
-    Callback = async () =>
-    {
-        var config = new ListDialogConfig
-        {
-            Title = "脚本管理器",
-            Emoji = "🐍",
-            LayoutMode = ListDialogLayoutMode.Table,
-
-            // 动态数据源（每次刷新重新获取数据）
-            DataSource = () => Task.FromResult(new List<Dictionary<string, string>>
-            {
-                new() { ["name"] = "hello.py", ["desc"] = "Hello World", ["status"] = "🟢" },
-                new() { ["name"] = "backup.py", ["desc"] = "备份工具", ["status"] = "🔴" },
-            }),
-
-            Columns = new()
-            {
-                new() { Key = "name", Header = "名称", Width = 120 },
-                new() { Key = "desc", Header = "描述", Width = double.NaN }, // 自动宽度
-                new() { Key = "status", Header = "状态", Width = 70 },
-                new()
-                {
-                    Key = "actions",
-                    Header = "操作",
-                    Type = ListColumnType.Action,
-                    RowActions = new()
-                    {
-                        new()
-                        {
-                            Label = "运行",
-                            Emoji = "▶",
-                            Callback = row =>
-                            {
-                                // row["name"] 获取当前行数据
-                                return Task.CompletedTask;
-                            },
-                        },
-                        new()
-                        {
-                            Label = "更多",
-                            Emoji = "⚙️",
-                            Type = ListRowActionType.Dropdown,  // 下拉菜单
-                            Children = new()
-                            {
-                                new() { Label = "编辑", Emoji = "📝", Callback = async row => { } },
-                                new() { Label = "删除", Emoji = "🗑", Callback = async row => { } },
-                            },
-                        },
-                    },
-                },
-            },
-
-            // 工具栏
-            ToolbarActions = new()
-            {
-                new() { Label = "刷新", Emoji = "🔄", Callback = async () => config.NotifyDataChanged() },
-            },
-        };
-
-        await host.ShowListDialog(config);
-    },
-});
+    IReadOnlyList<AiProviderInfo> Providers { get; }
+    Task<AiChatResult> ChatAsync(AiChatRequest request, CancellationToken cancellationToken = default);
+}
 ```
 
-**卡片网格模式** (适合图片展示，如宠物图鉴):
+安全约定：调用方永远拿不到 API Key；用户可在 Quota Board 关闭「允许其它插件调用」；错误信息必须脱敏；调用记录不写消息正文或凭据；`ChatAsync` 失败返回 `Success=false`，不要抛凭据异常。取不到 `IAiChatService` 时要降级（离线模板 / 缓存 / 只读展示）。
+
+### 5.11 文件拖放管线
+
 ```csharp
-var config = new ListDialogConfig
+// 新式：自动管线。拖入文件后按 Priority 从大到小依次调用（Priority 大的先执行）；
+// 没有处理器认领时，宿主回退到原来的径向菜单行为。
+host.RegisterFileHandler(new MyDropHandler());
+
+public sealed class MyDropHandler : IFileDropHandler
 {
-    Title = "宠物列表",
-    Emoji = "🐱",
-    LayoutMode = ListDialogLayoutMode.CardGrid,
-    CardFallbackEmoji = "🐱",
-    CardImageProvider = row => row.GetValueOrDefault("thumbnail"),
-    OnCardClick = async row =>
+    public int Priority => 100;
+    public bool CanHandle(FileDropContext context)        // 快速判定，不要做耗时 I/O
+        => context.Extensions.Contains(".md");
+    public async Task HandleAsync(FileDropContext context, CancellationToken ct)
     {
-        // 选中某卡片
-        return true;  // true=关闭弹窗并选中, false=保持打开
-    },
-    DataSource = () => Task.FromResult(items),
-};
+        context.State["step"] = "...";     // 在处理器间传递中间结果
+        // ... 处理 context.Paths
+        context.Result = "已处理 1 个文件";  // 回填到气泡展示
+        context.Handled = true;            // true = 终止后续处理器
+    }
+}
 ```
 
-**数据变更通知**: 从任何线程调用 `config.NotifyDataChanged()` 即可刷新列表。
-
-### 3.8 日志
-
-```csharp
-// 通过 IPluginLogger (由 IPluginHost.Logger 提供)
-host.Logger.Debug<MyPlugin>("调试信息");
-host.Logger.Info<MyPlugin>("普通信息");
-host.Logger.Warn<MyPlugin>("警告");
-host.Logger.Error<MyPlugin>("错误", exception);
-
-// 简单日志（输出到 Debug 窗口 + LogEmitted 事件）
-host.Log("简单消息");
-
-// 日志目录：默认 .yopet/logs/，可通过 LogPath 修改
-```
-
-### 3.9 定时任务
-
-> **强制约定**：主程序使用 **Quartz.NET 4.x** 提供全局唯一的调度器，并通过构造函数注入为单例（`ISchedulerService` → `SchedulerService`），插件只通过 `host.Scheduler` 或基类注入的 `Scheduler` 访问。
-> 插件中的 `Scheduler` 已按插件自动隔离 jobId（如 `MyPlugin:my_job`），插件卸载时会自动清理其任务，因此任务 id 只需在当前插件内唯一。
-> 插件中**禁止**再自行创建 `Timer` / `PeriodicTimer` / `DispatcherTimer`，也禁止用 `Task.Delay` 循环实现周期任务；所有 cron、轮询、延时、超时恢复、后台清理都必须注册到 `host.Scheduler`。
-> （任务回调内部为 UI 节奏或重试而做的短暂 `await Task.Delay(...)` 不属于调度，允许保留。）
-
-**Cron 表达式**（支持 5 字段 Unix 与 6/7 字段 Quartz）:
-```csharp
-host.Scheduler.Register(
-    jobId: "my_backup",           // 唯一标识（同 id 会覆盖旧任务）
-    cronExpression: "0 0 * * *",  // 每小时执行（5 字段按 Unix 解析）
-    callback: async () =>
-    {
-        host.ShowThought("⏰ 定时任务", "执行备份...");
-    },
-    description: "⏰ 每小时备份");
-```
-
-**固定间隔**（秒级或 `TimeSpan`，最后一个参数控制是否立即执行）:
-```csharp
-host.Scheduler.RegisterInterval(
-    jobId: "my_heartbeat",
-    intervalSeconds: 30,   // 每 30 秒
-    callback: async () => { /* ... */ },
-    description: "💓 心跳");
-
-host.Scheduler.RegisterInterval(
-    jobId: "my_refresh",
-    interval: TimeSpan.FromSeconds(1.5), // 支持亚秒/分钟级间隔
-    callback: async () => { /* ... */ },
-    description: "🖥️ 悬浮刷新",
-    runImmediately: false);              // 等待第一个间隔再执行
-```
-
-**一次性延时**（防抖、超时恢复等）:
-```csharp
-host.Scheduler.RegisterOnce(
-    jobId: "my_timeout",
-    delay: TimeSpan.FromSeconds(15),
-    callback: async () => { /* ... */ },
-    description: "⏱️ 超时恢复");
-```
-
-**管理**:
-```csharp
-host.Scheduler.Pause("my_backup");     // 暂停
-host.Scheduler.Resume("my_backup");    // 恢复
-host.Scheduler.Unregister("my_backup");// 移除
-
-// 查看所有任务
-var jobs = host.Scheduler.GetJobs();
-foreach (var (id, desc, running) in jobs)
-    Console.WriteLine($"{id}: {desc} ({(running ? "运行中" : "已暂停")})");
-```
-
-### 3.10 多步会话工作流
-
-会话（Session）实现"拖入文件夹 → 启动会话 → 后续拖入文件自动路由到同一动作"的工作流。
-
-```csharp
-host.RegisterAction(new PluginAction
-{
-    Name = "图片整理",
-    Emoji = "🖼️",
-    Target = ActionTarget.RadialMenu,
-    AcceptType = ItemType.Both,
-    FileCallback = async (paths) =>
-    {
-        var session = host.CurrentSession;
-
-        if (session?.IsActive == true)
-        {
-            // 已有活跃会话：后续拖入
-            await ProcessFiles(paths, session, host);
-            return;
-        }
-
-        // 首次拖入：启动会话（自动锁定同名动作为默认操作）
-        session = host.StartSession("图片整理");
-        session.Context["count"] = 0;
-        session.Context["outputDir"] = Path.Combine(paths[0], "_output");
-        session.Status = "已就绪，拖入图片开始整理";
-        host.ShowThought("📋 会话已启动", "拖入图片文件...");
-    },
-});
-```
-
-**ISession API**:
-```csharp
-// 状态与进度
-session.Status = "已处理 3 张图片";     // 显示在气泡中
-session.Progress = 0.5;               // 0.0~1.0 确定进度
-session.Progress = -1;                // 不确定进度（旋转进度环）
-
-// 共享状态（线程安全）
-session.Context["key"] = value;
-var val = session.Context["key"];
-
-// 结束会话
-session.Complete();    // 正常完成
-session.Cancel();      // 取消
-
-// 事件
-session.OnCompleted += s => { };
-session.OnCancelled += s => { };
-```
+`FileDropContext`：`Paths`、`ItemType`、`Extensions`（小写带点）、`State`（`IDictionary<string, object>`）、`Handled`、`Result`。与 `PluginAction(RadialMenu)` 的区别：管线是自动串联的，径向菜单是用户点选。
 
 ---
 
-## 4. [Plugin] 特性
-
-```csharp
-[Plugin("插件显示名", Version = "1.0.0", Description = "功能描述")]
-public class MyPlugin : PluginBase { }
-```
-
-特性属性会被 `PluginBase.Description` 自动读取。Version 和 Description 可选。
-
----
-
-## 5. 完整示例参考
-
-项目内置了多个插件可作参考：
-
-| 插件文件 | 主要特性 |
-|---------|---------|
-| `plugins/PinTopPlugin/` | 热键注册、配置系统、Overlay 窗口、列表弹窗 |
-| `plugins/AiQuotaPlugin/` | 定时任务、HTTP 调用、配置持久化、消息队列 |
-| `plugins/FileUtilityPlugin/` | 径向菜单、文件操作、RunWithAnimation 动画 |
-| `plugins/AutomationPlugin/` | 多模块插件（子模块托管）、列表弹窗（含下拉操作）、配置分组、定时任务、输入框交互、多解释器脚本执行 |
-| `plugins/SessionDemoPlugin/` | 会话工作流完整示例 |
-| `plugins/AgentHooksPlugin/` | 动态配置开关、列表弹窗数据刷新、多 Provider 管理 |
-| `plugins/HealthReminder/` | 定时任务、配置监听、随机消息 |
-
----
-
-## 6. 最佳实践
-
-1. **使用 `RunWithAnimation`** — 代替手动 `StartAnimation`/`StopAnimation`，自动管理动画 + 可取消 + 异常恢复
-2. **配置默认值** — 为 `PluginConfigField.DefaultValue` 设置合理默认值，用户不修改也能正常工作
-3. **配置监听** — 订阅 `ConfigValueChanged` 让配置变更即时生效，无需重启
-4. **使用 `EnqueueThought`** — 避免多条消息相互覆盖，保证用户看到所有重要信息
-5. **会话 Context 线程安全** — `ISession.Context` 是 `ConcurrentDictionary`，可在异步回调中安全读写
-6. **检查 `token.ThrowIfCancellationRequested()`** — 在 `RunWithAnimation` 的循环中定期检查，支持用户取消
-7. **插件路径** — 插件 DLL 位于 `AppDomain.CurrentDomain.BaseDirectory/plugins/` 下
-8. **使用构造函数注入 `PluginContext`** — 直接使用 `Logger` / `Localizer` / `Scheduler` / `Config` / `Dispatcher` / `Events` 基类属性，不要重复从 host 初始化；新增公共依赖只扩展 `PluginContext`
-
----
-
-## 7. 注意事项
-
-- 插件运行在主进程内，异常会拖垮整个应用 — **务必 catch 所有异常**
-- 插件 DLL 使用 `AssemblyLoadContext(isCollectible: true)` 加载，理论上支持热重载
-- 插件项目需要引用 `yopet.Sdk`，后者已引用 `yopet.Core`（`ItemType` 等模型）
-- 每个插件的 `.csproj` 需以 `net10.0` 为目标框架
-- 定时任务一律使用 `host.Scheduler` 或基类 `Scheduler`（底层 Quartz.NET 全局单例，已按插件隔离 jobId），禁止插件自建 `Timer` / `PeriodicTimer` / `Task.Delay` 循环
-
----
-
-## 8. 多语言（i18n）
-
-主程序已集成 **Lang.Avalonia**（12.1.1.2，MIT），插件可直接使用其 API 与 XAML 标记扩展。
-
-### 词条库约定（统一词条库）
-
-- 所有语言词条（主程序 + 各插件）统一放在主程序 `yopet/I18n/` 目录的 JSON 文件中：`zh-CN.json`（简体中文）、`en-US.json`（English）
-- 新增词条时必须**同时**在两种语言文件里补充
-- key 命名约定：`Localization.<插件名>.<类别>.<名称>`，如 `Localization.SettingPlugin.AutoStart.Label`
-- 禁止在插件内另建语言文件再注册：Lang.Avalonia 对同一 `cultureName` 是覆盖式合并，后加载者会覆盖先加载者的词条
-
-### XAML 中使用
-
-```xml
-<Window xmlns:c="https://codewf.com" ...>
-  <TextBlock Text="{c:I18n Localization.Dialogs.Ok}" />
-</Window>
-```
-
-- 当前使用**字符串 key**；`Lang.Avalonia.Analysis` 在旧版 Roslyn 下不可用，后续可按 SDK 版本引入以获得编译期 key 检查
-- key 缺失时回退显示原始 key 字符串，便于发现拼写错误
-
-### C# 中使用
-
-优先使用 `PluginBase` 内置的 `T()`：它会按插件程序集名自动补全 `Localization.<PluginName>.` 前缀。
-
-```csharp
-var text = T("SettingsAction"); // => Localization.SettingPlugin.SettingsAction
-```
-
-非 `PluginBase` 场景（如自定义 Provider）使用宿主注入的本地化器：
-
-```csharp
-var text = host.Localizer.Get("Localization.Dialogs.Ok");
-```
-
-无法使用构造函数注入的 UI / 静态类可使用进程级入口：
-
-```csharp
-var text = Localization.T("Localization.Dialogs.Ok");
-```
-
-不要直接访问静态 `I18nManager`，由宿主通过依赖注入提供 `ILocalizer`。
-
-### 切换语言
-
-主程序通过 `IPluginHost.SetLanguage("en-US")`（或 SettingPlugin 的语言下拉）切换，所有已绑定的 UI 自动刷新。
-
-### 动作的动态名称（语言切换即时刷新）
-
-右键菜单动作的 `Name`/`Group`/`Description` 是注册时快照，切语言后不会自动更新。需要在切换时即时刷新时，用 `LocalizedDisplay` 提供**每次渲染求值的动态文本**：
-
-```csharp
-host.RegisterAction(new PluginAction
-{
-    Name = T("SettingsAction"),   // 静态快照（启动语言）
-    Group = T("Group"),
-    Display = LocalizedDisplay.Of(
-        name: () => T("SettingsAction"),
-        group: () => T("Group"),
-        description: () => T("SettingsActionDesc")),   // 每次渲染求值
-    Target = ActionTarget.ContextMenu,
-    Callback = () => { host.ShowConfigDialog("my_config"); return Task.CompletedTask; },
-});
-```
-
-`LocalizedDisplay` 位于 `yopet.Core.Models`，对应字段为 null 时回退到静态字符串。
-
-### 配置弹窗的稳定定位（Key）
-
-`ShowConfigDialog` 按 `PluginConfigSection.Key` 优先匹配，其次按 `Title` 匹配。**注册配置时必须设置稳定 Key，回调里用 Key 定位，不要用运行时 T() 拼标题**——否则切语言后 Key 匹配不到（`Title` 是注册时快照，运行时 T() 取当前语言，二者会失配导致弹窗打不开）：
+## 6. 配置系统
 
 ```csharp
 host.RegisterConfig(new PluginConfigSection
 {
-    Key = "my_config",            // 稳定英文 id，不受语言切换影响
+    Key = "my_config",              // 稳定英文 id（切换语言后 ShowConfigDialog 仍能定位）
     Title = T("ConfigTitle"),
-    ...
+    Emoji = "⚙️",
+    Groups = new()                  // 可选：字段分组
+    {
+        new PluginConfigGroup
+        {
+            Title = "基本设置",
+            Emoji = "🖥️",
+            FieldKeys = { "my_name", "my_count" },   // 引用 Fields 里的 Key
+        },
+    },
+    Fields = new()
+    {
+        new() { Key = "my_name", Label = "名称", Type = PluginConfigFieldType.String, DefaultValue = "默认值", Placeholder = "请输入名称", Description = "说明" },
+        new() { Key = "my_count", Label = "次数", Type = PluginConfigFieldType.Number, DefaultValue = "10", MinValue = 1, MaxValue = 100 },
+        new() { Key = "my_enabled", Label = "启用", Type = PluginConfigFieldType.Boolean, DefaultValue = "true" },
+        new() { Key = "my_mode", Label = "模式", Type = PluginConfigFieldType.Dropdown, DefaultValue = "auto",
+                Options = new() { new() { Label = "自动", Value = "auto" }, new() { Label = "手动", Value = "manual" } } },
+        new() { Key = "my_path", Label = "文件路径", Type = PluginConfigFieldType.FilePath, FileFilter = "图片文件|*.png;*.jpg|所有文件|*.*" },
+        new() { Key = "my_dir", Label = "目录", Type = PluginConfigFieldType.FolderPath },
+        new() { Key = "my_notes", Label = "备注", Type = PluginConfigFieldType.TextArea, TextAreaRows = 4 },
+        new() { Key = "my_cron", Label = "定时", Type = PluginConfigFieldType.CronExpression, CronPresets = new() { new() { Label = "每小时", Value = "0 * * * *" } } },
+        new() { Key = "my_color", Label = "颜色", Type = PluginConfigFieldType.Color },
+    },
+    Validate = values =>            // 保存前校验：返回空列表 = 通过
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrEmpty(values.GetValueOrDefault("my_name"))) errors.Add("名称不能为空");
+        return errors;
+    },
+    // HideFromSettings = true,     // 可设为 true 从统一设置页隐藏（内部编辑表单用）
 }, Name);
-
-// 回调中：
-host.ShowConfigDialog("my_config");
 ```
+
+字段类型：`String`、`Password`、`Number`、`Boolean`、`Dropdown`、`FilePath`、`FolderPath`、`TextArea`、`CronExpression`、`Color`。
+`PluginConfigSection` 还有 `PluginName`（宿主自动填充）、`HideFromSettings`。
+
+**稳定 Key 很重要**：`ShowConfigDialog` 按 `PluginConfigSection.Key` 优先匹配，其次 `Title`；注册时设英文 `Key`，回调里用 `Key` 定位，不要用运行时 `T()` 拼标题（切语言后会失配打不开）。
+
+---
+
+## 7. 列表弹窗（ListDialogConfig）
+
+```csharp
+var config = new ListDialogConfig
+{
+    Title = "脚本管理器",
+    Emoji = "🐍",
+    Width = 320,                          // 默认 320
+    LayoutMode = ListDialogLayoutMode.Table,
+    EmptyTitle = "暂无脚本",
+    EmptyDescription = "把脚本拖进宠物即可添加",
+    ShowSkeleton = false,                 // 慢 IO 数据源可开启骨架占位
+
+    DataSource = () => Task.FromResult(new List<Dictionary<string, string>>
+    {
+        new() { ["name"] = "hello.py", ["desc"] = "Hello World", ["status"] = "🟢" },
+    }),                                   // 与 Items 互斥，DataSource 优先
+
+    Columns = new()
+    {
+        new() { Key = "name", Header = "名称", Width = 120 },
+        new() { Key = "desc", Header = "描述", Type = ListColumnType.Editable,
+                OnCellEdit = async (row, newValue) => { /* 保存 */ } },
+        new()
+        {
+            Key = "actions", Header = "操作", Type = ListColumnType.Action,
+            RowActions = new()
+            {
+                new() { Label = "运行", Emoji = "▶", Callback = row => { /* row["name"] */ return Task.CompletedTask; } },
+                new()
+                {
+                    Label = "更多", Emoji = "⚙️", Type = ListRowActionType.Dropdown,
+                    Children = new()
+                    {
+                        new() { Label = "编辑", Emoji = "📝", Callback = async row => { } },
+                        new() { Label = "删除", Emoji = "🗑", Callback = async row => { } },
+                    },
+                },
+            },
+        },
+    },
+    ToolbarActions = new()
+    {
+        new() { Label = "刷新", Emoji = "🔄", Callback = async () => { config.NotifyDataChanged(); return; } },
+    },
+};
+
+await host.ShowListDialog(config);
+```
+
+- 列类型：`ListColumnType.Text` / `Editable` / `Action`；`Width = double.NaN` 表示自动宽度。
+- 行操作：`ListRowAction` 支持 `Compact`（只显示图标）、`Type = Button / Dropdown`、`Children`、`Tooltip`。
+- 工具栏：`ListToolbarAction` 支持 `Type = Button / Dropdown`、`IsPrimary`、`Children`、`Callback`。
+- 数据变更：从任意线程调用 `config.NotifyDataChanged()` 即可刷新列表。
+- 卡片网格：`LayoutMode = ListDialogLayoutMode.CardGrid`、`CardTextKey`、`CardFallbackEmoji`、`CardImageProvider = row => path`、`OnCardClick = async row => true/false`（true=关闭并选中）。
+
+---
+
+## 8. 插件自定义页面（编译型 XAML 或代码构建 Control）
+
+```csharp
+// 页面由插件自己创建，宿主只负责在弹窗中展示；点弹窗外部可关闭
+await host.ShowCustomViewAsync(new MyPanel(), "我的面板");
+await host.ShowCustomViewAsync(view, null);   // 页面自带标题时可传 null
+```
+
+约束（详见 `docs/plugin-custom-ui-guideline.md`）：
+- 插件 csproj **必须显式引用 `Avalonia`（12.1.4）**，`.axaml` 才会编译；
+- 宿主不按 `avares://` 加载插件资源；页面实例走 `Factory` 方法由插件创建；
+- 关闭后释放页面引用，否则热重载卸载会超时。
+
+自定义交互视图可用 `IDialogView<T>` + `host.ShowDialogAsync<T>(dialog)`：
+
+```csharp
+public interface IDialogView
+{
+    Control View { get; }
+    DialogViewOptions Options { get; }
+    void Cancel();
+}
+public interface IDialogView<T> : IDialogView
+{
+    Task<T?> Result { get; }
+}
+public sealed class DialogViewOptions { public bool ShowClose { get; init; } = true; public Func<double>? BottomInset { get; init; } }
+```
+
+`DialogChrome` 提供附加属性（`Inset`、`HostDragBar`、`CloseTop`、`ButtonInset`），用于自定义视图标题行与宿主关闭按钮对齐。`AgentApprovalConfig` 是权限审批弹窗配置模型。
+
+---
+
+## 9. 多语言（i18n）
+
+- 词条库统一放在主程序 `yopet/I18n/`：`zh-CN.json`、`en-US.json`，新增词条必须**同时**补两种语言；
+- key 命名：`Localization.<插件名>.<类别>.<名称>`，如 `Localization.SettingPlugin.AutoStart.Label`；
+- **禁止**插件内另建语言文件再注册（Lang.Avalonia 对同一 `cultureName` 覆盖式合并）；
+- `PluginBase.T("Name")` 自动补 `Localization.<程序集名>.` 前缀；非 PluginBase 场景用注入的 `ILocalizer.Get("Localization....")`；静态/UI 类可用进程级 `Localization.T(key)`；
+- 不要直接访问静态 `I18nManager`；
+- 右键菜单动作的语言刷新用 `PluginAction.Display = LocalizedDisplay.Of(name: () => T("..."), group: ..., description: ...)`（每次渲染求值，字段为 null 回退静态字符串）。
+
+---
+
+## 10. 完整示例参考（`plugins/` 下）
+
+| 插件 | 主要特性 |
+|------|---------|
+| `TodoPlugin/` | 自定义页面 `ShowCustomViewAsync`、`host.Services.Get<IAiChatService>()`、配置、复杂列表 |
+| `AiQuotaPlugin/` | 额度看板、`IAiChatService` 能力提供方（`Services.Register`）、定时调度、网络 |
+| `AutomationPlugin/` | 多模块插件、列表弹窗（下拉操作）、配置分组、定时任务、进程/脚本执行 |
+| `AgentHooksPlugin/` | `ShowDialogAsync` + `IDialogView<T>`、`ShowCustomViewAsync`、列表刷新 |
+| `EbookReaderPlugin/` | 自定义页面、文件读取 |
+| `FileUtilityPlugin/` | 径向菜单、文件操作、`RunWithAnimation` |
+| `HealthReminder/` | 调度器、配置监听、最简单的插件结构 |
+| `SettingPlugin/` | 统一设置页（`ShowCustomViewAsync`）、宿主设置 `IHostSettings` 类 API |
+| `SystemUsagePlugin/` | 事件池 `Events.Register(EventNames.PetHoverEntered, ...)`、悬浮展示 |
+| `SessionDemoPlugin/` | 会话工作流 `StartSession` 完整示例 |
+
+---
+
+## 11. 最佳实践与避坑
+
+**开发流程**
+1. **使用 `RunWithAnimation`** 代替手动 `StartAnimation` / `StopAnimation`，循环里检查 `token.ThrowIfCancellationRequested()`；
+2. **配置默认值**合理，用户不改也能用；订阅 `ConfigValueChanged` 即时生效；
+3. **`EnqueueThought`** 呈报多条消息，不要互相覆盖；
+4. **构造函数注入 `PluginContext`**，直接用基类 `Logger` / `Localizer` / `Scheduler` / `Config` / `Dispatcher` / `Events`，不要自己从 host 重建；
+5. **长任务**给进度/状态提示，允许取消；
+6. **配置注册用稳定 `Key`**，`ShowConfigDialog` 也传 `Key`；
+7. **定时任务一律走 `Scheduler`**（禁止自建 Timer）；
+8. **插件之间只传能力**（`host.Services`），不传 Key/Token；取不到能力必须降级；
+9. **`Events` / `Bus` 订阅**随插件卸载自动解除；自己新建的非托管资源在 `CleanupAsync` 释放；
+10. **务必 try/catch 所有回调**——同进程运行，异常会拖垮整个应用。
+
+**产品原则**（`docs/product-principles.md`，评审准入项）
+- 设置页可见字段 ≤ 5 个，其余靠默认值；文案说人话，空状态给下一步提示；
+- 共享能力必须有用户开关并说明影响；UI / 日志 / 气泡 / 错误信息里不得出现密钥；
+- 网络/AI 失败要能退回本地逻辑并告知用户；
+- 数据写入用临时文件 + 原子替换，异常不破坏已有数据；
+- 中文 / 英文文案齐全。
+
+**兼容性坑**
+- `IPluginHost` 的新成员必须加在接口自身，不能把旧成员挪到基接口（会造成已编译插件 `Method not found`）；
+- 插件依赖的 Avalonia / Arc 版本需与主程序保持一致（当前 Avalonia 12.1.4，Arc 0.4.0-preview.1）；
+- 插件 DLL 复制到 `yopet/bin/<Config>/net10.0/plugins/` 后被扫描加载；同一个 DLL 里的多个 `IPlugin` 类都会被加载。

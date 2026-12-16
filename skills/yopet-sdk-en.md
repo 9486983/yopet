@@ -1,400 +1,303 @@
 # yopet Plugin SDK Guide
 
+yopet (formerly MyPersonalTool) is a cross-platform desktop pet app built with **Avalonia 12** (.NET 10, Windows / macOS / Linux).
+A plugin is an independent .NET 10 class library that references `yopet.Sdk` and is hot-loaded by the host from the app's `plugins/` directory at startup.
+
+- Source repo: `D:\A_MyFile\Backend\yopet`
+  - `yopet.Sdk/` — the only assembly a plugin needs to reference (namespace `yopet.Sdk`)
+  - `yopet.Core/` — shared models (`ItemType`, `LocalizedDisplay`, `PluginInfo`, etc.)
+  - `plugins/<XxxPlugin>/` — built-in plugin sources, good references
+  - `docs/` — design docs (`product-principles.md`, `plugin-custom-ui-guideline.md`, etc.)
+  - `yopet/I18n/zh-CN.json`, `en-US.json` — unified localization key store
+
 > ## ⚠️ Cross-Platform Requirement (Mandatory)
 >
-> yopet is a cross-platform desktop application (must compile and run on Windows / macOS / Linux). When developing or modifying plugins, you MUST follow these rules:
->
-> 1. **No bare platform-specific API calls**: never directly use the Windows Registry, P/Invoke into `user32.dll` / `gdi32.dll`, or Windows-only executables/commands such as `powershell`, `cmd.exe`, `explorer.exe`, `notepad.exe`, `shutdown`, `powercfg`, or hard-coded Windows paths.
-> 2. **Prefer cross-platform solutions**: use the Avalonia built-in `Clipboard` API for clipboard; use `Process.Start` with per-platform branching for opening files/directories/URLs (`open` on macOS, `explorer.exe` on Windows, etc.).
-> 3. **Guard any platform-specific API**: when a platform-specific API is truly required, wrap it with `OperatingSystem.IsWindows()` / `OperatingSystem.IsMacOS()` and provide a graceful fallback on other platforms (return false, show "not available", or skip the feature) — never let plugin initialization fail.
-> 4. **Cross-platform paths & processes**: always use `Path.Combine`; never hard-code `\`, `C:\`, `python.exe`, etc.; executable detection must cover per-platform names (e.g. `python` / `python3` / `py`).
-> 5. **Degrade gracefully instead of relying on exceptions**: exceptions thrown by plugin `InitializeAsync` are caught and skipped by the host, but you should degrade explicitly in code rather than relying on exceptions as a fallback.
+> 1. **No bare platform-specific API calls**: never directly use the Windows Registry, P/Invoke into `user32.dll` / `gdi32.dll`, or Windows-only commands such as `powershell`, `cmd.exe`, `explorer.exe`, `notepad.exe`, `shutdown` / `powercfg`, or hard-coded Windows paths.
+> 2. **Prefer cross-platform solutions**: use Avalonia's built-in `Clipboard` for clipboard; use `Process.Start` with per-platform branching for opening files/directories/URLs (`open` on macOS, `explorer.exe` on Windows, etc.).
+> 3. **Guard platform-specific APIs**: wrap them with `OperatingSystem.IsWindows()` / `IsMacOS()` and provide a fallback (return false or skip the feature) — never let the whole plugin fail to initialize.
+> 4. **Cross-platform paths & processes**: always use `Path.Combine`; never hard-code `\`, `C:\`, `python.exe`; executable detection must cover per-platform names (`python` / `python3` / `py`, etc.).
+> 5. **Degrade gracefully instead of relying on exceptions**: a platform being unavailable must be handled explicitly in code, not by letting the host catch exceptions.
 
 ---
 
-Use this guide when developing, modifying, or understanding plugins for the yopet desktop pet application. It covers all core interfaces and classes in the `yopet.Sdk` namespace.
-
----
-
-## 1. Project Structure Overview
+## 1. Project Structure & Loading
 
 ```
-yopet.Sdk/              ← NuGet reference: yopet.Core (namespace stays yopet.Sdk)
-├── Interfaces/           IPlugin, IPluginHost, IPluginLogger, ILocalizer, IPluginScheduler
-│                         IPluginConfig, IPluginEvents, ISession, etc.
-├── Hosting/              PluginBase, PluginContext, PluginAttribute
-├── Configuration/        PluginConfig* models, HostPluginConfig, NullPluginConfig
-├── Events/               PluginEventPool, PluginEventScope, NullPluginEvents
-├── Scheduling/           NullPluginScheduler
-├── Logging/              NullPluginLogger
-├── Localization/         Localization, NullLocalizer
-├── UI/                   PluginAction, ThoughtMessage, PetAnimation, List* dialog models
-│                         NullDispatcherService
-└── yopet.Sdk.csproj
+yopet.Sdk/
+├── Hosting/        PluginBase, PluginContext, PluginAttribute, PluginPermissions
+├── Interfaces/     IPlugin, IPluginHost, IPluginLogger, ILocalizer, IPluginScheduler,
+│                   IPluginConfig, IPluginEvents, ISession
+│   └── Host/       capability view interfaces: IPluginServices, IPluginActionRegistry,
+│                   IPluginConfigHost, IPetSurface, IPluginDialogHost,
+│                   IPluginSessionHost, IHostSettings
+├── Configuration/  PluginConfigSection / Field / FieldType / Group / Option
+├── Events/         PluginEventPool, EventNames, PluginEventScope, IEventBus, NullPluginEvents
+├── Files/          IFileDropHandler, FileDropContext
+├── Ai/             AiProviderInfo, AiChatMessage, AiChatRequest, AiChatResult, IAiChatService
+├── UI/             PluginAction, PetAnimation, ThoughtMessage, PromptDialogConfig,
+│                   ListDialogConfig / ListColumn / ListRowAction / ListToolbarAction,
+│                   IDialogView, DialogViewOptions, DialogChrome, AgentApprovalConfig
+├── Scheduling/     NullPluginScheduler
+├── Logging/        NullPluginLogger
+└── Localization/   Localization
 ```
 
-**Dependency chain**: Plugin project references `yopet.Sdk` → `yopet.Sdk` internally references `yopet.Core` (only uses `ItemType`, `PetDefinition`, etc.).
+**Dependency chain**: plugin → `yopet.Sdk` → `yopet.Core` (`ItemType`, `LocalizedDisplay`, `PluginInfo`, etc.) + `Lang.Avalonia`.
+
+**Loading mechanism**:
+- The host scans every `*.dll` in `plugins/`; each DLL is loaded into its own collectible `AssemblyLoadContext(isCollectible: true)` (enables hot reload);
+- Every non-abstract class implementing `IPlugin` in the assembly is constructed via `ActivatorUtilities` (can inject `PluginContext` and other host services) and initialized with `InitializeAsync(host)`;
+- One plugin failing to initialize only affects itself (recorded in `PluginInfo.Error`);
+- Plugins run in-process: **an uncaught exception can take the whole app down — always try/catch in your callbacks**.
 
 ---
 
-## 2. Quick Start — Minimal Plugin
+## 2. Quick Start
 
-### 2.1 Project File (.csproj)
+### 2.1 Project File
 
 ```xml
+<!-- plugins/MyPlugin/MyPlugin.csproj -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\yopet.Sdk\yopet.Sdk.csproj" />
+    <ProjectReference Include="..\..\yopet.Sdk\yopet.Sdk.csproj" />
+    <!-- Required when writing compiled XAML / custom pages in the plugin; match the host version (12.1.4) -->
+    <PackageReference Include="Avalonia" Version="12.1.4" />
+    <!-- Optional: Arc control library (used by several built-in plugins) -->
+    <PackageReference Include="TKCode.Arc" Version="0.4.0-preview.1" />
   </ItemGroup>
+  <!-- Copy the DLL to the host's plugins/ directory after build -->
+  <Target Name="CopyToPlugins" AfterTargets="Build">
+    <MakeDir Directories="..\..\yopet\bin\$(Configuration)\net10.0\plugins" />
+    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
+          DestinationFolder="..\..\yopet\bin\$(Configuration)\net10.0\plugins" />
+  </Target>
 </Project>
 ```
 
-### 2.2 Plugin Body
+Notes:
+- The host targets `net10.0` and Avalonia **12.1.4**;
+- SDK-only plugins (bubbles, actions, config, scheduling, dialogs) do not need an Avalonia reference; writing `.axaml` or `Control`-based custom pages requires an explicit `Avalonia` reference (Lang.Avalonia excludes build targets, otherwise you get `No precompiled XAML found`).
+
+### 2.2 Minimal Plugin
 
 ```csharp
 using yopet.Sdk;
 
 namespace MyPlugin;
 
-[Plugin("My Plugin", Version = "1.0.0", Description = "An example plugin")]
+[Plugin("My Plugin", Version = "1.0.0", Description = "An example plugin",
+    Permissions = PluginPermissions.None)]
 public class MyPlugin : PluginBase
 {
-    // The host constructs plugins through DI. PluginContext aggregates Logger / Localizer / Scheduler.
-    // Adding a future shared service only requires extending PluginContext, not every plugin constructor.
+    // Recommended: inject PluginContext (aggregates Logger / Localizer / Scheduler / Config / Dispatcher / Events)
     public MyPlugin(PluginContext context) : base(context)
     {
     }
 
-    // PluginBase automatically reads Description from the [Plugin] attribute
     public override string Name => "My Plugin";
 
     public override async Task InitializeAsync(IPluginHost host)
     {
-        await base.InitializeAsync(host);  // saves host to this.Host (DI-injected services are not overwritten)
+        await base.InitializeAsync(host);   // stores Host; DI-injected services are kept
 
-        // Register a context menu action
         host.RegisterAction(new PluginAction
         {
-            Name = "Say Hello",
+            Name = "Say hi",
             Emoji = "👋",
-            Group = "🙋 My Plugin",       // group in the context menu
+            Group = "🙋 My Plugin",
             Target = ActionTarget.ContextMenu,
             Callback = async () =>
             {
-                host.ShowThought("👋 Hello!", "This is your first plugin!");
+                host.ShowThought("👋 Hi!", "This is your first plugin!");
             },
         });
 
-        Logger.Info("My Plugin loaded");
+        Logger.Info("My plugin loaded");
     }
 
     public override Task CleanupAsync()
     {
-        // Clean up resources (called when the main app exits)
+        // release resources (called on host exit / before hot reload)
         return base.CleanupAsync();
     }
 }
 ```
 
-> **Plugin dependency injection**: the host creates plugins with `ActivatorUtilities`. `PluginContext` already binds a plugin-specific `Logger`, `Localizer`, isolated `Scheduler`, `Config`, `Dispatcher`, plugin-scoped `Events`, and `Host`.
-> Plugins may append other host-registered services to their constructor (e.g. `IPetdexService`). Legacy plugins without a DI constructor still work through `base.InitializeAsync(host)`.
-
-### 2.2.1 Common PluginContext Members
-
-| Member | Purpose |
-|--------|---------|
-| `Logger` | Plugin-specific logger with the plugin type name |
-| `Localizer` / `T(key)` | Plugin-specific localization bound to `Localization.<assembly>` |
-| `Scheduler` | Plugin-isolated scheduler; job IDs are prefixed and cleaned up on unload |
-| `Config` | `Get` / `Set` / `SetMany`; keys keep their original names (no prefix). `PluginBase` also exposes `GetConfig`, `SetConfig`, `SaveConfigValues` |
-| `Dispatcher` / `Post(action)` | Marshal callbacks onto the UI thread |
-| `Events` | Plugin-scoped events; plugin name is bound automatically and unregistered on cleanup |
-| `Host` | Host API; available after construction for DI plugins, after `InitializeAsync` for legacy plugins |
-
-```csharp
-public override async Task InitializeAsync(IPluginHost host)
-{
-    await base.InitializeAsync(host);
-
-    var apiKey = GetConfig("api_key");
-    Events.Register(EventNames.PetClicked, new Action(() =>
-        Post(() => Host?.ShowThought("Hello", apiKey ?? "not configured"))));
-}
-```
-
-### 2.3 Build & Deploy
-
-```bash
-# Build
-dotnet build -c Release
-
-# Copy the output .dll to the plugins/ directory under the yopet output folder
-# e.g.: yopet/bin/Release/net10.0/win-x64/publish/plugins/
-```
-
-Once yopet starts, plugins are automatically loaded from the `plugins/` directory. Right-click the pet to see the registered actions.
+Legacy plugins without a DI constructor (parameterless `PluginBase` subclass) still work via `base.InitializeAsync(host)`.
 
 ---
 
-## 3. Core API Reference
+## 3. PluginBase & PluginContext
 
-### 3.1 Registering Actions (Context Menu + Radial Menu)
+`PluginContext` (constructor-injected):
 
-`PluginAction` supports two locations:
+| Member | Description |
+|--------|-------------|
+| `Logger` : `IPluginLogger` | Plugin-scoped logger, source defaults to plugin type name |
+| `Localizer` : `ILocalizer` | Plugin-scoped localizer, key prefix auto-bound to `Localization.<Assembly>.` |
+| `Scheduler` : `IPluginScheduler` | Plugin-isolated scheduler (jobId prefixed, cleaned up on unload) |
+| `Config` : `IPluginConfig` | `Get` / `Set` / `SetMany` (keys kept as-is, no prefix) |
+| `Dispatcher` : `IDispatcherService` | `Post(Action)` onto the UI thread |
+| `Events` : `IPluginEvents` | Plugin-level event registration (auto-bound to plugin name, cleaned up on unload) |
+| `Host` : `IPluginHost?` | Host interface; available right after DI construction |
 
-| Target | Location | Callback |
-|--------|----------|----------|
-| `ActionTarget.ContextMenu` | Right-click pet menu | `Callback: Func<Task>` |
-| `ActionTarget.RadialMenu` | Radial menu on file drop | `FileCallback: Func<string[], Task>` |
+Convenience members on `PluginBase` (protected):
 
-**Context Menu Example**:
+| Member | Description |
+|--------|-------------|
+| `Host` : `IPluginHost?` | Available after `InitializeAsync` |
+| `Logger` / `Localizer` | Same as PluginContext |
+| `Scheduler` / `Config` / `Dispatcher` / `Events` | Same as PluginContext |
+| `LocalizationPrefix` | Defaults to the plugin assembly name; overridable |
+| `T(string key)` | Reads localized text, auto-prefixes `Localization.<prefix>.` |
+| `GetConfig(key)` / `SetConfig(key, value)` / `SaveConfigValues(kv)` | Config access |
+| `Post(Action)` | Marshal to UI thread |
+
+`IPlugin` interface (for non-`PluginBase` implementations): `Name`, `Version`, `Description`, `InitializeAsync(IPluginHost)`, `CleanupAsync()`.
+
+### Injecting other host services
+
+Append extra parameters to the constructor; the host resolves them through `ActivatorUtilities`:
+
+```csharp
+public MyPlugin(PluginContext context, IPetdexService petdex) : base(context) { }
+```
+
+---
+
+## 4. `[Plugin]` Attribute & Permissions
+
+```csharp
+[Plugin("Display Name", Version = "1.0.0", Description = "What it does",
+    Permissions = PluginPermissions.Filesystem | PluginPermissions.Network | PluginPermissions.Ui)]
+public class MyPlugin : PluginBase { }
+```
+
+`Version` defaults to `"1.0.0"`; `Description` is optional and read automatically by `PluginBase.Description`.
+
+### PluginPermissions (`[Flags]`, declares resources outside the host)
+
+| Permission | Meaning |
+|------------|---------|
+| `None` | Only host capabilities (bubbles, config, scheduler) |
+| `Filesystem` | Read/write user files (drop handling, directory scans, caches) |
+| `Process` | Start/stop external processes (scripts, external programs) |
+| `Network` | Network access (quota queries, update checks) |
+| `Clipboard` | Clipboard read/write |
+| `Ui` | Open own UI (custom pages, list dialogs) |
+| `Scheduler` | Register scheduled tasks / background polling |
+
+The host performs **static metadata auditing** on the plugin DLL (reads references only, no code execution) and compares it with the declaration:
+- Detected but undeclared → handled by `PluginPermissionPolicy`: `Off` (no check) / `Warn` (warn and still load — default) / `Block` (reject loading);
+- Declared but unused → hint to trim the declaration;
+- Results are shown in the plugin list via `LoadedPlugins` (`PluginInfo.PermissionsText`, `UndeclaredPermissionsText`).
+- This is "informed + auditable", not a sandbox — declare the minimum set; if a host capability can do it, don't request `Network` / `Process`.
+
+---
+
+## 5. IPluginHost API Reference
+
+> Binary compatibility note: all members are declared directly on `IPluginHost` (not on base interfaces). The capability view interfaces (`IPluginServices`, `IPluginActionRegistry`, `IPluginConfigHost`, `IPetSurface`, `IPluginDialogHost`, `IPluginSessionHost`, `IHostSettings`) are **parallel narrow interfaces** for narrow dependencies — they are NOT parents of `IPluginHost`.
+
+### 5.1 Registering Actions
+
 ```csharp
 host.RegisterAction(new PluginAction
 {
-    Name = "Check Balance",
+    Name = "Query balance",
     Emoji = "💰",
     Description = "Query API balance",
-    Group = "🔑 My Service",     // Same Group name auto-collapses
-    Target = ActionTarget.ContextMenu,
+    Group = "🔑 My Service",              // actions with the same Group fold together in the context menu
+    Target = ActionTarget.ContextMenu,    // ContextMenu / RadialMenu
     Callback = async () => { /* ... */ },
+    // FileCallback = async paths => { /* RadialMenu */ },
+    // AcceptType = ItemType.Both,         // File / Folder / Both
+    // FileExtensions = new[] { ".txt", ".md" },
+    // CanActivate = true,                 // allow becoming the default drop action
+    // Display = LocalizedDisplay.Of(...)  // dynamic name/group/description (refreshes on language switch)
 });
+
+host.UpdateActionName("old name", "new name");  // dynamically update a registered action's display name
 ```
 
-**Radial Menu Example (file drop)**:
-```csharp
-host.RegisterAction(new PluginAction
-{
-    Name = "Compress to ZIP",
-    Emoji = "📦",
-    Target = ActionTarget.RadialMenu,
-    AcceptType = ItemType.Both,       // File / Folder / Both
-    FileExtensions = new[] { ".txt", ".md" },  // file filter
-    CanActivate = true,               // allow setting as default action
-    FileCallback = async (paths) =>
-    {
-        // paths[0] is the dropped file/folder path
-        await host.RunWithAnimation(PetAnimation.Running, async token =>
-        {
-            // perform time-consuming operation...
-        });
-    },
-});
-```
+| Target | Where it appears | Callback |
+|--------|------------------|----------|
+| `ActionTarget.ContextMenu` | Right-click menu on the pet | `Callback: Func<Task>` |
+| `ActionTarget.RadialMenu` | Radial menu when files are dropped | `FileCallback: Func<string[], Task>` |
 
-### 3.2 Showing Bubble Messages
+`PluginAction` properties: `Name`, `Emoji`, `Description`, `Group`, `Display` (`LocalizedDisplay?`), `Target`, `FileExtensions`, `AcceptType`, `Callback`, `FileCallback`, `CanActivate`.
+
+### 5.2 Bubble Messages
 
 ```csharp
-// Direct display (new message overwrites the current bubble)
-host.ShowThought("📌 Pinned", "Notepad");
+host.ShowThought("📌 Pinned", "Notepad");      // shows immediately, replaces the current bubble
 
-// Queue display (plays one at a time, doesn't interrupt)
-host.EnqueueThought(new ThoughtMessage
+host.EnqueueThought(new ThoughtMessage         // queued, never interrupts the previous one
 {
-    Title = "💬 First Message",
+    Title = "💬 First",
     Text = "Important message",
-    DurationMs = 8000,  // default 5000ms
+    DurationMs = 8000,                         // default 5000
 });
-
-// Clear the queue
-host.ClearThoughtQueue();
-
-// Hide bubble
-host.StopAnimation();  // also restores idle animation
+host.ClearThoughtQueue();                      // clear pending messages
 ```
 
-### 3.3 Pet Animation Control
+### 5.3 Pet Animation
 
 ```csharp
-// Trigger a brief reaction animation (auto-restores idle)
-host.ShowReaction("💰", PetAnimation.Jump);
+host.ShowReaction("💰", PetAnimation.Jump);    // brief emoji reaction (default Wave)
 
-// Continuous animation (for long-running tasks)
-host.StartAnimation(PetAnimation.Running);
+host.StartAnimation(PetAnimation.Running);     // sustained animation
+host.StopAnimation();                          // back to idle
+host.CancelCurrentTask();                      // cancel the current RunWithAnimation task
 
-// Restore idle
-host.StopAnimation();
-
-// Recommended: RunWithAnimation — execute async delegate, auto-manages animation + cancellable + restores idle
+// Recommended: RunWithAnimation handles animation + cancellation + restore
 await host.RunWithAnimation(PetAnimation.Running, async token =>
 {
     for (int i = 0; i < 10; i++)
     {
-        token.ThrowIfCancellationRequested();  // throws when user clicks the progress ring to cancel
+        token.ThrowIfCancellationRequested();  // throws when the user cancels via the progress ring
         await Task.Delay(1000, token);
     }
 });
-
-// Multi-animation cycling (switches between animations for long tasks)
-await host.RunWithAnimation(
-    new[] { PetAnimation.Running, PetAnimation.Wave, PetAnimation.Jump },
-    async token =>
-    {
-        // execute logic...
-    });
+await host.RunWithAnimation(new[] { PetAnimation.Running, PetAnimation.Wave, PetAnimation.Jump },
+    async token => { /* rotate animations for long-running work */ });
 ```
 
-**Animation Enum**:
+`PetAnimation` (spritesheet row index):
 
-| Value | Row | Meaning | Use Case |
-|-------|-----|---------|----------|
-| `Idle` | 0 | Idle / breathing | Default state |
-| `RunningRight` | 1 | Running right | Active, positive feedback |
-| `RunningLeft` | 2 | Running left | Return, cancel |
-| `Wave` | 3 | Waving | Greeting, response |
-| `Jump` | 4 | Jumping | Surprise, success |
-| `Failed` | 5 | Failed / upset | Error feedback |
-| `Waiting` | 6 | Waiting | Idle waiting |
-| `Running` | 7 | Busy working | Processing, querying |
-| `Review` | 8 | Reviewing code | Reading, analyzing |
+| Value | Row | Meaning |
+|-------|-----|---------|
+| `Idle` | 0 | Idle / breathing |
+| `RunningRight` | 1 | Running right (active, positive feedback) |
+| `RunningLeft` | 2 | Running left (return, cancel) |
+| `Wave` | 3 | Wave / greeting |
+| `Jump` | 4 | Jump / surprise |
+| `Failed` | 5 | Failure / frustrated |
+| `Waiting` | 6 | Waiting |
+| `Running` | 7 | Busy working (processing) |
+| `Review` | 8 | Reviewing code (reading, analyzing) |
 
-### 3.4 Configuration System
-
-**Register config definition** (call in `InitializeAsync`):
+### 5.4 Dialogs
 
 ```csharp
-host.RegisterConfig(new PluginConfigSection
+// Input box: null when cancelled
+string? input = await host.ShowInputDialog("Title", "Placeholder", "initial value");
+
+// Confirm dialog: true = confirmed
+bool ok = await host.ShowConfirmDialog("Confirm delete", "Are you sure?");
+
+// Prompt / option dialog: null when cancelled; returns selected options or custom input
+IReadOnlyList<string>? selected = await host.ShowPromptDialog(new PromptDialogConfig
 {
-    Title = "My Plugin Settings",
-    Emoji = "⚙️",
-    Groups = new()   // optional grouping
-    {
-        new PluginConfigGroup
-        {
-            Title = "Basic Settings",
-            Emoji = "🖥️",
-            FieldKeys = { "my_name", "my_count" },
-        },
-    },
-    Fields = new()
-    {
-        new()
-        {
-            Key = "my_name",
-            Label = "Name",
-            Type = PluginConfigFieldType.String,
-            DefaultValue = "default",
-            Description = "Enter your name",
-        },
-        new()
-        {
-            Key = "my_count",
-            Label = "Count",
-            Type = PluginConfigFieldType.Number,
-            DefaultValue = "10",
-            MinValue = 1,
-            MaxValue = 100,
-        },
-        new()
-        {
-            Key = "my_enabled",
-            Label = "Enabled",
-            Type = PluginConfigFieldType.Boolean,
-            DefaultValue = "true",
-        },
-        new()
-        {
-            Key = "my_mode",
-            Label = "Mode",
-            Type = PluginConfigFieldType.Dropdown,
-            DefaultValue = "auto",
-            Options = new()
-            {
-                new() { Label = "Auto", Value = "auto" },
-                new() { Label = "Manual", Value = "manual" },
-            },
-        },
-        new()
-        {
-            Key = "my_path",
-            Label = "File Path",
-            Type = PluginConfigFieldType.FilePath,
-            Placeholder = "Select a file...",
-        },
-        new()
-        {
-            Key = "my_notes",
-            Label = "Notes",
-            Type = PluginConfigFieldType.TextArea,
-            TextAreaRows = 4,
-        },
-    },
-    // Pre-save validation
-    Validate = values =>
-    {
-        var errors = new List<string>();
-        if (string.IsNullOrEmpty(values.GetValueOrDefault("my_name")))
-            errors.Add("Name cannot be empty");
-        return errors;
-    },
-}, Name);
-```
-
-**Reading & writing config values**:
-
-```csharp
-// Read
-var enabled = host.GetConfig("my_enabled");    // returns string?, defaultValue from DefaultValue
-var count = int.TryParse(host.GetConfig("my_count"), out var n) ? n : 10;
-
-// Write
-host.SetConfig("my_key", "my_value");
-
-// Listen for config changes
-host.ConfigValueChanged += (_, key) =>
-{
-    if (key == "my_enabled")
-        RestartSomething();
-};
-```
-
-**Available field types**:
-
-| Type | Purpose | Extra Properties |
-|------|---------|-----------------|
-| `String` | Single-line text | Placeholder |
-| `Password` | Password input | - |
-| `Number` | Number | MinValue, MaxValue |
-| `Boolean` | Toggle | - |
-| `Dropdown` | Dropdown selection | Options |
-| `FilePath` | File picker | FileFilter, Placeholder |
-| `FolderPath` | Folder picker | Placeholder |
-| `TextArea` | Multi-line text | TextAreaRows |
-| `CronExpression` | Cron expression | CronPresets |
-| `Color` | Color picker | - |
-
-### 3.5 Opening the Config Dialog
-
-```csharp
-// Call from a context-menu callback or elsewhere
-host.ShowConfigDialog("My Plugin Settings");  // parameter is the registered Title
-```
-
-### 3.6 Dialog Interactions
-
-**Input dialog**:
-```csharp
-var input = await host.ShowInputDialog("Title", "Placeholder", "Initial value");
-if (input == null) return;  // user cancelled
-// use input
-```
-
-**Confirm dialog**:
-```csharp
-var confirmed = await host.ShowConfirmDialog("Confirm Delete", "Are you sure?");
-if (confirmed) { /* perform delete */ }
-```
-
-**Choice / input dialog**:
-```csharp
-var selected = await host.ShowPromptDialog(new PromptDialogConfig
-{
-    Title = "Choose an action",
-    Description = "Select options or type a custom answer.",
+    Title = "Pick an action",
+    Description = "Multi-select or enter a custom answer.",
     Options =
     [
         new PromptOption { Label = "Allow once", Kind = PromptOptionKind.Primary },
@@ -406,361 +309,338 @@ var selected = await host.ShowPromptDialog(new PromptDialogConfig
     ConfirmLabel = "Submit",
     CancelLabel = "Cancel",
 });
-if (selected == null) return;  // user cancelled
-// selected contains the chosen option or custom input
+
+// Custom interactive view (IDialogView<T>): returns its result, default on cancel
+var chosen = await host.ShowDialogAsync(myDialogView);
+
+// List dialog (see §7)
+await host.ShowListDialog(listConfig);
+
+// Custom page (see §8): show a Control / compiled XAML created by the plugin
+await host.ShowCustomViewAsync(view, "Page title");
 ```
 
-### 3.7 List Dialog
+### 5.5 Config Read/Write
 
-A powerful data list component supporting both table and card grid layouts.
-
-**Table mode**:
 ```csharp
-host.RegisterAction(new PluginAction
+host.RegisterConfig(section, Name);        // register config definition during init
+host.ShowConfigDialog("my_config");        // matches Key first, then Title
+string? v = host.GetConfig("key");
+host.SetConfig("key", "value");
+host.SaveConfigValues(new Dictionary<string, string?> { ["key"] = "value" });
+host.ConfigValueChanged += (_, key) => { /* fired with the changed key after save */ };
+```
+
+### 5.6 Multi-Step Sessions (Drop Workflow)
+
+```csharp
+ISession? session = host.CurrentSession;     // active session or null
+ISession s = host.StartSession("Image organizer");  // name must match the PluginAction.Name to auto-activate
+```
+
+`ISession`: `Title`, `Status` (shown in the bubble), `Progress` (0–1, -1 = indeterminate), `IsActive`, `Context` (`ConcurrentDictionary<string, object>`), `Complete()`, `Cancel()`, `OnCompleted`, `OnCancelled`.
+
+### 5.7 Logging / Localization / Scheduler
+
+```csharp
+host.Logger.Info("info");  host.Logger.Warn("warn");  host.Logger.Debug("debug");
+host.Logger.Error("error", ex);  host.Logger.LogPath = "...";  // default plugins/logs/
+var sub = host.Logger.For("SubSource");
+
+string text = host.Localizer.Get("Localization.Dialogs.Ok");
+
+host.Scheduler.Register("job_id", "0 0 * * *", async () => { }, "description");          // cron (5-field Unix or 6/7-field Quartz)
+host.Scheduler.RegisterInterval("job_id", 30, async () => { }, "description");          // seconds
+host.Scheduler.RegisterInterval("job_id", TimeSpan.FromSeconds(1.5), async () => { }, "description", runImmediately: false);
+host.Scheduler.RegisterOnce("job_id", TimeSpan.FromSeconds(15), async () => { }, "timeout recovery");
+host.Scheduler.Pause("job_id");  host.Scheduler.Resume("job_id");
+host.Scheduler.Unregister("job_id");
+List<(string JobId, string Description, bool IsRunning)> jobs = host.Scheduler.GetJobs();
+```
+
+> **Mandatory**: the host uses a single built-in global scheduler (Quartz.NET has been replaced). Plugins may only access it via `host.Scheduler` or the base `Scheduler` (jobIds are auto-prefixed and cleaned up on unload). **Do not** create `Timer` / `PeriodicTimer` / `DispatcherTimer` or `Task.Delay` loops for periodic work. Brief `await Task.Delay(...)` inside a job callback for UI pacing / retry is allowed.
+
+### 5.8 Host Appearance & State (for settings-type plugins)
+
+```csharp
+host.GetAnimationSpeedMs(); host.SetAnimationSpeedMs(120);
+host.GetDarkTheme();        host.SetDarkTheme(true);
+host.GetLanguage();         host.SetLanguage("en-US");   // e.g. zh-CN / en-US; raises LanguageChanged
+host.GetFontFamily();       host.SetFontFamily("...");   // empty string restores default
+host.LanguageChanged += (_, lang) => { };
+IReadOnlyList<PluginInfo> loaded = host.LoadedPlugins;
+IReadOnlyList<PluginConfigSection> sections = host.PluginConfigSections;
+```
+
+`PluginInfo`: `Name`, `Version`, `Description`, `LoadMs`, `InitMs`, `Error`, `IsHealthy`, `Permissions`, `PermissionsText`, `UndeclaredPermissions`, `UndeclaredPermissionsText`.
+
+### 5.9 Event Pool (interaction events) & Event Bus (domain events)
+
+```csharp
+// Event pool: host-defined interaction events, registered by name (same plugin re-registering replaces the old handler;
+// multiple plugins coexisting raise a conflict hint)
+host.Events.Register(EventNames.PetClicked, new Action(() => { /* single click on the pet */ }));
+host.Events.Register(EventNames.PetDoubleClicked, new Action(() => { }));
+host.Events.Register(EventNames.PetHoverEntered, new Action(() => { }));
+host.Events.Register(EventNames.PetHoverExited, new Action(() => { }));
+host.Events.Unregister(EventNames.PetClicked);
+host.Events.UnregisterAll();
+
+// Strongly typed event bus: domain events with payloads, compile-time typed; subscriptions detach on unload
+using var sub = host.Bus.Subscribe<PetClickedEvent>(e => { /* e.At */ });
+host.Bus.Publish(new PluginWorkDoneEvent("MyPlugin", "done"));
+```
+
+`EventNames`: `PetHoverEntered` = `"pet.hover.entered"`, `PetHoverExited` = `"pet.hover.exited"`, `PetClicked` = `"pet.clicked"`, `PetDoubleClicked` = `"pet.doubleclicked"` (handler type `Action`).
+
+Built-in bus payloads: `PetClickedEvent(DateTimeOffset At)`, `PetDoubleClickedEvent(DateTimeOffset At)`, `FilesDroppedEvent(IReadOnlyList<string> Paths, bool Handled)`, `PluginWorkDoneEvent(string PluginName, string Summary)`; plugins may define their own event record types.
+
+### 5.10 Plugin Service Registry (share capabilities, never credentials)
+
+```csharp
+// Provider: register / unregister (unregister your own capability in Cleanup)
+host.Services.Register<IAiChatService>(_aiChatService, Name);
+host.Services.Unregister<IAiChatService>(Name);
+
+// Consumer: resolve by interface; returns null when unregistered — must degrade
+var ai = host.Services.Get<IAiChatService>();
+bool available = host.Services.IsRegistered<IAiChatService>();
+```
+
+**AI capability contract** (`yopet.Sdk.Ai`, implemented and registered by AiQuotaPlugin / Quota Board):
+
+```csharp
+public enum AiProviderKind { Chat, Agent }
+public sealed record AiProviderInfo(string Id, string Name, string Emoji, AiProviderKind Kind,
+    bool Configured, IReadOnlyList<string> Models, string DefaultModel);
+public sealed record AiChatMessage(string Role, string Content);
+public sealed record AiChatRequest(IReadOnlyList<AiChatMessage> Messages,
+    string? ProviderId = null, string? Model = null, double Temperature = 0.2, int TimeoutSeconds = 120);
+public sealed record AiChatResult(bool Success, string Content, string ProviderId, string Model, string? Error = null);
+
+public interface IAiChatService
 {
-    Name = "Script List",
-    Emoji = "📜",
-    Group = "🐍 My Group",
-    Target = ActionTarget.ContextMenu,
-    Callback = async () =>
-    {
-        var config = new ListDialogConfig
-        {
-            Title = "Script Manager",
-            Emoji = "🐍",
-            LayoutMode = ListDialogLayoutMode.Table,
-
-            // Dynamic data source (refreshes on each open)
-            DataSource = () => Task.FromResult(new List<Dictionary<string, string>>
-            {
-                new() { ["name"] = "hello.py", ["desc"] = "Hello World", ["status"] = "🟢" },
-                new() { ["name"] = "backup.py", ["desc"] = "Backup tool", ["status"] = "🔴" },
-            }),
-
-            Columns = new()
-            {
-                new() { Key = "name", Header = "Name", Width = 120 },
-                new() { Key = "desc", Header = "Description", Width = double.NaN }, // auto width
-                new() { Key = "status", Header = "Status", Width = 70 },
-                new()
-                {
-                    Key = "actions",
-                    Header = "Actions",
-                    Type = ListColumnType.Action,
-                    RowActions = new()
-                    {
-                        new()
-                        {
-                            Label = "Run",
-                            Emoji = "▶",
-                            Callback = row =>
-                            {
-                                // row["name"] gets the current row data
-                                return Task.CompletedTask;
-                            },
-                        },
-                        new()
-                        {
-                            Label = "More",
-                            Emoji = "⚙️",
-                            Type = ListRowActionType.Dropdown,  // dropdown menu
-                            Children = new()
-                            {
-                                new() { Label = "Edit", Emoji = "📝", Callback = async row => { } },
-                                new() { Label = "Delete", Emoji = "🗑", Callback = async row => { } },
-                            },
-                        },
-                    },
-                },
-            },
-
-            // Toolbar
-            ToolbarActions = new()
-            {
-                new() { Label = "Refresh", Emoji = "🔄", Callback = async () => config.NotifyDataChanged() },
-            },
-        };
-
-        await host.ShowListDialog(config);
-    },
-});
+    IReadOnlyList<AiProviderInfo> Providers { get; }
+    Task<AiChatResult> ChatAsync(AiChatRequest request, CancellationToken cancellationToken = default);
+}
 ```
 
-**Card Grid mode** (great for image displays like pet gallery):
+Security contract: callers never see API keys; users can turn off "allow other plugins to call AI" in Quota Board; error messages must be sanitized; call logs must not contain message bodies or credentials; `ChatAsync` returns `Success=false` on failure rather than throwing credential exceptions. When `IAiChatService` is unavailable, degrade (offline templates / cache / read-only view).
+
+### 5.11 File Drop Pipeline
+
 ```csharp
-var config = new ListDialogConfig
+// New style: automatic pipeline. Dropped files run through handlers in descending Priority order;
+// when no handler claims them, the host falls back to the legacy radial menu.
+host.RegisterFileHandler(new MyDropHandler());
+
+public sealed class MyDropHandler : IFileDropHandler
 {
-    Title = "Pet List",
-    Emoji = "🐱",
-    LayoutMode = ListDialogLayoutMode.CardGrid,
-    CardFallbackEmoji = "🐱",
-    CardImageProvider = row => row.GetValueOrDefault("thumbnail"),
-    OnCardClick = async row =>
+    public int Priority => 100;
+    public bool CanHandle(FileDropContext context)        // fast check, no slow I/O
+        => context.Extensions.Contains(".md");
+    public async Task HandleAsync(FileDropContext context, CancellationToken ct)
     {
-        // card selected
-        return true;  // true=close dialog and select, false=keep open
-    },
-    DataSource = () => Task.FromResult(items),
-};
+        context.State["step"] = "...";     // pass intermediate results between handlers
+        // ... process context.Paths
+        context.Result = "Processed 1 file";  // summary shown in the bubble
+        context.Handled = true;            // true = stop the chain
+    }
+}
 ```
 
-**Data change notification**: Call `config.NotifyDataChanged()` from any thread to refresh the list.
-
-### 3.8 Logging
-
-```csharp
-// Via IPluginLogger (provided by IPluginHost.Logger)
-host.Logger.Debug<MyPlugin>("Debug message");
-host.Logger.Info<MyPlugin>("Info message");
-host.Logger.Warn<MyPlugin>("Warning");
-host.Logger.Error<MyPlugin>("Error", exception);
-
-// Simple log (outputs to Debug window + LogEmitted event)
-host.Log("Simple message");
-
-// Log directory: default .yopet/logs/, configurable via LogPath
-```
-
-### 3.9 Scheduled Tasks
-
-> **Required convention**: the host runs a single global scheduler backed by **Quartz.NET 4.x**, registered as a DI singleton (`ISchedulerService` → `SchedulerService`) and injected through constructors. Plugins must access it only via `host.Scheduler` or the base-class `Scheduler`.
-> The plugin-scoped `Scheduler` prefixes job IDs automatically (e.g. `MyPlugin:my_job`) and cleans them up on plugin unload, so IDs only need to be unique within the plugin.
-> Plugins must **not** create their own `Timer` / `PeriodicTimer` / `DispatcherTimer`, and must not implement recurring work with a `Task.Delay` loop. All cron jobs, polling, delays, timeout recovery, and background cleanup must be registered on `host.Scheduler`.
-> (Short `await Task.Delay(...)` calls inside a running task for UI pacing or retries are not scheduling and remain acceptable.)
-
-**Cron expression** (5-field Unix and 6/7-field Quartz are supported):
-```csharp
-host.Scheduler.Register(
-    jobId: "my_backup",           // unique identifier (same id replaces the old job)
-    cronExpression: "0 0 * * *",  // runs every hour (5-field parsed as Unix)
-    callback: async () =>
-    {
-        host.ShowThought("⏰ Scheduled Task", "Running backup...");
-    },
-    description: "⏰ Hourly backup");
-```
-
-**Fixed interval** (seconds or `TimeSpan`; the last argument controls immediate execution):
-```csharp
-host.Scheduler.RegisterInterval(
-    jobId: "my_heartbeat",
-    intervalSeconds: 30,   // every 30 seconds
-    callback: async () => { /* ... */ },
-    description: "💓 Heartbeat");
-
-host.Scheduler.RegisterInterval(
-    jobId: "my_refresh",
-    interval: TimeSpan.FromSeconds(1.5), // sub-second/minute-level intervals supported
-    callback: async () => { /* ... */ },
-    description: "🖥️ Hover refresh",
-    runImmediately: false);              // wait for the first interval
-```
-
-**One-shot delay** (debounce, timeout recovery, etc.):
-```csharp
-host.Scheduler.RegisterOnce(
-    jobId: "my_timeout",
-    delay: TimeSpan.FromSeconds(15),
-    callback: async () => { /* ... */ },
-    description: "⏱️ Timeout recovery");
-```
-
-**Management**:
-```csharp
-host.Scheduler.Pause("my_backup");     // pause
-host.Scheduler.Resume("my_backup");    // resume
-host.Scheduler.Unregister("my_backup");// remove
-
-// View all tasks
-var jobs = host.Scheduler.GetJobs();
-foreach (var (id, desc, running) in jobs)
-    Console.WriteLine($"{id}: {desc} ({(running ? "Running" : "Paused")})");
-```
-
-### 3.10 Multi-Step Session Workflow
-
-A Session implements a "drop a folder → start a session → subsequent file drops route to the same action automatically" workflow.
-
-```csharp
-host.RegisterAction(new PluginAction
-{
-    Name = "Image Organizer",
-    Emoji = "🖼️",
-    Target = ActionTarget.RadialMenu,
-    AcceptType = ItemType.Both,
-    FileCallback = async (paths) =>
-    {
-        var session = host.CurrentSession;
-
-        if (session?.IsActive == true)
-        {
-            // Active session exists: subsequent drops
-            await ProcessFiles(paths, session, host);
-            return;
-        }
-
-        // First drop: start a session (automatically locks the same-name action as default)
-        session = host.StartSession("Image Organizer");
-        session.Context["count"] = 0;
-        session.Context["outputDir"] = Path.Combine(paths[0], "_output");
-        session.Status = "Ready, drop images to organize";
-        host.ShowThought("📋 Session Started", "Drop image files...");
-    },
-});
-```
-
-**ISession API**:
-```csharp
-// Status & progress
-session.Status = "Processed 3 images";     // displayed in the bubble
-session.Progress = 0.5;                   // 0.0~1.0 determinate progress
-session.Progress = -1;                    // indeterminate progress (spinning ring)
-
-// Shared state (thread-safe)
-session.Context["key"] = value;
-var val = session.Context["key"];
-
-// End session
-session.Complete();    // normal completion
-session.Cancel();      // cancel
-
-// Events
-session.OnCompleted += s => { };
-session.OnCancelled += s => { };
-```
+`FileDropContext`: `Paths`, `ItemType`, `Extensions` (lowercase with dot), `State` (`IDictionary<string, object>`), `Handled`, `Result`. Unlike `PluginAction(RadialMenu)`, the pipeline is automatic/chained while the radial menu is user-selected.
 
 ---
 
-## 4. [Plugin] Attribute
-
-```csharp
-[Plugin("Plugin Display Name", Version = "1.0.0", Description = "Feature description")]
-public class MyPlugin : PluginBase { }
-```
-
-Attribute properties are automatically read by `PluginBase.Description`. Version and Description are optional.
-
----
-
-## 5. Reference: Built-in Plugins
-
-The project includes several plugins for reference:
-
-| Plugin File | Key Features |
-|-------------|-------------|
-| `plugins/PinTopPlugin/` | Hotkey registration, config system, Overlay window, list dialog |
-| `plugins/AiQuotaPlugin/` | Scheduled tasks, HTTP calls, config persistence, message queue |
-| `plugins/FileUtilityPlugin/` | Radial menu, file operations, RunWithAnimation |
-| `plugins/AutomationPlugin/` | Multi-module plugin (hosted sub-modules), list dialog (with dropdown actions), config groups, scheduled tasks, input dialog, multi-interpreter script execution |
-| `plugins/SessionDemoPlugin/` | Complete session workflow example |
-| `plugins/AgentHooksPlugin/` | Dynamic config toggles, list dialog data refresh, multi-Provider management |
-| `plugins/HealthReminder/` | Scheduled tasks, config listening, randomized messages |
-
----
-
-## 6. Best Practices
-
-1. **Use `RunWithAnimation`** — instead of manual `StartAnimation`/`StopAnimation`; auto-manages animation + cancellability + exception recovery
-2. **Set default values** — provide sensible `PluginConfigField.DefaultValue` so the plugin works without user modification
-3. **Listen for config changes** — subscribe to `ConfigValueChanged` to apply changes immediately without restart
-4. **Use `EnqueueThought`** — prevents multiple messages from overwriting each other; ensures users see all important information
-5. **Session Context is thread-safe** — `ISession.Context` is a `ConcurrentDictionary`, safe to read/write from async callbacks
-6. **Check `token.ThrowIfCancellationRequested()`** — periodically in `RunWithAnimation` loops to support user cancellation
-7. **Plugin path** — plugin DLLs are located at `AppDomain.CurrentDomain.BaseDirectory/plugins/`
-8. **Inject `PluginContext` through the constructor** — use the base `Logger` / `Localizer` / `Scheduler` / `Config` / `Dispatcher` / `Events` properties directly instead of re-initializing them from the host; extend `PluginContext` for future shared services
-
----
-
-## 7. Important Notes
-
-- Plugins run inside the main process — an unhandled exception will crash the whole app. **Always catch all exceptions.**
-- Plugin DLLs are loaded via `AssemblyLoadContext(isCollectible: true)`, theoretically supporting hot-reload
-- Plugin projects need to reference `yopet.Sdk`, which already references `yopet.Core` (for `ItemType` etc.)
-- Each plugin's `.csproj` must target `net10.0`
-- Always schedule through `host.Scheduler` or the base-class `Scheduler` (global Quartz.NET singleton, job IDs isolated per plugin); never create plugin-owned `Timer` / `PeriodicTimer` / `Task.Delay` loops
-
----
-
-## 8. Localization (i18n)
-
-The main app integrates **Lang.Avalonia** (12.1.1.2, MIT). Plugins can use its API and XAML markup extension directly.
-
-### Key Store Convention (Unified Key Store)
-
-- All language entries (main app + all plugins) live in the main app's `yopet/I18n/` JSON files: `zh-CN.json` (Simplified Chinese) and `en-US.json` (English)
-- When adding a key you MUST add it to **both** language files
-- Key naming convention: `Localization.<PluginName>.<Category>.<Name>`, e.g. `Localization.SettingPlugin.AutoStart.Label`
-- Do NOT create separate language files in a plugin and register them: Lang.Avalonia merges entries per `cultureName` by overwriting, so a later registration would wipe out earlier entries
-
-### Usage in XAML
-
-```xml
-<Window xmlns:c="https://codewf.com" ...>
-  <TextBlock Text="{c:I18n Localization.Dialogs.Ok}" />
-</Window>
-```
-
-- **String keys** are used today; `Lang.Avalonia.Analysis` is unavailable on older Roslyn versions, and can be added later for compile-time key checking depending on the SDK version
-- A missing key falls back to the raw key string, which makes typos easy to spot
-
-### Usage in C#
-
-Prefer the built-in `T()` from `PluginBase`: it automatically prefixes keys with `Localization.<PluginName>.` based on the plugin assembly name.
-
-```csharp
-var text = T("SettingsAction"); // => Localization.SettingPlugin.SettingsAction
-```
-
-For non-`PluginBase` code (such as custom providers), use the localizer injected by the host:
-
-```csharp
-var text = host.Localizer.Get("Localization.Dialogs.Ok");
-```
-
-UI or static classes that cannot use constructor injection can use the process-level entry point:
-
-```csharp
-var text = Localization.T("Localization.Dialogs.Ok");
-```
-
-Do not access the static `I18nManager` directly; the host provides `ILocalizer` via dependency injection.
-
-### Switching Language
-
-The main app switches via `IPluginHost.SetLanguage("en-US")` (or the SettingPlugin language dropdown); all bound UI refreshes automatically.
-
-### Dynamic Action Names (Instant Refresh on Language Switch)
-
-`Name`/`Group`/`Description` of context-menu actions are snapshots taken at registration time and do not update after a language switch. To refresh them immediately, provide **per-render evaluated** text via `LocalizedDisplay`:
-
-```csharp
-host.RegisterAction(new PluginAction
-{
-    Name = T("SettingsAction"),   // static snapshot (startup language)
-    Group = T("Group"),
-    Display = LocalizedDisplay.Of(
-        name: () => T("SettingsAction"),
-        group: () => T("Group"),
-        description: () => T("SettingsActionDesc")),   // evaluated on each render
-    Target = ActionTarget.ContextMenu,
-    Callback = () => { host.ShowConfigDialog("my_config"); return Task.CompletedTask; },
-});
-```
-
-`LocalizedDisplay` lives in `yopet.Core.Models`; a null field falls back to the static string.
-
-### Stable Config Dialog Lookup (Key)
-
-`ShowConfigDialog` matches `PluginConfigSection.Key` first, then `Title`. **Always set a stable Key when registering config and use that Key in callbacks — never build the lookup title with runtime `T()`**: `Title` is a registration-time snapshot while runtime `T()` returns the current language, so they mismatch after a switch and the dialog would not open:
+## 6. Configuration System
 
 ```csharp
 host.RegisterConfig(new PluginConfigSection
 {
-    Key = "my_config",            // stable English id, unaffected by language switches
+    Key = "my_config",              // stable English id (ShowConfigDialog still finds it after language switch)
     Title = T("ConfigTitle"),
-    ...
+    Emoji = "⚙️",
+    Groups = new()                  // optional field grouping
+    {
+        new PluginConfigGroup
+        {
+            Title = "Basic settings",
+            Emoji = "🖥️",
+            FieldKeys = { "my_name", "my_count" },   // references keys in Fields
+        },
+    },
+    Fields = new()
+    {
+        new() { Key = "my_name", Label = "Name", Type = PluginConfigFieldType.String, DefaultValue = "default", Placeholder = "Enter name", Description = "Help text" },
+        new() { Key = "my_count", Label = "Count", Type = PluginConfigFieldType.Number, DefaultValue = "10", MinValue = 1, MaxValue = 100 },
+        new() { Key = "my_enabled", Label = "Enabled", Type = PluginConfigFieldType.Boolean, DefaultValue = "true" },
+        new() { Key = "my_mode", Label = "Mode", Type = PluginConfigFieldType.Dropdown, DefaultValue = "auto",
+                Options = new() { new() { Label = "Auto", Value = "auto" }, new() { Label = "Manual", Value = "manual" } } },
+        new() { Key = "my_path", Label = "File path", Type = PluginConfigFieldType.FilePath, FileFilter = "Images|*.png;*.jpg|All files|*.*" },
+        new() { Key = "my_dir", Label = "Folder", Type = PluginConfigFieldType.FolderPath },
+        new() { Key = "my_notes", Label = "Notes", Type = PluginConfigFieldType.TextArea, TextAreaRows = 4 },
+        new() { Key = "my_cron", Label = "Schedule", Type = PluginConfigFieldType.CronExpression, CronPresets = new() { new() { Label = "Hourly", Value = "0 * * * *" } } },
+        new() { Key = "my_color", Label = "Color", Type = PluginConfigFieldType.Color },
+    },
+    Validate = values =>            // pre-save validation: empty list = pass
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrEmpty(values.GetValueOrDefault("my_name"))) errors.Add("Name cannot be empty");
+        return errors;
+    },
+    // HideFromSettings = true,     // hide from the unified settings page (e.g. internal edit forms)
 }, Name);
-
-// in the callback:
-host.ShowConfigDialog("my_config");
 ```
+
+Field types: `String`, `Password`, `Number`, `Boolean`, `Dropdown`, `FilePath`, `FolderPath`, `TextArea`, `CronExpression`, `Color`.
+`PluginConfigSection` also has `PluginName` (filled by the host) and `HideFromSettings`.
+
+**Stable Key matters**: `ShowConfigDialog` matches `PluginConfigSection.Key` first, then `Title`. Always set an English `Key` when registering and pass that `Key` when opening the dialog — do not build the title with runtime `T()` (after a language switch it won't match).
+
+---
+
+## 7. List Dialog (ListDialogConfig)
+
+```csharp
+var config = new ListDialogConfig
+{
+    Title = "Script Manager",
+    Emoji = "🐍",
+    Width = 320,                          // default 320
+    LayoutMode = ListDialogLayoutMode.Table,
+    EmptyTitle = "No scripts",
+    EmptyDescription = "Drop a script onto the pet to add one",
+    ShowSkeleton = false,                 // enable skeleton placeholders for slow I/O sources
+
+    DataSource = () => Task.FromResult(new List<Dictionary<string, string>>
+    {
+        new() { ["name"] = "hello.py", ["desc"] = "Hello World", ["status"] = "🟢" },
+    }),                                   // mutually exclusive with Items; DataSource wins
+
+    Columns = new()
+    {
+        new() { Key = "name", Header = "Name", Width = 120 },
+        new() { Key = "desc", Header = "Description", Type = ListColumnType.Editable,
+                OnCellEdit = async (row, newValue) => { /* save */ } },
+        new()
+        {
+            Key = "actions", Header = "Actions", Type = ListColumnType.Action,
+            RowActions = new()
+            {
+                new() { Label = "Run", Emoji = "▶", Callback = row => { /* row["name"] */ return Task.CompletedTask; } },
+                new()
+                {
+                    Label = "More", Emoji = "⚙️", Type = ListRowActionType.Dropdown,
+                    Children = new()
+                    {
+                        new() { Label = "Edit", Emoji = "📝", Callback = async row => { } },
+                        new() { Label = "Delete", Emoji = "🗑", Callback = async row => { } },
+                    },
+                },
+            },
+        },
+    },
+    ToolbarActions = new()
+    {
+        new() { Label = "Refresh", Emoji = "🔄", Callback = async () => { config.NotifyDataChanged(); return; } },
+    },
+};
+
+await host.ShowListDialog(config);
+```
+
+- Column types: `ListColumnType.Text` / `Editable` / `Action`; `Width = double.NaN` means auto width.
+- Row actions: `ListRowAction` supports `Compact` (icon only), `Type = Button / Dropdown`, `Children`, `Tooltip`.
+- Toolbar: `ListToolbarAction` supports `Type = Button / Dropdown`, `IsPrimary`, `Children`, `Callback`.
+- Data changes: call `config.NotifyDataChanged()` from any thread to refresh the list.
+- Card grid: `LayoutMode = ListDialogLayoutMode.CardGrid`, `CardTextKey`, `CardFallbackEmoji`, `CardImageProvider = row => path`, `OnCardClick = async row => true/false` (true = close and select).
+
+---
+
+## 8. Plugin Custom Pages (compiled XAML or code-built Control)
+
+```csharp
+// The page is created by the plugin; the host only displays it. Clicking outside closes it.
+await host.ShowCustomViewAsync(new MyPanel(), "My Panel");
+await host.ShowCustomViewAsync(view, null);   // pass null when the page has its own title
+```
+
+Constraints (see `docs/plugin-custom-ui-guideline.md`):
+- The plugin csproj **must explicitly reference `Avalonia` (12.1.4)** so `.axaml` gets compiled;
+- The host does not load plugin resources via `avares://`; page instances are created by plugin factory methods;
+- Release page references after closing; otherwise hot reload unload times out.
+
+Custom interactive views can implement `IDialogView<T>` and use `host.ShowDialogAsync<T>(dialog)`:
+
+```csharp
+public interface IDialogView
+{
+    Control View { get; }
+    DialogViewOptions Options { get; }
+    void Cancel();
+}
+public interface IDialogView<T> : IDialogView
+{
+    Task<T?> Result { get; }
+}
+public sealed class DialogViewOptions { public bool ShowClose { get; init; } = true; public Func<double>? BottomInset { get; init; } }
+```
+
+`DialogChrome` provides attached properties (`Inset`, `HostDragBar`, `CloseTop`, `ButtonInset`) to align custom view headers with the host close button. `AgentApprovalConfig` is the model for permission approval dialogs.
+
+---
+
+## 9. Localization (i18n)
+
+- Keys live in the host `yopet/I18n/`: `zh-CN.json`, `en-US.json` — new keys must be added to **both**;
+- Key naming: `Localization.<PluginName>.<Category>.<Name>`, e.g. `Localization.SettingPlugin.AutoStart.Label`;
+- **Never** create separate language files inside a plugin: Lang.Avalonia merges by `cultureName` with overwrite semantics;
+- `PluginBase.T("Name")` auto-prefixes `Localization.<Assembly>.`; outside `PluginBase` use the injected `ILocalizer.Get("Localization....")`; static/UI classes may use the process-level `Localization.T(key)`;
+- Do not access static `I18nManager` directly;
+- For action names that must refresh on language switch, use `PluginAction.Display = LocalizedDisplay.Of(name: () => T("..."), group: ..., description: ...)` (evaluated per render, falls back to the static strings when null).
+
+---
+
+## 10. Built-in Plugin References (`plugins/`)
+
+| Plugin | Highlights |
+|--------|------------|
+| `TodoPlugin/` | Custom pages via `ShowCustomViewAsync`, `host.Services.Get<IAiChatService>()`, config, complex lists |
+| `AiQuotaPlugin/` | Quota board, `IAiChatService` provider (`Services.Register`), scheduling, network |
+| `AutomationPlugin/` | Multi-module plugin, list dialog with dropdown actions, config groups, jobs, process/script execution |
+| `AgentHooksPlugin/` | `ShowDialogAsync` + `IDialogView<T>`, `ShowCustomViewAsync`, list refresh |
+| `EbookReaderPlugin/` | Custom pages, file reading |
+| `FileUtilityPlugin/` | Radial menu, file operations, `RunWithAnimation` |
+| `HealthReminder/` | Scheduler, config change listener, simplest plugin structure |
+| `SettingPlugin/` | Unified settings page (`ShowCustomViewAsync`), host appearance APIs |
+| `SystemUsagePlugin/` | Event pool `Events.Register(EventNames.PetHoverEntered, ...)`, hover display |
+| `SessionDemoPlugin/` | Complete `StartSession` session workflow example |
+
+---
+
+## 11. Best Practices & Pitfalls
+
+**Development**
+1. **Use `RunWithAnimation`** instead of manual `StartAnimation` / `StopAnimation`; check `token.ThrowIfCancellationRequested()` in loops;
+2. **Give config fields sensible defaults** so the plugin works unconfigured; subscribe to `ConfigValueChanged` for instant effect;
+3. **Use `EnqueueThought`** for multiple messages so they don't overwrite each other;
+4. **Inject `PluginContext`** in the constructor and use base `Logger` / `Localizer` / `Scheduler` / `Config` / `Dispatcher` / `Events`;
+5. **Long tasks** show progress/status and allow cancellation;
+6. **Register config with a stable `Key`** and use it for `ShowConfigDialog`;
+7. **Always use `Scheduler`** for timed work (never create Timers);
+8. **Share capabilities, not credentials** (`host.Services`); degrade when unavailable;
+9. **`Events` / `Bus` subscriptions** detach automatically on unload; release other resources in `CleanupAsync`;
+10. **Always try/catch callbacks** — plugins run in-process and an exception can crash the app.
+
+**Product principles** (`docs/product-principles.md`, acceptance requirements)
+- Visible settings fields ≤ 5; the rest use defaults; plain language; empty states tell users the next step;
+- Shared capabilities need a user switch and a clear impact; no secrets in UI / logs / bubbles / errors;
+- Network/AI failures must degrade to local logic and tell the user;
+- Write data via temp file + atomic replace so failures never corrupt existing data;
+- All UI copy available in both Chinese and English.
+
+**Compatibility pitfalls**
+- New `IPluginHost` members must be declared on the interface itself; never move old members to a base interface (breaks compiled plugins with `Method not found`);
+- Match the host's Avalonia / Arc versions (currently Avalonia 12.1.4, Arc 0.4.0-preview.1);
+- Plugin DLLs go into `yopet/bin/<Config>/net10.0/plugins/`; every `IPlugin` class in a DLL is loaded.
