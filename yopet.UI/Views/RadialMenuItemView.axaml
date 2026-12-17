@@ -3,18 +3,21 @@
              x:Class="yopet.Views.RadialMenuItemView"
              x:CompileBindings="False">
 
-  <!-- 径向菜单的一个扇区：底框 + 高亮层 + 图标/名称。位置由调用方用 Canvas 坐标设置。 -->
-  <Border Name="Frame" CornerRadius="12" BorderThickness="1">
+  <!-- 扇形菜单的一个胶囊项：底框 + 高亮层 + 图标/名称。位置与旋转由调用方设置。 -->
+  <Border Name="Frame" CornerRadius="22" BorderThickness="1" Padding="10,0">
     <Grid>
-      <Border Name="Highlight" CornerRadius="12" Opacity="0" IsHitTestVisible="False" />
-      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="2">
-        <ContentControl Name="IconHost" HorizontalAlignment="Center" />
+      <Border Name="Highlight" CornerRadius="22" Opacity="0" IsHitTestVisible="False" Margin="-10,0" />
+      <StackPanel Orientation="Horizontal"
+                  VerticalAlignment="Center"
+                  HorizontalAlignment="Center"
+                  Spacing="6">
+        <ContentControl Name="IconHost" VerticalAlignment="Center" />
         <TextBlock Name="NameBlock"
-                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
                    FontWeight="SemiBold"
                    TextAlignment="Center"
-                   TextWrapping="Wrap"
-                   MaxLines="2"
+                   TextWrapping="NoWrap"
+                   MaxLines="1"
                    TextTrimming="CharacterEllipsis" />
       </StackPanel>
     </Grid>

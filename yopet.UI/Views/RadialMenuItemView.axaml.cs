@@ -61,7 +61,7 @@ public partial class RadialMenuItemView : UserControl
         if (change.Property == Name2Property)
         {
             NameBlock.Text = change.GetNewValue<string?>();
-            NameBlock.MaxWidth = Math.Max(24, Width - 8);
+            NameBlock.MaxWidth = Math.Max(24, Width - 46);
         }
         else if (change.Property == HighlightOpacityProperty)
             Highlight.Opacity = change.GetNewValue<double>();

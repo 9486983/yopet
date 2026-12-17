@@ -1,39 +1,52 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using TKCode.Arc;
-using TKCode.Arc.DesignTokens;
 using yopet.Core.Models;
 using yopet.UI.Components;
 
 namespace yopet.Views;
 
+/// <summary>
+/// 文件拖放时弹出的扇形菜单：选项以胶囊形式沿宠物右侧的圆弧自上而下排开，
+/// 从第 1 项开始依次优雅弹出。
+/// </summary>
 public class FileRadialMenu : Window
 {
     private readonly List<FileActionConfig> _actions;
     private readonly PixelPoint _anchorCenter;
     private readonly List<RadialMenuItemView> _items = [];
     private readonly bool[] _itemReady = [];
+    private readonly List<double> _itemAngle = [];
+    private readonly List<double> _popProgress = [];
+    private readonly List<double> _floatOffset = [];
+    private readonly List<double> _hoverScale = [];
     private RadialMenuTipView? _tipCard;
     private DispatcherTimer? _cursorTimer;
+    private DispatcherTimer? _floatTimer;
     private readonly Action<FileActionConfig>? _onActivate;
     private bool _closed;
     private int _hoveredIndex = -1;
     private int _activatedIndex = -1; // 防止重复激活
-    private double _menuSize;
+    private double _winW;
+    private double _winH;
     private double _radius;
-    private double _itemSize;
+    private double _itemWidth;
+    private double _itemHeight;
 
     private const double TipWidth = 120;
     private const double TipHeight = 56;
-    private const int ItemAppearStaggerMs = 10;
-    private const int ItemScaleDurationMs = 110;
+    private const double FanStepDeg = 27;        // 相邻选项的夹角
+    private const double FanMaxSpanDeg = 132;    // 最多张开的角度
+    private const double MinRadius = 150;
+    private const double InwardPopDistance = 52; // 从宠物中心向外滑出的距离
+    private const int ItemStaggerMs = 60;        // 从第 1 项开始的逐项延迟
+    private const int ItemPopDurationMs = 300;
+    private const double FloatAmplitude = 2.2;
 
     private FileRadialMenu(List<FileActionConfig> actions, PixelPoint anchorCenter, Action<FileActionConfig>? onActivate)
     {
@@ -42,20 +55,41 @@ public class FileRadialMenu : Window
         _onActivate = onActivate;
 
         var count = actions.Count;
-        _itemSize = 56;
+        _itemWidth = 94;
+        _itemHeight = 38;
 
-        // 均匀铺满整圈，并根据选项数量自动计算半径与窗口尺寸，保证选项之间不相交
-        var tileRadius = _itemSize * Math.Sqrt(2) / 2;
-        var step = count > 1 ? 2 * Math.PI / count : 0;
+        // 沿右侧圆弧排布：角度从上方(-span/2)扫到下方(+span/2)，第 1 项在最上面
+        var spanDeg = count > 1 ? Math.Min(FanMaxSpanDeg, FanStepDeg * (count - 1)) : 0;
+        var stepDeg = count > 1 ? spanDeg / (count - 1) : 0;
+        var stepRad = stepDeg * Math.PI / 180;
+        // 半径至少保证相邻胶囊在切向留出间隙
         var requiredRadius = count > 1
-            ? (2 * tileRadius + 14) / (2 * Math.Sin(step / 2))
+            ? (_itemHeight + 12) / (2 * Math.Sin(stepRad / 2))
             : 0;
-        _radius = count > 1 ? Math.Max(96, requiredRadius) : 0;
-        _menuSize = Math.Max(260, 2 * (_radius + tileRadius + 14));
+        _radius = Math.Max(MinRadius, requiredRadius);
+
+        var halfW = 0.0;
+        var halfH = 0.0;
+        var angles = new double[count];
+        for (var i = 0; i < count; i++)
+        {
+            var angle = count > 1 ? (-spanDeg / 2 + i * stepDeg) * Math.PI / 180 : 0;
+            angles[i] = angle;
+            var dx = _radius * Math.Cos(angle);
+            var dy = _radius * Math.Sin(angle);
+            // 胶囊沿径向朝外，旋转后的包围盒半宽/半高
+            var hx = Math.Abs(Math.Cos(angle)) * _itemWidth / 2 + Math.Abs(Math.Sin(angle)) * _itemHeight / 2;
+            var hy = Math.Abs(Math.Sin(angle)) * _itemWidth / 2 + Math.Abs(Math.Cos(angle)) * _itemHeight / 2;
+            halfW = Math.Max(halfW, Math.Abs(dx) + hx);
+            halfH = Math.Max(halfH, Math.Abs(dy) + hy);
+        }
+
+        _winW = Math.Max(240, 2 * (halfW + 18));
+        _winH = Math.Max(240, 2 * (halfH + 18));
 
         Title = "";
-        Width = _menuSize;
-        Height = _menuSize;
+        Width = _winW;
+        Height = _winH;
         WindowDecorations = WindowDecorations.None;
         CanResize = false;
         ShowInTaskbar = false;
@@ -67,46 +101,48 @@ public class FileRadialMenu : Window
 
         var scaling = this.RenderScaling;
         Position = new PixelPoint(
-            _anchorCenter.X - (int)(_menuSize * scaling / 2),
-            _anchorCenter.Y - (int)(_menuSize * scaling / 2));
+            _anchorCenter.X - (int)(_winW * scaling / 2),
+            _anchorCenter.Y - (int)(_winH * scaling / 2));
 
-        var canvas = new Canvas { Width = _menuSize, Height = _menuSize };
+        var canvas = new Canvas { Width = _winW, Height = _winH };
         DragDrop.SetAllowDrop(canvas, true);
         Content = canvas;
 
-        var halfItem = _itemSize / 2;
+        var centerX = _winW / 2;
+        var centerY = _winH / 2;
 
-        // 选项从 12 点方向开始，均匀分布在整圈
         for (var i = 0; i < count; i++)
         {
             var action = actions[i];
-            var angle = -Math.PI / 2 + i * step;
-            var cx = _menuSize / 2 + _radius * Math.Cos(angle);
-            var cy = _menuSize / 2 + _radius * Math.Sin(angle);
+            var angle = angles[i];
+            var cx = centerX + _radius * Math.Cos(angle);
+            var cy = centerY + _radius * Math.Sin(angle);
 
             var item = new RadialMenuItemView
             {
-                Width = _itemSize,
-                Height = _itemSize,
+                Width = _itemWidth,
+                Height = _itemHeight,
                 Cursor = new Cursor(StandardCursorType.Hand),
                 Opacity = 0,
                 RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
-                RenderTransform = new ScaleTransform(0.6, 0.6),
-                Transitions = new Transitions
-                {
-                    new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(100), Easing = new CubicEaseOut() },
-                },
                 ItemName = YopetIcons.DisplayText(action.Name),
-                Icon = YopetIcons.Create(action.Emoji, 18),
+                Icon = YopetIcons.Create(action.Emoji, 16),
             };
 
-            Canvas.SetLeft(item, cx - halfItem);
-            Canvas.SetTop(item, cy - halfItem);
+            Canvas.SetLeft(item, cx - _itemWidth / 2);
+            Canvas.SetTop(item, cy - _itemHeight / 2);
             canvas.Children.Add(item);
             _items.Add(item);
+            _itemAngle.Add(angle);
+            _popProgress.Add(0);
+            _floatOffset.Add(0);
+            _hoverScale.Add(1);
         }
 
-        // 悬停在某个选项上时，在菜单中心显示功能说明（始终位于宠物附近，不会被屏幕边缘裁掉）
+        _itemReady = new bool[_items.Count];
+        for (var i = 0; i < _items.Count; i++) ApplyTransform(i);
+
+        // 悬停在某个选项上时，在宠物附近显示功能说明
         _tipCard = new RadialMenuTipView
         {
             Width = TipWidth,
@@ -115,17 +151,15 @@ public class FileRadialMenu : Window
             IsHitTestVisible = false,
         };
 
-        Canvas.SetLeft(_tipCard, (_menuSize - TipWidth) / 2);
-        Canvas.SetTop(_tipCard, (_menuSize - TipHeight) / 2);
+        Canvas.SetLeft(_tipCard, centerX - TipWidth / 2);
+        Canvas.SetTop(_tipCard, centerY - TipHeight / 2);
         canvas.Children.Add(_tipCard);
-
-        _itemReady = new bool[_items.Count];
 
         void HandleDragOver(DragEventArgs e)
         {
             e.DragEffects = DragDropEffects.Copy;
             var pt = e.GetPosition(canvas);
-            if (pt.X < 0 || pt.Y < 0 || pt.X > _menuSize || pt.Y > _menuSize)
+            if (pt.X < 0 || pt.Y < 0 || pt.X > _winW || pt.Y > _winH)
             {
                 HighlightNearest(new Point(-9999, -9999));
                 return;
@@ -139,7 +173,6 @@ public class FileRadialMenu : Window
             if (idx >= 0 && idx != _activatedIndex && e.KeyModifiers.HasFlag(KeyModifiers.Control))
             {
                 _activatedIndex = idx;
-                // 激活视觉：金色边框，不覆盖 HighlightNearest 效果
                 if (!_closed) _onActivate?.Invoke(_actions[idx]);
             }
         }
@@ -198,7 +231,11 @@ public class FileRadialMenu : Window
             Close();
         };
 
-        Closed += (_, _) => StopCursorTracking();
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            StopCursorTracking();
+        };
 
         KeyDown += (_, e) =>
         {
@@ -219,60 +256,97 @@ public class FileRadialMenu : Window
         StartCursorTracking();
     }
 
+    // 从第 1 项开始，逐个沿径向从宠物中心滑出并带回弹放大
     private async Task AnimateItemsIn()
     {
         StartFloating();
 
         for (var i = 0; i < _items.Count; i++)
         {
-            await Task.Delay(ItemAppearStaggerMs);
+            if (_closed) return;
+            if (i > 0) await Task.Delay(ItemStaggerMs);
+            if (_closed) return;
             _items[i].Opacity = 1;
-            _ = AnimateItemIn(_items[i], i);
+            _ = AnimateItemIn(i);
         }
     }
 
-    private async Task AnimateItemIn(Control item, int index)
+    private async Task AnimateItemIn(int index)
     {
-        await AnimateScale(item, 0.6, 1.0, ItemScaleDurationMs, new CubicEaseOut());
-        _itemReady[index] = true;
-    }
-
-    private static async Task AnimateScale(Control item, double from, double to, int ms, Easing easing)
-    {
-        var frames = ms / 16;
-        for (var f = 0; f <= frames; f++)
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (!_closed)
         {
-            var t = easing.Ease((double)f / frames);
-            var s = from + (to - from) * t;
-            item.RenderTransform = new ScaleTransform(s, s);
+            var t = Math.Min(1, sw.Elapsed.TotalMilliseconds / ItemPopDurationMs);
+            _popProgress[index] = t;
+            ApplyTransform(index);
+            if (t >= 1) break;
             await Task.Delay(16);
         }
-        item.RenderTransform = new ScaleTransform(to, to);
+        if (_closed) return;
+        _popProgress[index] = 1;
+        _itemReady[index] = true;
+        ApplyTransform(index);
+    }
+
+    private static double EaseOutCubic(double t)
+    {
+        var u = 1 - t;
+        return 1 - u * u * u;
+    }
+
+    private static double EaseOutBack(double t)
+    {
+        const double c1 = 1.70158;
+        const double c3 = c1 + 1;
+        var u = t - 1;
+        return 1 + c3 * u * u * u + c1 * u * u;
+    }
+
+    /// <summary>按当前弹出进度/浮动偏移/悬停缩放，重算某一项的渲染变换。</summary>
+    private void ApplyTransform(int index)
+    {
+        var item = _items[index];
+        var angle = _itemAngle[index];
+        var t = _popProgress[index];
+
+        // 回弹缩放：0.35 → 1，略微过冲后回落
+        var scale = 0.35 + (1 - 0.35) * EaseOutBack(t);
+        scale *= _hoverScale[index];
+
+        // 从宠物中心方向滑入：起点向圆心内收，终点归位
+        var back = (1 - EaseOutCubic(t)) * InwardPopDistance;
+        var popX = -Math.Cos(angle) * back;
+        var popY = -Math.Sin(angle) * back + _floatOffset[index];
+
+        item.RenderTransform = new TransformGroup
+        {
+            Children = new Transforms
+            {
+                new RotateTransform(angle * 180 / Math.PI),
+                new ScaleTransform(scale, scale),
+                new TranslateTransform(popX, popY),
+            }
+        };
     }
 
     private void StartFloating()
     {
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+        _floatTimer?.Stop();
+        _floatTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
         var startTime = DateTime.UtcNow;
-        timer.Tick += (_, _) =>
+        _floatTimer.Tick += (_, _) =>
         {
+            if (_closed) return;
             var t = (DateTime.UtcNow - startTime).TotalSeconds;
             for (var i = 0; i < _items.Count; i++)
             {
                 if (!_itemReady[i]) continue;
                 var phase = t * 2 * Math.PI / 1.8 + i * Math.PI / 3;
-                var offset = Math.Sin(phase) * 2;
-                _items[i].RenderTransform = new TransformGroup
-                {
-                    Children = new Transforms
-                    {
-                        new ScaleTransform(1, 1),
-                        new TranslateTransform(0, offset),
-                    }
-                };
+                _floatOffset[i] = Math.Sin(phase) * FloatAmplitude;
+                ApplyTransform(i);
             }
         };
-        timer.Start();
+        _floatTimer.Start();
     }
 
     private void HighlightNearest(Point pt)
@@ -281,10 +355,18 @@ public class FileRadialMenu : Window
         if (idx == _hoveredIndex) return;
 
         if (_hoveredIndex >= 0 && _hoveredIndex < _items.Count)
+        {
             _items[_hoveredIndex].IsHighlighted = false;
+            _hoverScale[_hoveredIndex] = 1;
+            ApplyTransform(_hoveredIndex);
+        }
 
         if (idx >= 0 && idx < _items.Count)
+        {
             _items[idx].IsHighlighted = true;
+            _hoverScale[idx] = 1.07;
+            ApplyTransform(idx);
+        }
         _hoveredIndex = idx;
         UpdateTip(idx);
     }
@@ -307,20 +389,19 @@ public class FileRadialMenu : Window
 
     private int FindNearestIndex(Point pt)
     {
-        var halfItem = _itemSize / 2;
         var best = -1;
         var bestDist = double.MaxValue;
         for (var i = 0; i < _items.Count; i++)
         {
-            var left = Canvas.GetLeft(_items[i]) + halfItem;
-            var top = Canvas.GetTop(_items[i]) + halfItem;
-            var dx = pt.X - left;
-            var dy = pt.Y - top;
+            var cx = Canvas.GetLeft(_items[i]) + _itemWidth / 2;
+            var cy = Canvas.GetTop(_items[i]) + _itemHeight / 2;
+            var dx = pt.X - cx;
+            var dy = pt.Y - cy;
             var dist = dx * dx + dy * dy;
             if (dist < bestDist) { bestDist = dist; best = i; }
         }
 
-        var threshold = _itemSize * 0.8;
+        var threshold = _itemWidth * 0.62;
         return bestDist <= threshold * threshold ? best : -1;
     }
 
@@ -333,16 +414,6 @@ public class FileRadialMenu : Window
         }
         catch { }
         return Task.FromResult(Array.Empty<string>());
-    }
-
-    private async Task ExecuteAction(FileActionConfig action, string[] files)
-    {
-        if (_closed) return;
-        _closed = true;
-        await yopet.UI.PluginCallbacks.RunAsync(
-            action.ActionCallback is null ? null : () => action.ActionCallback(files),
-            action.Name);
-        Close();
     }
 
     public static void ShowDuringDrag(Window owner, List<FileActionConfig> actions, PixelPoint anchorCenter, Action<FileActionConfig>? onActivate = null)
@@ -368,7 +439,7 @@ public class FileRadialMenu : Window
                 if (!GetCursorPos(out var screenPoint)) return;
                 var pt = this.PointToClient(new PixelPoint(screenPoint.X, screenPoint.Y));
 
-                if (pt.X < 0 || pt.Y < 0 || pt.X > _menuSize || pt.Y > _menuSize)
+                if (pt.X < 0 || pt.Y < 0 || pt.X > _winW || pt.Y > _winH)
                 {
                     // 光标不在菜单内：清除高亮并隐藏说明
                     HighlightNearest(new Point(-9999, -9999));
@@ -389,6 +460,8 @@ public class FileRadialMenu : Window
     {
         _cursorTimer?.Stop();
         _cursorTimer = null;
+        _floatTimer?.Stop();
+        _floatTimer = null;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -401,3 +474,4 @@ public class FileRadialMenu : Window
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out NativePoint point);
 }
+
