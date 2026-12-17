@@ -7,6 +7,8 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using TKCode.Arc;
+using TKCode.Arc.DesignTokens;
 using yopet.Core.Models;
 using yopet.UI.Components;
 
@@ -28,6 +30,11 @@ public class FileRadialMenu : Window
     private readonly List<double> _hoverScale = [];
     private readonly bool[] _itemReady;
     private RadialMenuTipView? _tipCard;
+    private Border? _prevBadge;
+    private Border? _nextBadge;
+    private Point _prevBadgePos;
+    private Point _nextBadgePos;
+    private int _hoveredBadge; // 0 = 无，1 = 上一页，2 = 下一页
     private DispatcherTimer? _cursorTimer;
     private DispatcherTimer? _floatTimer;
     private readonly Action<FileActionConfig>? _onActivate;
@@ -63,6 +70,8 @@ public class FileRadialMenu : Window
     private const double TipWidth = 120;
     private const double TipHeight = 56;
     private const double EdgePad = 12;
+    private const double BadgeSize = 22;          // 翻页提示圆点直径
+    private const double BadgeHitRadius = 24;     // 光标靠近该半径内即触发翻页
 
     private FileRadialMenu(List<FileActionConfig> actions, PixelPoint anchorCenter, Action<FileActionConfig>? onActivate)
     {
@@ -84,17 +93,27 @@ public class FileRadialMenu : Window
         var scaling = Math.Max(0.5, this.RenderScaling);
         ChooseDirectionAndTilt(scaling, slotCount);
 
-        // 计算窗口包围盒（覆盖所有槽位，并给翻页触发区留出余量）
+        // 计算窗口包围盒（覆盖所有槽位与两端翻页圆点，并留出余量）
+        var paged = count > PageSize;
         var halfW = 0.0;
         var halfH = 0.0;
-        for (var slot = 0; slot < slotCount; slot++)
+        for (var k = 0; k < (paged ? slotCount + 2 : slotCount); k++)
         {
+            var slot = paged ? k - 1 : k;
             var angle = SlotAngle(slot);
             var rotation = SlotRotation(slot);
             var x = _radius * Math.Cos(angle);
             var y = _radius * Math.Sin(angle);
-            var hx = Math.Abs(Math.Cos(rotation)) * ItemWidth / 2 + Math.Abs(Math.Sin(rotation)) * ItemHeight / 2;
-            var hy = Math.Abs(Math.Sin(rotation)) * ItemWidth / 2 + Math.Abs(Math.Cos(rotation)) * ItemHeight / 2;
+            double hx, hy;
+            if (slot < 0 || slot >= slotCount)
+            {
+                hx = hy = BadgeSize / 2 + 2;
+            }
+            else
+            {
+                hx = Math.Abs(Math.Cos(rotation)) * ItemWidth / 2 + Math.Abs(Math.Sin(rotation)) * ItemHeight / 2;
+                hy = Math.Abs(Math.Sin(rotation)) * ItemWidth / 2 + Math.Abs(Math.Cos(rotation)) * ItemHeight / 2;
+            }
             halfW = Math.Max(halfW, Math.Abs(x) + hx);
             halfH = Math.Max(halfH, Math.Abs(y) + hy);
         }
@@ -168,6 +187,12 @@ public class FileRadialMenu : Window
         Canvas.SetLeft(_tipCard, _centerX - TipWidth / 2);
         Canvas.SetTop(_tipCard, _centerY - TipHeight / 2);
         canvas.Children.Add(_tipCard);
+
+        // 可翻页的一端放一个带方向箭头的小圆点
+        if (paged)
+        {
+            CreatePageBadges(canvas);
+        }
 
         void HandleDragOver(DragEventArgs e)
         {
@@ -332,6 +357,114 @@ public class FileRadialMenu : Window
 
     private double SlotLocalAngle(int slot) => _fanDelta + (-_halfSpan + slot * _stepRad);
 
+    // ── 翻页提示圆点 ──
+
+    private void CreatePageBadges(Canvas canvas)
+    {
+        _prevBadgePos = BadgeCenter(-1);
+        _nextBadgePos = BadgeCenter(PageSize);
+        _prevBadge = CreateBadge(_prevBadgePos, BadgeArrowDegrees(-1));
+        _nextBadge = CreateBadge(_nextBadgePos, BadgeArrowDegrees(PageSize));
+        canvas.Children.Add(_prevBadge);
+        canvas.Children.Add(_nextBadge);
+        UpdateBadges();
+    }
+
+    private Point BadgeCenter(int slot)
+    {
+        var angle = SlotAngle(slot);
+        return new Point(_centerX + _radius * Math.Cos(angle), _centerY + _radius * Math.Sin(angle));
+    }
+
+    /// <summary>圆点内箭头沿圆弧切线；上一页圆点反向指。</summary>
+    private double BadgeArrowDegrees(int slot)
+    {
+        var angle = SlotAngle(slot);
+        var forwardDeg = angle * 180 / Math.PI + (_facing > 0 ? 90 : -90);
+        return slot < 0 ? forwardDeg + 180 : forwardDeg;
+    }
+
+    private static Border CreateBadge(Point pos, double arrowDeg)
+    {
+        var chevron = new Avalonia.Controls.Shapes.Path
+        {
+            Data = Geometry.Parse("M 0,-4.5 L 4.5,0 L 0,4.5"),
+            StrokeThickness = 1.8,
+            StrokeLineCap = PenLineCap.Round,
+            StrokeJoin = PenLineJoin.Round,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+            RenderTransform = new RotateTransform(arrowDeg),
+            IsHitTestVisible = false,
+        };
+        ArcTokens.Bind(chevron, Avalonia.Controls.Shapes.Shape.StrokeProperty, ArcDesignTokenKind.Foreground);
+
+        var badge = new Border
+        {
+            Width = BadgeSize,
+            Height = BadgeSize,
+            CornerRadius = new CornerRadius(BadgeSize / 2),
+            BorderThickness = new Thickness(1.5),
+            Child = chevron,
+            Opacity = 0,
+            IsHitTestVisible = false,
+            ZIndex = 15,
+            RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+            RenderTransform = new ScaleTransform(0.6, 0.6),
+            Transitions = new Transitions
+            {
+                new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(140) },
+            },
+        };
+        ArcTokens.Bind(badge, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceRaised);
+        ArcTokens.Bind(badge, Border.BorderBrushProperty, ArcDesignTokenKind.Accent);
+
+        Canvas.SetLeft(badge, pos.X - BadgeSize / 2);
+        Canvas.SetTop(badge, pos.Y - BadgeSize / 2);
+        return badge;
+    }
+
+    /// <summary>只有还能往前/往后翻页的一端才显示圆点。</summary>
+    private void UpdateBadges()
+    {
+        if (_prevBadge == null || _nextBadge == null) return;
+        var hasPrev = _pageStart > 0;
+        var hasNext = _pageStart + PageSize < _actions.Count;
+        ApplyBadgeVisual(_prevBadge, hasPrev, _hoveredBadge == 1);
+        ApplyBadgeVisual(_nextBadge, hasNext, _hoveredBadge == 2);
+    }
+
+    private static void ApplyBadgeVisual(Border badge, bool visible, bool hover)
+    {
+        badge.Opacity = visible ? 1 : 0;
+        var s = visible ? (hover ? 1.22 : 1.0) : 0.6;
+        badge.RenderTransform = new ScaleTransform(s, s);
+    }
+
+    private void UpdateBadgeHover(int badge)
+    {
+        if (badge == _hoveredBadge) return;
+        _hoveredBadge = badge;
+        UpdateBadges();
+    }
+
+    /// <summary>光标是否落在可翻页的圆点上：1 = 上一页，2 = 下一页，0 = 无。</summary>
+    private int FindBadgeAt(Point pt)
+    {
+        if (_prevBadge == null || _nextBadge == null) return 0;
+        if (_pageStart > 0 && InBadge(pt, _prevBadgePos)) return 1;
+        if (_pageStart + PageSize < _actions.Count && InBadge(pt, _nextBadgePos)) return 2;
+        return 0;
+    }
+
+    private static bool InBadge(Point pt, Point center)
+    {
+        var dx = pt.X - center.X;
+        var dy = pt.Y - center.Y;
+        return dx * dx + dy * dy <= BadgeHitRadius * BadgeHitRadius;
+    }
+
     /// <summary>选项相对宠物中心的径向方向。</summary>
     private double SlotAngle(int slot) => _baseAngle + _facing * SlotLocalAngle(slot);
 
@@ -428,21 +561,34 @@ public class FileRadialMenu : Window
             _hoverScale[_hoveredIndex] = 1;
         }
         _hoveredIndex = -1;
+        _hoveredBadge = 0;
         UpdateTip(-1);
 
         var oldStart = _pageStart;
         var oldEnd = Math.Min(_actions.Count, _pageStart + PageSize);
         _pageStart = newStart;
+        UpdateBadges();
         var gen = ++_pageGen;
 
         // 先收回当前页，再展开下一页
         _ = TransitionPageAsync(oldStart, oldEnd, gen);
     }
 
-    /// <summary>文件被拖到当前页收起的一端（更下方 / 更上方）时翻页。</summary>
+    /// <summary>文件被拖到当前页收起的一端（翻页圆点附近或更外侧）时翻页。</summary>
     private void TryPageByCursor(Point pt)
     {
         if (_actions.Count <= PageSize) return;
+
+        if (FindBadgeAt(pt) == 1)
+        {
+            if (_pageStart > 0) SwitchPage(_pageStart - PageSize);
+            return;
+        }
+        if (FindBadgeAt(pt) == 2)
+        {
+            if (_pageStart + PageSize < _actions.Count) SwitchPage(_pageStart + PageSize);
+            return;
+        }
 
         var dx = pt.X - _centerX;
         var dy = pt.Y - _centerY;
@@ -456,11 +602,11 @@ public class FileRadialMenu : Window
 
         var minV = _fanDelta - _halfSpan;
         var maxV = _fanDelta + _halfSpan;
-        if (v > maxV + _stepRad * 0.45)
+        if (v > maxV + _stepRad * 0.72)
         {
             if (_pageStart + PageSize < _actions.Count) SwitchPage(_pageStart + PageSize);
         }
-        else if (v < minV - _stepRad * 0.45)
+        else if (v < minV - _stepRad * 0.72)
         {
             if (_pageStart > 0) SwitchPage(_pageStart - PageSize);
         }
@@ -537,6 +683,8 @@ public class FileRadialMenu : Window
     {
         var idx = FindNearestIndex(pt);
         HighlightNearest(idx);
+        var badge = idx < 0 ? FindBadgeAt(pt) : 0;
+        UpdateBadgeHover(badge);
         if (idx < 0) TryPageByCursor(pt);
     }
 
