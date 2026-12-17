@@ -516,20 +516,25 @@ public class FileRadialMenu : Window
         Show();
         Opacity = 1;
         var gen = ++_pageGen;
-        _ = ExpandPageAsync(gen);
+        _ = ExpandPageAsync(gen, 1);
         StartFloating();
         StartCursorTracking();
     }
 
-    /// <summary>从当前页第 1 项开始，依次沿径向弹出。</summary>
-    private async Task ExpandPageAsync(int gen)
+    /// <summary>
+    /// 依次沿径向弹出当前页选项。direction = 1 时按槽位从第 1 项到最后一项弹出；
+    /// direction = -1（从后一页返回前一页）时反向，从末尾槽位开始往回弹，符合翻页方向。
+    /// </summary>
+    private async Task ExpandPageAsync(int gen, int direction)
     {
         var start = _pageStart;
         var end = Math.Min(_actions.Count, start + PageSize);
-        for (var i = start; i < end; i++)
+        var n = end - start;
+        for (var k = 0; k < n; k++)
         {
+            var i = direction >= 0 ? start + k : end - 1 - k;
             if (_closed || gen != _pageGen) return;
-            if (i > start) await Task.Delay(ItemStaggerMs);
+            if (k > 0) await Task.Delay(ItemStaggerMs);
             if (_closed || gen != _pageGen) return;
             _ = PopInAsync(i, gen);
         }
@@ -579,11 +584,11 @@ public class FileRadialMenu : Window
         }
     }
 
-    private async Task TransitionPageAsync(int oldStart, int oldEnd, int gen)
+    private async Task TransitionPageAsync(int oldStart, int oldEnd, int gen, int direction)
     {
         await CollapsePageAsync(oldStart, oldEnd, gen);
         if (_closed || gen != _pageGen) return;
-        await ExpandPageAsync(gen);
+        await ExpandPageAsync(gen, direction);
     }
 
     private void SwitchPage(int newStart)
@@ -608,8 +613,9 @@ public class FileRadialMenu : Window
         UpdateBadges();
         var gen = ++_pageGen;
 
-        // 先收回当前页，再展开下一页
-        _ = TransitionPageAsync(oldStart, oldEnd, gen);
+        // 先收回当前页，再按翻页方向展开新一页
+        var direction = newStart > oldStart ? 1 : -1;
+        _ = TransitionPageAsync(oldStart, oldEnd, gen, direction);
     }
 
     /// <summary>文件被拖到当前页收起的一端（翻页圆点附近或更外侧）时翻页。</summary>
