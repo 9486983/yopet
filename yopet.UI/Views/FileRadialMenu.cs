@@ -70,7 +70,7 @@ public class FileRadialMenu : Window
     private const double TipWidth = 120;
     private const double TipHeight = 56;
     private const double EdgePad = 12;
-    private const double BadgeSize = 22;          // 翻页提示圆点直径
+    private const double BadgeSize = ItemHeight;  // 翻页提示圆点直径与选项高度一致
     private const double BadgeHitRadius = 24;     // 光标靠近该半径内即触发翻页
 
     private FileRadialMenu(List<FileActionConfig> actions, PixelPoint anchorCenter, Action<FileActionConfig>? onActivate)
@@ -388,8 +388,8 @@ public class FileRadialMenu : Window
     {
         var chevron = new Avalonia.Controls.Shapes.Path
         {
-            Data = Geometry.Parse("M 0,-4.5 L 4.5,0 L 0,4.5"),
-            StrokeThickness = 1.8,
+            Data = Geometry.Parse("M 0,-6 L 6,0 L 0,6"),
+            StrokeThickness = 2.0,
             StrokeLineCap = PenLineCap.Round,
             StrokeJoin = PenLineJoin.Round,
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
