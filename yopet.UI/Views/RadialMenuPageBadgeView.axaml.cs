@@ -21,6 +21,11 @@ public partial class RadialMenuPageBadgeView : UserControl
         ArcTokens.Bind(Highlight, Border.BackgroundProperty, ArcDesignTokenKind.AccentSubtle);
         ArcTokens.Bind(Chevron, Avalonia.Controls.Shapes.Shape.StrokeProperty, ArcDesignTokenKind.Foreground);
 
+        // 旋转/缩放轴心都显式设为相对中心（XAML 里 0.5,0.5 会被当作绝对坐标，导致偏到左上角）
+        var centerOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+        this.RenderTransformOrigin = centerOrigin;
+        ArrowBox.RenderTransformOrigin = centerOrigin;
+
         Opacity = 0;
         RenderTransform = new ScaleTransform(0.6, 0.6);
         Transitions = new Transitions
