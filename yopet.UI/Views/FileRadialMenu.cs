@@ -396,14 +396,15 @@ public class FileRadialMenu : Window
         };
         ArcTokens.Bind(highlight, Border.BackgroundProperty, ArcDesignTokenKind.AccentSubtle);
 
-        // 固定 18x18 画框内等比居中，绕画框中心旋转，保证箭头始终在圆心
+        // 固定 14x14 画框内等比居中，绕画框中心旋转，保证箭头始终在圆心；
+        // 线宽与选项图标保持一致，避免比胶囊里的图标更粗重
         var chevron = new Avalonia.Controls.Shapes.Path
         {
-            Width = 18,
-            Height = 18,
+            Width = 14,
+            Height = 14,
             Stretch = Stretch.Uniform,
-            Data = Geometry.Parse("M 0,0 L 6,6 L 0,12"),
-            StrokeThickness = 2.0,
+            Data = Geometry.Parse("M 0,0 L 5,5 L 0,10"),
+            StrokeThickness = 1.6,
             StrokeLineCap = PenLineCap.Round,
             StrokeJoin = PenLineJoin.Round,
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
