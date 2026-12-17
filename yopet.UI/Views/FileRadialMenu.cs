@@ -396,28 +396,34 @@ public class FileRadialMenu : Window
         };
         ArcTokens.Bind(highlight, Border.BackgroundProperty, ArcDesignTokenKind.AccentSubtle);
 
-        // 固定 14x14 画框内等比居中，绕画框中心旋转，保证箭头始终在圆心；
-        // 线宽与选项图标保持一致，避免比胶囊里的图标更粗重
+        // 箭头画在以 (8,8) 为对称中心的 16x16 画布上，再整体缩放到 13x13 并旋转，
+        // 旋转轴心正好是箭头包围盒中心，任何角度都稳稳居中；尺寸也收敛得更秀气
         var chevron = new Avalonia.Controls.Shapes.Path
         {
-            Width = 14,
-            Height = 14,
-            Stretch = Stretch.Uniform,
-            Data = Geometry.Parse("M 0,0 L 5,5 L 0,10"),
+            Data = Geometry.Parse("M 5.75,3.5 L 10.25,8 L 5.75,12.5"),
             StrokeThickness = 1.6,
             StrokeLineCap = PenLineCap.Round,
             StrokeJoin = PenLineJoin.Round,
+        };
+        ArcTokens.Bind(chevron, Avalonia.Controls.Shapes.Shape.StrokeProperty, ArcDesignTokenKind.Foreground);
+        var arrowCanvas = new Canvas { Width = 16, Height = 16 };
+        arrowCanvas.Children.Add(chevron);
+
+        var arrow = new Viewbox
+        {
+            Width = 13,
+            Height = 13,
+            Child = arrowCanvas,
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
             RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
             RenderTransform = new RotateTransform(arrowDeg),
             IsHitTestVisible = false,
         };
-        ArcTokens.Bind(chevron, Avalonia.Controls.Shapes.Shape.StrokeProperty, ArcDesignTokenKind.Foreground);
 
         var grid = new Grid();
         grid.Children.Add(highlight);
-        grid.Children.Add(chevron);
+        grid.Children.Add(arrow);
 
         var badge = new Border
         {
