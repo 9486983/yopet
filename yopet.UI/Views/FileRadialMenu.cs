@@ -386,9 +386,23 @@ public class FileRadialMenu : Window
 
     private static Border CreateBadge(Point pos, double arrowDeg)
     {
+        // 悬停高亮层，风格与选项胶囊一致
+        var highlight = new Border
+        {
+            CornerRadius = new CornerRadius(BadgeSize / 2),
+            Margin = new Thickness(-1),
+            Opacity = 0,
+            IsHitTestVisible = false,
+        };
+        ArcTokens.Bind(highlight, Border.BackgroundProperty, ArcDesignTokenKind.AccentSubtle);
+
+        // 固定 18x18 画框内等比居中，绕画框中心旋转，保证箭头始终在圆心
         var chevron = new Avalonia.Controls.Shapes.Path
         {
-            Data = Geometry.Parse("M 0,-6 L 6,0 L 0,6"),
+            Width = 18,
+            Height = 18,
+            Stretch = Stretch.Uniform,
+            Data = Geometry.Parse("M 0,0 L 6,6 L 0,12"),
             StrokeThickness = 2.0,
             StrokeLineCap = PenLineCap.Round,
             StrokeJoin = PenLineJoin.Round,
@@ -400,13 +414,17 @@ public class FileRadialMenu : Window
         };
         ArcTokens.Bind(chevron, Avalonia.Controls.Shapes.Shape.StrokeProperty, ArcDesignTokenKind.Foreground);
 
+        var grid = new Grid();
+        grid.Children.Add(highlight);
+        grid.Children.Add(chevron);
+
         var badge = new Border
         {
             Width = BadgeSize,
             Height = BadgeSize,
             CornerRadius = new CornerRadius(BadgeSize / 2),
-            BorderThickness = new Thickness(1.5),
-            Child = chevron,
+            BorderThickness = new Thickness(1),
+            Child = grid,
             Opacity = 0,
             IsHitTestVisible = false,
             ZIndex = 15,
@@ -417,8 +435,9 @@ public class FileRadialMenu : Window
                 new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(140) },
             },
         };
+        // 与选项胶囊使用同一套底色/描边 token
         ArcTokens.Bind(badge, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceRaised);
-        ArcTokens.Bind(badge, Border.BorderBrushProperty, ArcDesignTokenKind.Accent);
+        ArcTokens.Bind(badge, Border.BorderBrushProperty, ArcDesignTokenKind.Border);
 
         Canvas.SetLeft(badge, pos.X - BadgeSize / 2);
         Canvas.SetTop(badge, pos.Y - BadgeSize / 2);
@@ -438,7 +457,9 @@ public class FileRadialMenu : Window
     private static void ApplyBadgeVisual(Border badge, bool visible, bool hover)
     {
         badge.Opacity = visible ? 1 : 0;
-        var s = visible ? (hover ? 1.22 : 1.0) : 0.6;
+        if (badge.Child is Grid g && g.Children.Count > 0 && g.Children[0] is Border hl)
+            hl.Opacity = visible && hover ? 1 : 0;
+        var s = visible ? (hover ? 1.14 : 1.0) : 0.6;
         badge.RenderTransform = new ScaleTransform(s, s);
     }
 
