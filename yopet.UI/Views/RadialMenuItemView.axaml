@@ -4,13 +4,13 @@
              x:CompileBindings="False">
 
   <!-- 扇形菜单的一个胶囊项：底框 + 高亮层 + 图标/名称。位置与旋转由调用方设置。 -->
-  <Border Name="Frame" CornerRadius="22" BorderThickness="1" Padding="10,0">
+  <Border Name="Frame" CornerRadius="16" BorderThickness="1" Padding="8,0">
     <Grid>
-      <Border Name="Highlight" CornerRadius="22" Opacity="0" IsHitTestVisible="False" Margin="-10,0" />
+      <Border Name="Highlight" CornerRadius="16" Opacity="0" IsHitTestVisible="False" Margin="-8,0" />
       <StackPanel Orientation="Horizontal"
                   VerticalAlignment="Center"
                   HorizontalAlignment="Center"
-                  Spacing="6">
+                  Spacing="4">
         <ContentControl Name="IconHost" VerticalAlignment="Center" />
         <TextBlock Name="NameBlock"
                    VerticalAlignment="Center"
