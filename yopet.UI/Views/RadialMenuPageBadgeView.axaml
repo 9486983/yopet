@@ -1,0 +1,29 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="yopet.Views.RadialMenuPageBadgeView"
+             x:CompileBindings="False"
+             Width="32" Height="32"
+             RenderTransformOrigin="0.5,0.5">
+
+  <!-- 翻页提示圆点：圆形底框 + 悬停高亮层 + 居中方向箭头。位置与箭头角度由调用方设置。 -->
+  <Border Name="Frame" CornerRadius="16" BorderThickness="1">
+    <Grid>
+      <Border Name="Highlight" CornerRadius="16" Margin="-1" Opacity="0" IsHitTestVisible="False" />
+      <!-- 箭头画在以 (8,8) 为对称中心的 16x16 画布上，整体缩放到 13x13 后绕中心旋转 -->
+      <Viewbox Name="ArrowBox"
+               Width="13" Height="13"
+               HorizontalAlignment="Center" VerticalAlignment="Center"
+               RenderTransformOrigin="0.5,0.5"
+               IsHitTestVisible="False">
+        <Canvas Width="16" Height="16">
+          <Path Name="Chevron"
+                Data="M 5.75,3.5 L 10.25,8 L 5.75,12.5"
+                StrokeThickness="1.6"
+                StrokeLineCap="Round"
+                StrokeJoin="Round" />
+        </Canvas>
+      </Viewbox>
+    </Grid>
+  </Border>
+
+</UserControl>

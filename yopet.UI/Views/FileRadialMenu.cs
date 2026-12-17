@@ -7,16 +7,14 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
-using TKCode.Arc;
-using TKCode.Arc.DesignTokens;
 using yopet.Core.Models;
 using yopet.UI.Components;
 
 namespace yopet.Views;
 
 /// <summary>
-/// 文件拖放时弹出的扇形菜单：选项以胶囊形式贴着宠物一侧沿圆弧排开，从第 1 项开始依次弹出。
-/// 贴近屏幕边缘时自动换边/整条偏转；选项较多时分页展示，把文件拖到收起的一端会自动翻页。
+/// 文件拖放时弹出的扇形菜单：选项以水平胶囊沿圆弧排开，从第 1 项开始依次弹出。
+/// 贴近屏幕边缘/角落时自动换边并把整条扇形平移到屏幕内；选项较多时分页展示，把文件拖到收起的一端会自动翻页。
 /// </summary>
 public class FileRadialMenu : Window
 {
@@ -30,8 +28,8 @@ public class FileRadialMenu : Window
     private readonly List<double> _hoverScale = [];
     private readonly bool[] _itemReady;
     private RadialMenuTipView? _tipCard;
-    private Border? _prevBadge;
-    private Border? _nextBadge;
+    private RadialMenuPageBadgeView? _prevBadge;
+    private RadialMenuPageBadgeView? _nextBadge;
     private Point _prevBadgePos;
     private Point _nextBadgePos;
     private int _hoveredBadge; // 0 = 无，1 = 上一页，2 = 下一页
@@ -394,68 +392,16 @@ public class FileRadialMenu : Window
         return slot < 0 ? forwardDeg + 180 : forwardDeg;
     }
 
-    private static Border CreateBadge(Point pos, double arrowDeg)
+    private static RadialMenuPageBadgeView CreateBadge(Point pos, double arrowDeg)
     {
-        // 悬停高亮层，风格与选项胶囊一致
-        var highlight = new Border
-        {
-            CornerRadius = new CornerRadius(BadgeSize / 2),
-            Margin = new Thickness(-1),
-            Opacity = 0,
-            IsHitTestVisible = false,
-        };
-        ArcTokens.Bind(highlight, Border.BackgroundProperty, ArcDesignTokenKind.AccentSubtle);
-
-        // 箭头画在以 (8,8) 为对称中心的 16x16 画布上，再整体缩放到 13x13 并旋转，
-        // 旋转轴心正好是箭头包围盒中心，任何角度都稳稳居中；尺寸也收敛得更秀气
-        var chevron = new Avalonia.Controls.Shapes.Path
-        {
-            Data = Geometry.Parse("M 5.75,3.5 L 10.25,8 L 5.75,12.5"),
-            StrokeThickness = 1.6,
-            StrokeLineCap = PenLineCap.Round,
-            StrokeJoin = PenLineJoin.Round,
-        };
-        ArcTokens.Bind(chevron, Avalonia.Controls.Shapes.Shape.StrokeProperty, ArcDesignTokenKind.Foreground);
-        var arrowCanvas = new Canvas { Width = 16, Height = 16 };
-        arrowCanvas.Children.Add(chevron);
-
-        var arrow = new Viewbox
-        {
-            Width = 13,
-            Height = 13,
-            Child = arrowCanvas,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-            RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
-            RenderTransform = new RotateTransform(arrowDeg),
-            IsHitTestVisible = false,
-        };
-
-        var grid = new Grid();
-        grid.Children.Add(highlight);
-        grid.Children.Add(arrow);
-
-        var badge = new Border
+        var badge = new RadialMenuPageBadgeView
         {
             Width = BadgeSize,
             Height = BadgeSize,
-            CornerRadius = new CornerRadius(BadgeSize / 2),
-            BorderThickness = new Thickness(1),
-            Child = grid,
-            Opacity = 0,
+            ArrowDegrees = arrowDeg,
             IsHitTestVisible = false,
             ZIndex = 15,
-            RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
-            RenderTransform = new ScaleTransform(0.6, 0.6),
-            Transitions = new Transitions
-            {
-                new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(140) },
-            },
         };
-        // 与选项胶囊使用同一套底色/描边 token
-        ArcTokens.Bind(badge, Border.BackgroundProperty, ArcDesignTokenKind.SurfaceRaised);
-        ArcTokens.Bind(badge, Border.BorderBrushProperty, ArcDesignTokenKind.Border);
-
         Canvas.SetLeft(badge, pos.X - BadgeSize / 2);
         Canvas.SetTop(badge, pos.Y - BadgeSize / 2);
         return badge;
@@ -467,17 +413,8 @@ public class FileRadialMenu : Window
         if (_prevBadge == null || _nextBadge == null) return;
         var hasPrev = _pageStart > 0;
         var hasNext = _pageStart + PageSize < _actions.Count;
-        ApplyBadgeVisual(_prevBadge, hasPrev, _hoveredBadge == 1);
-        ApplyBadgeVisual(_nextBadge, hasNext, _hoveredBadge == 2);
-    }
-
-    private static void ApplyBadgeVisual(Border badge, bool visible, bool hover)
-    {
-        badge.Opacity = visible ? 1 : 0;
-        if (badge.Child is Grid g && g.Children.Count > 0 && g.Children[0] is Border hl)
-            hl.Opacity = visible && hover ? 1 : 0;
-        var s = visible ? (hover ? 1.14 : 1.0) : 0.6;
-        badge.RenderTransform = new ScaleTransform(s, s);
+        _prevBadge.SetVisual(hasPrev, _hoveredBadge == 1);
+        _nextBadge.SetVisual(hasNext, _hoveredBadge == 2);
     }
 
     private void UpdateBadgeHover(int badge)
