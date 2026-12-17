@@ -84,11 +84,13 @@ public class FileRadialMenu : Window
         _stepRad = FanStepDeg * Math.PI / 180;
         _halfSpan = slotCount > 1 ? _stepRad * (slotCount - 1) / 2 : 0;
 
-        // 半径只需保证相邻胶囊沿切向留出空隙
-        var requiredRadius = slotCount > 1
-            ? (ItemHeight + 8) / (2 * Math.Sin(_stepRad / 2))
-            : 0;
-        _radius = Math.Max(MinRadius, requiredRadius);
+        // 胶囊保持水平，沿弧线排开；半径取能保证相邻胶囊互不重叠的最小值
+        var radius = MinRadius;
+        if (slotCount > 1)
+        {
+            while (radius < 360 && !SlotsSeparated(radius, slotCount)) radius += 2;
+        }
+        _radius = radius;
 
         var scaling = Math.Max(0.5, this.RenderScaling);
         ChooseDirectionAndTilt(scaling, slotCount);
@@ -347,12 +349,27 @@ public class FileRadialMenu : Window
         {
             // 统一用「视觉角度」：正 = 偏下，负 = 偏上（左右两侧表现一致）
             var a = delta + (-_halfSpan + slot * _stepRad);
-            var hy = Math.Abs(Math.Sin(a)) * ItemWidth / 2 + Math.Abs(Math.Cos(a)) * ItemHeight / 2;
+            // 胶囊不旋转，纵向半高恒为 ItemHeight / 2
+            var hy = ItemHeight / 2;
             var y = _radius * Math.Sin(a);
             top = Math.Max(top, -y + hy);
             bottom = Math.Max(bottom, y + hy);
         }
         return (top, bottom);
+    }
+
+    /// <summary>水平胶囊按弧线排布时，相邻两项是否已互不重叠（横向或纵向任一方向留出空隙即可）。</summary>
+    private bool SlotsSeparated(double radius, int slotCount)
+    {
+        for (var s = 0; s < slotCount - 1; s++)
+        {
+            var a1 = -_halfSpan + s * _stepRad;
+            var a2 = a1 + _stepRad;
+            var dx = Math.Abs(radius * (Math.Cos(a2) - Math.Cos(a1)));
+            var dy = Math.Abs(radius * (Math.Sin(a2) - Math.Sin(a1)));
+            if (dy < ItemHeight + 6 && dx < ItemWidth + 6) return false;
+        }
+        return true;
     }
 
     private double SlotLocalAngle(int slot) => _fanDelta + (-_halfSpan + slot * _stepRad);
@@ -496,8 +513,8 @@ public class FileRadialMenu : Window
     /// <summary>选项相对宠物中心的径向方向。</summary>
     private double SlotAngle(int slot) => _baseAngle + _facing * SlotLocalAngle(slot);
 
-    /// <summary>选项自身旋转，始终让文字保持正向可读。</summary>
-    private double SlotRotation(int slot) => _facing * SlotLocalAngle(slot);
+    /// <summary>胶囊自身不旋转：位置沿弧线走，文字始终保持水平正向，方便拖拽时阅读。</summary>
+    private double SlotRotation(int slot) => 0;
 
     // ── 展开 / 收起 / 翻页 ──
 
@@ -772,8 +789,8 @@ public class FileRadialMenu : Window
             var sin = Math.Sin(rot);
             var lx = dx * cos + dy * sin;
             var ly = -dx * sin + dy * cos;
-            var nx = lx / (ItemWidth / 2 + 5);
-            var ny = ly / (ItemHeight / 2 + 5);
+            var nx = lx / (ItemWidth / 2 + 8);
+            var ny = ly / (ItemHeight / 2 + 8);
             var score = nx * nx + ny * ny;
             if (score <= 1 && score < bestScore)
             {

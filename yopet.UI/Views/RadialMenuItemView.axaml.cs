@@ -67,9 +67,9 @@ public partial class RadialMenuItemView : UserControl
             Highlight.Opacity = change.GetNewValue<double>();
         else if (change.Property == IsHighlightedProperty)
         {
+            // 只切换高亮层透明度（配合外部轻微放大），不改边框粗细，避免悬停时布局抖动
             var on = change.GetNewValue<bool>();
             Highlight.Opacity = on ? 1 : 0;
-            Frame.BorderThickness = new Thickness(on ? 2 : 1);
         }
     }
 }
