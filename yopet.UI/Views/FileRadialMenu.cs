@@ -26,8 +26,20 @@ public class FileRadialMenu : Window
     private readonly List<double> _popProgress = [];    // 0 = 收起，1 = 展开
     private readonly List<double> _floatOffset = [];
     private readonly List<double> _hoverScale = [];
+    private readonly List<double> _curWidth = [];      // 胶囊当前宽度（悬停拉宽/收起动画中的即时值）
+    private readonly List<double> _expandedWidth = []; // 悬停时展开到的宽度
+    private readonly List<double> _widthFrom = [];
+    private readonly List<double> _widthTo = [];
+    private readonly List<long> _widthAnimStart = [];
+    private readonly List<int> _growDir = [];          // 拉宽方向：+1 向右（左缘不动），-1 向左（右缘不动）
+    private readonly List<double> _itemX0 = [];        // 折叠态胶囊左缘（窗口坐标）
+    private readonly List<double> _itemY0 = [];
+    private double _allowMinX = double.NegativeInfinity; // 屏幕内可用区域（相对宠物中心的 DIP）
+    private double _allowMaxX = double.PositiveInfinity;
     private readonly bool[] _itemReady;
-    private RadialMenuTipView? _tipCard;
+    private readonly List<RotateTransform> _rotT = [];
+    private readonly List<ScaleTransform> _scaleT = [];
+    private readonly List<TranslateTransform> _moveT = [];
     private RadialMenuPageBadgeView? _prevBadge;
     private RadialMenuPageBadgeView? _nextBadge;
     private Point _prevBadgePos;
@@ -59,6 +71,8 @@ public class FileRadialMenu : Window
 
     private const double ItemWidth = 88;
     private const double ItemHeight = 32;
+    private const double MaxExpandedWidth = 320; // 悬停拉宽上限（屏幕空间足够时）
+    private const int WidthAnimMs = 170;         // 悬停拉宽 / 收起的动画时长
     private const int PageSize = 5;              // 每页最多展示的选项数
     private const double FanStepDeg = 22;        // 相邻选项的夹角
     private const double MinRadius = 120;
@@ -68,8 +82,6 @@ public class FileRadialMenu : Window
     private const int PageCollapseMs = 130;
     private const int PageSwitchCooldownMs = 240;
     private const double FloatAmplitude = 1.8;
-    private const double TipWidth = 120;
-    private const double TipHeight = 56;
     private const double EdgePad = 12;
     private const double BadgeSize = ItemHeight;  // 翻页提示圆点直径与选项高度一致
     private const double BadgeHitRadius = 24;     // 光标靠近该半径内即触发翻页
@@ -98,14 +110,70 @@ public class FileRadialMenu : Window
         var paged = count > PageSize;
         ChooseDirection(scaling, slotCount, paged);
 
-        // 计算窗口包围盒：以宠物中心为原点，覆盖所有槽位（含贴边时的整体平移）、翻页圆点与说明卡
+        // 预建选项控件（先不定位）：先量出描述文字宽度，才能算出悬停拉宽后的窗口包围盒
+        for (var i = 0; i < count; i++)
+        {
+            var action = actions[i];
+            var slot = i % PageSize;
+            var angle = SlotAngle(slot);
+
+            var item = new RadialMenuItemView
+            {
+                Width = ItemWidth,
+                Height = ItemHeight,
+                CollapsedWidth = ItemWidth,
+                Cursor = new Cursor(StandardCursorType.Hand),
+                Opacity = 0,
+                RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+                ItemName = YopetIcons.DisplayText(action.Name),
+                Detail = action.Description ?? "",
+                Icon = YopetIcons.Create(action.Emoji, 15),
+            };
+
+            // 变换对象一次创建、逐帧复用：浮动/弹出动画每帧只改数值，不再新建对象制造 GC 压力
+            var rotT = new RotateTransform();
+            var scaleT = new ScaleTransform(1, 1);
+            var moveT = new TranslateTransform();
+            item.RenderTransform = new TransformGroup { Children = new Transforms { rotT, scaleT, moveT } };
+            _rotT.Add(rotT);
+            _scaleT.Add(scaleT);
+            _moveT.Add(moveT);
+
+            _items.Add(item);
+            _itemAngle.Add(angle);
+            _itemRotation.Add(SlotRotation(slot));
+            _popProgress.Add(0);
+            _floatOffset.Add(0);
+            _hoverScale.Add(1);
+            _curWidth.Add(ItemWidth);
+            _expandedWidth.Add(ItemWidth);
+            _widthFrom.Add(ItemWidth);
+            _widthTo.Add(ItemWidth);
+            _widthAnimStart.Add(long.MinValue);
+            _growDir.Add(1);
+            _itemX0.Add(0);
+            _itemY0.Add(0);
+        }
+
+        _itemReady = new bool[_items.Count];
+
+        // 悬停拉宽：按描述文字宽度 + 屏幕可用空间，逐项确定展开宽度与方向（贴边时只往屏幕内侧拉）
+        ComputeExpansionWidths();
+
+        // 计算窗口包围盒：以宠物中心为原点，覆盖所有槽位（含贴边时的整体平移与悬停展开态）、翻页圆点与说明卡
         const double WinPad = 22;
         var (fMinX, fMaxX, fMinY, fMaxY) = FanBounds(_baseAngle, _facing, slotCount, paged);
         fMinX += _offsetX; fMaxX += _offsetX; fMinY += _offsetY; fMaxY += _offsetY;
-        var contentMinX = Math.Min(fMinX, -TipWidth / 2 - 8);
-        var contentMaxX = Math.Max(fMaxX, TipWidth / 2 + 8);
-        var contentMinY = Math.Min(fMinY, -TipHeight / 2 - 8);
-        var contentMaxY = Math.Max(fMaxY, TipHeight / 2 + 8);
+        var (eMinX, eMaxX, eMinY, eMaxY) = ExpandedBounds();
+        if (eMinX <= eMaxX)
+        {
+            fMinX = Math.Min(fMinX, eMinX); fMaxX = Math.Max(fMaxX, eMaxX);
+            fMinY = Math.Min(fMinY, eMinY); fMaxY = Math.Max(fMaxY, eMaxY);
+        }
+        var contentMinX = fMinX;
+        var contentMaxX = fMaxX;
+        var contentMinY = fMinY;
+        var contentMaxY = fMaxY;
         var contentW = contentMaxX - contentMinX + 2 * WinPad;
         var contentH = contentMaxY - contentMinY + 2 * WinPad;
         _winW = Math.Max(220, contentW);
@@ -135,51 +203,20 @@ public class FileRadialMenu : Window
         DragDrop.SetAllowDrop(canvas, true);
         Content = canvas;
 
-        for (var i = 0; i < count; i++)
+        for (var i = 0; i < _items.Count; i++)
         {
-            var action = actions[i];
-            var slot = i % PageSize;
-            var angle = SlotAngle(slot);
-            var cx = _fanX + _radius * Math.Cos(angle);
-            var cy = _fanY + _radius * Math.Sin(angle);
-
-            var item = new RadialMenuItemView
-            {
-                Width = ItemWidth,
-                Height = ItemHeight,
-                Cursor = new Cursor(StandardCursorType.Hand),
-                Opacity = 0,
-                RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
-                ItemName = YopetIcons.DisplayText(action.Name),
-                Icon = YopetIcons.Create(action.Emoji, 15),
-            };
-
-            Canvas.SetLeft(item, cx - ItemWidth / 2);
-            Canvas.SetTop(item, cy - ItemHeight / 2);
+            var item = _items[i];
+            var cx = _fanX + _radius * Math.Cos(_itemAngle[i]);
+            var cy = _fanY + _radius * Math.Sin(_itemAngle[i]);
+            _itemX0[i] = cx - ItemWidth / 2;
+            _itemY0[i] = cy - ItemHeight / 2;
+            item.DetailOnLeft = _growDir[i] < 0;
+            Canvas.SetLeft(item, _itemX0[i]);
+            Canvas.SetTop(item, _itemY0[i]);
             canvas.Children.Add(item);
-            _items.Add(item);
-            _itemAngle.Add(angle);
-            _itemRotation.Add(SlotRotation(slot));
-            _popProgress.Add(0);
-            _floatOffset.Add(0);
-            _hoverScale.Add(1);
         }
 
-        _itemReady = new bool[_items.Count];
         for (var i = 0; i < _items.Count; i++) ApplyTransform(i);
-
-        // 悬停在某个选项上时，在宠物附近显示功能说明
-        _tipCard = new RadialMenuTipView
-        {
-            Width = TipWidth,
-            Height = TipHeight,
-            ZIndex = 20,
-            IsHitTestVisible = false,
-        };
-
-        Canvas.SetLeft(_tipCard, _centerX - TipWidth / 2);
-        Canvas.SetTop(_tipCard, _centerY - TipHeight / 2);
-        canvas.Children.Add(_tipCard);
 
         // 可翻页的一端放一个带方向箭头的小圆点
         if (paged)
@@ -289,6 +326,8 @@ public class FileRadialMenu : Window
     {
         _baseAngle = 0;
         _facing = 1;
+        _allowMinX = double.NegativeInfinity;
+        _allowMaxX = double.PositiveInfinity;
 
         PixelRect? work = null;
         try
@@ -303,6 +342,10 @@ public class FileRadialMenu : Window
         var spaceLeft = (_anchorCenter.X - area.X) / scaling - EdgePad;
         var spaceTop = (_anchorCenter.Y - area.Y) / scaling - EdgePad;
         var spaceBottom = (area.Bottom - _anchorCenter.Y) / scaling - EdgePad;
+
+        // 屏幕内水平可用区域（相对宠物中心），悬停拉宽时用来限制展开宽度与方向
+        _allowMinX = -spaceLeft;
+        _allowMaxX = spaceRight;
 
         // 1) 选边：默认朝右；右边放不下且左边更宽时翻到左侧
         var need = _radius + ItemWidth / 2 + 4;
@@ -323,6 +366,49 @@ public class FileRadialMenu : Window
         else if (maxX > allowMaxX) _offsetX = allowMaxX - maxX;
         if (minY < allowMinY) _offsetY = allowMinY - minY;
         else if (maxY > allowMaxY) _offsetY = allowMaxY - maxY;
+    }
+
+    /// <summary>
+    /// 悬停拉宽：按每项描述文字的实测宽度算出目标宽度，并夹在屏幕可用空间内；
+    /// 贴边时优先朝屏幕内侧（空间更大的一侧）拉宽，对侧边缘保持不动。
+    /// </summary>
+    private void ComputeExpansionWidths()
+    {
+        for (var i = 0; i < _items.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(_items[i].Detail)) continue;
+
+            var fx = _offsetX + _radius * Math.Cos(_itemAngle[i]);
+            var need = Math.Min(MaxExpandedWidth, ItemWidth + _items[i].MeasureDetailWidth());
+            if (need <= ItemWidth + 1) continue;
+
+            // 向左拉宽时右缘不动，向右拉宽时左缘不动
+            var capRight = _allowMaxX - (fx - ItemWidth / 2);
+            var capLeft = (fx + ItemWidth / 2) - _allowMinX;
+            var dir = capRight >= capLeft ? 1 : -1;
+            var cap = Math.Max(ItemWidth, dir > 0 ? capRight : capLeft);
+            _growDir[i] = dir;
+            _expandedWidth[i] = Math.Min(need, cap);
+        }
+    }
+
+    /// <summary>所有选项在悬停展开态下的包围盒（相对宠物中心）；没有可展开项时返回空区间。</summary>
+    private (double MinX, double MaxX, double MinY, double MaxY) ExpandedBounds()
+    {
+        double minX = double.MaxValue, maxX = double.MinValue;
+        double minY = double.MaxValue, maxY = double.MinValue;
+        for (var i = 0; i < _items.Count; i++)
+        {
+            if (_expandedWidth[i] <= ItemWidth) continue;
+            var fx = _offsetX + _radius * Math.Cos(_itemAngle[i]);
+            var fy = _offsetY + _radius * Math.Sin(_itemAngle[i]);
+            var left = _growDir[i] > 0 ? fx - ItemWidth / 2 : fx + ItemWidth / 2 - _expandedWidth[i];
+            minX = Math.Min(minX, left);
+            maxX = Math.Max(maxX, left + _expandedWidth[i]);
+            minY = Math.Min(minY, fy - ItemHeight / 2);
+            maxY = Math.Max(maxY, fy + ItemHeight / 2);
+        }
+        return (minX, maxX, minY, maxY);
     }
 
     /// <summary>扇形所有槽位（含两端翻页圆点）相对宠物中心的包围盒。</summary>
@@ -539,13 +625,15 @@ public class FileRadialMenu : Window
         {
             _items[_hoveredIndex].IsHighlighted = false;
             _hoverScale[_hoveredIndex] = 1;
+            SetItemExpanded(_hoveredIndex, false);
+            ApplyTransform(_hoveredIndex);
         }
         _hoveredIndex = -1;
         _hoveredBadge = 0;
-        UpdateTip(-1);
 
         var oldStart = _pageStart;
         var oldEnd = Math.Min(_actions.Count, _pageStart + PageSize);
+        for (var i = oldStart; i < oldEnd; i++) ResetItemWidth(i);
         _pageStart = newStart;
         UpdateBadges();
         var gen = ++_pageGen;
@@ -609,10 +697,9 @@ public class FileRadialMenu : Window
         return 1 + c3 * u * u * u + c1 * u * u;
     }
 
-    /// <summary>按当前弹出进度/浮动偏移/悬停缩放，重算某一项的渲染变换。</summary>
+    /// <summary>按当前弹出进度/浮动偏移/悬停缩放，更新某一项复用的渲染变换（不分配新对象）。</summary>
     private void ApplyTransform(int index)
     {
-        var item = _items[index];
         var angle = _itemAngle[index];
         var rot = _itemRotation[index];
         var t = _popProgress[index];
@@ -626,26 +713,32 @@ public class FileRadialMenu : Window
         var popX = -Math.Cos(angle) * back;
         var popY = -Math.Sin(angle) * back + _floatOffset[index] * t;
 
-        item.Opacity = Math.Min(1, t * 3);
-        item.RenderTransform = new TransformGroup
+        var scaleT = _scaleT[index];
+        if (Math.Abs(scaleT.ScaleX - scale) > 0.0001)
         {
-            Children = new Transforms
-            {
-                new RotateTransform(rot * 180 / Math.PI),
-                new ScaleTransform(scale, scale),
-                new TranslateTransform(popX, popY),
-            }
-        };
+            scaleT.ScaleX = scale;
+            scaleT.ScaleY = scale;
+        }
+        var moveT = _moveT[index];
+        moveT.X = popX;
+        moveT.Y = popY;
+        if (rot != 0) _rotT[index].Angle = rot * 180 / Math.PI;
+
+        var opacity = Math.Min(1, t * 3);
+        var item = _items[index];
+        if (Math.Abs(item.Opacity - opacity) > 0.001) item.Opacity = opacity;
     }
 
     private void StartFloating()
     {
         _floatTimer?.Stop();
-        _floatTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+        // 16ms ≈ 60fps：拉宽动画与浮动/弹出都能逐帧推进（原先 30ms 只有约 33fps，观感明显发顿）
+        _floatTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         var startTime = DateTime.UtcNow;
         _floatTimer.Tick += (_, _) =>
         {
             if (_closed) return;
+            StepWidths();
             var t = (DateTime.UtcNow - startTime).TotalSeconds;
             var start = _pageStart;
             var end = Math.Min(_actions.Count, start + PageSize);
@@ -677,6 +770,7 @@ public class FileRadialMenu : Window
         {
             _items[_hoveredIndex].IsHighlighted = false;
             _hoverScale[_hoveredIndex] = 1;
+            SetItemExpanded(_hoveredIndex, false);
             ApplyTransform(_hoveredIndex);
         }
 
@@ -684,57 +778,146 @@ public class FileRadialMenu : Window
         {
             _items[idx].IsHighlighted = true;
             _hoverScale[idx] = 1.06;
+            SetItemExpanded(idx, true);
             ApplyTransform(idx);
         }
         _hoveredIndex = idx;
-        UpdateTip(idx);
+        StepWidths();
     }
 
-    private void UpdateTip(int idx)
+    // ── 悬停拉宽：宽度动画与命中区 ──
+
+    /// <summary>设置某项的宽度目标（展开为描述腾出空间，收起回到折叠宽度）。</summary>
+    private void SetItemExpanded(int index, bool expanded)
     {
-        if (_tipCard == null) return;
-
-        if (idx < 0 || idx >= _actions.Count || idx >= _items.Count)
-        {
-            _tipCard.IsVisible = false;
-            return;
-        }
-
-        var action = _actions[idx];
-        _tipCard.Title = YopetIcons.DisplayText(action.Name);
-        _tipCard.Detail = action.Description ?? "";
-        _tipCard.IsVisible = true;
+        if (index < 0 || index >= _items.Count) return;
+        var target = expanded ? _expandedWidth[index] : ItemWidth;
+        if (Math.Abs(_widthTo[index] - target) < 0.01) return;
+        _widthFrom[index] = _curWidth[index];
+        _widthTo[index] = target;
+        _widthAnimStart[index] = Environment.TickCount64;
     }
 
-    /// <summary>把光标坐标反旋转到每个胶囊的本地坐标里，做椭圆命中检测，只考虑当前页。</summary>
-    private int FindNearestIndex(Point pt)
+    /// <summary>立即把某项复位成折叠宽度（翻页收起时用）。</summary>
+    private void ResetItemWidth(int index)
     {
-        var best = -1;
-        var bestScore = double.MaxValue;
+        _curWidth[index] = ItemWidth;
+        _widthFrom[index] = ItemWidth;
+        _widthTo[index] = ItemWidth;
+        _widthAnimStart[index] = long.MinValue;
+        ApplyItemWidth(index);
+    }
+
+    /// <summary>推进当前页正在进行的宽度动画（由浮动定时器每帧调用）。</summary>
+    private void StepWidths()
+    {
+        var now = Environment.TickCount64;
         var start = _pageStart;
         var end = Math.Min(_actions.Count, start + PageSize);
         for (var i = start; i < end; i++)
         {
+            if (_widthAnimStart[i] == long.MinValue) continue;
+            var t = Math.Min(1, (now - _widthAnimStart[i]) / (double)WidthAnimMs);
+            var w = _widthFrom[i] + (_widthTo[i] - _widthFrom[i]) * EaseOutCubic(t);
+            if (t >= 1)
+            {
+                w = _widthTo[i];
+                _widthAnimStart[i] = long.MinValue;
+            }
+            if (Math.Abs(w - _curWidth[i]) < 0.01) continue;
+            _curWidth[i] = w;
+            ApplyItemWidth(i);
+        }
+    }
+
+    /// <summary>把当前宽度写回控件：朝屏幕内侧长出来的那一侧固定，另一侧边缘不动。</summary>
+    private void ApplyItemWidth(int index)
+    {
+        var item = _items[index];
+        var w = _curWidth[index];
+        item.Width = w;
+        Canvas.SetLeft(item, _growDir[index] < 0 ? _itemX0[index] + ItemWidth - w : _itemX0[index]);
+        item.ShowDetail = w > ItemWidth + 0.5;
+    }
+
+    /// <summary>
+    /// 把光标坐标反旋转到胶囊本地坐标做椭圆命中检测，只考虑当前页。
+    /// 带有滞回：当前悬停项仍在命中区内时，只有光标明确进入其它选项的胶囊本体（不加外扩余量）才切换，
+    /// 光标卡在两个胶囊之间的空隙时不会来回抢、宽度也不再来回伸缩。
+    /// </summary>
+    private int FindNearestIndex(Point pt)
+    {
+        var start = _pageStart;
+        var end = Math.Min(_actions.Count, start + PageSize);
+
+        // 注意：展开时胶囊中心会横向偏移（一侧边缘固定），顶/底项的光标常贴在竖直边缘，
+        // 继续用椭圆判定会因横向偏移掉出命中区、刚展开又收起来回抖；这里改用带余量的矩形判定，
+        // 原折叠位置始终落在矩形内，光标不动就能稳稳保持悬停。
+        if (_hoveredIndex >= start && _hoveredIndex < end && _popProgress[_hoveredIndex] >= 0.35
+            && HitTestRect(pt, _hoveredIndex, 10))
+        {
+            var bestOther = -1;
+            var bestOtherScore = double.MaxValue;
+            for (var i = start; i < end; i++)
+            {
+                if (i == _hoveredIndex || _popProgress[i] < 0.35) continue;
+                var s = HitTest(pt, i, 0);
+                if (s >= 0 && s < bestOtherScore)
+                {
+                    bestOtherScore = s;
+                    bestOther = i;
+                }
+            }
+            return bestOther >= 0 ? bestOther : _hoveredIndex;
+        }
+
+        var best = -1;
+        var bestScore = double.MaxValue;
+        for (var i = start; i < end; i++)
+        {
             if (_popProgress[i] < 0.35) continue;
-            var cx = Canvas.GetLeft(_items[i]) + ItemWidth / 2;
-            var cy = Canvas.GetTop(_items[i]) + ItemHeight / 2;
-            var dx = pt.X - cx;
-            var dy = pt.Y - cy;
-            var rot = _itemRotation[i];
-            var cos = Math.Cos(rot);
-            var sin = Math.Sin(rot);
-            var lx = dx * cos + dy * sin;
-            var ly = -dx * sin + dy * cos;
-            var nx = lx / (ItemWidth / 2 + 8);
-            var ny = ly / (ItemHeight / 2 + 8);
-            var score = nx * nx + ny * ny;
-            if (score <= 1 && score < bestScore)
+            var score = HitTest(pt, i, 8);
+            if (score >= 0 && score < bestScore)
             {
                 bestScore = score;
                 best = i;
             }
         }
         return best;
+    }
+
+    /// <summary>当前悬停项的保持判定：胶囊当前矩形（含外扩 pad）内都算仍悬停。</summary>
+    private bool HitTestRect(Point pt, int i, double pad)
+    {
+        var w = _curWidth[i];
+        var left = Canvas.GetLeft(_items[i]);
+        var top = Canvas.GetTop(_items[i]);
+        return pt.X >= left - pad && pt.X <= left + w + pad
+            && pt.Y >= top - pad && pt.Y <= top + ItemHeight + pad;
+    }
+
+    /// <summary>椭圆命中检测：命中返回归一化 score（≤1），未命中返回 -1；pad 为外扩命中余量。</summary>
+    private double HitTest(Point pt, int i, double pad)
+    {
+        var w = _curWidth[i];
+        var cx = Canvas.GetLeft(_items[i]) + w / 2;
+        var cy = Canvas.GetTop(_items[i]) + ItemHeight / 2;
+        var dx = pt.X - cx;
+        var dy = pt.Y - cy;
+        var rot = _itemRotation[i];
+        var lx = dx;
+        var ly = dy;
+        if (rot != 0)
+        {
+            var cos = Math.Cos(rot);
+            var sin = Math.Sin(rot);
+            lx = dx * cos + dy * sin;
+            ly = -dx * sin + dy * cos;
+        }
+        var nx = lx / (w / 2 + pad);
+        var ny = ly / (ItemHeight / 2 + pad);
+        var score = nx * nx + ny * ny;
+        return score <= 1 ? score : -1;
     }
 
     private static Task<string[]> ReadFiles(DragEventArgs e)

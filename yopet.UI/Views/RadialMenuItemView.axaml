@@ -3,23 +3,39 @@
              x:Class="yopet.Views.RadialMenuItemView"
              x:CompileBindings="False">
 
-  <!-- 扇形菜单的一个胶囊项：底框 + 高亮层 + 图标/名称。位置与旋转由调用方设置。 -->
-  <Border Name="Frame" CornerRadius="16" BorderThickness="1" Padding="8,0">
+  <!-- 扇形菜单的一个胶囊项：底框 + 高亮层 + 图标/名称 + 悬停时在拉宽区域里显示的描述文字。
+       位置与宽度由调用方设置；CollapsedWidth 决定「图标 + 名称」核心区的位置，拉宽时核心区保持不动。 -->
+  <Border Name="Frame" CornerRadius="16" BorderThickness="1" Padding="8,0" ClipToBounds="True">
     <Grid>
       <Border Name="Highlight" CornerRadius="16" Opacity="0" IsHitTestVisible="False" Margin="-8,0" />
-      <StackPanel Orientation="Horizontal"
-                  VerticalAlignment="Center"
-                  HorizontalAlignment="Center"
-                  Spacing="4">
-        <ContentControl Name="IconHost" VerticalAlignment="Center" />
-        <TextBlock Name="NameBlock"
+      <Grid Name="Row" VerticalAlignment="Center">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Name="Core"
+                    Grid.Column="0"
+                    Orientation="Horizontal"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Center"
+                    Spacing="4">
+          <ContentControl Name="IconHost" VerticalAlignment="Center" />
+          <TextBlock Name="NameBlock"
+                     VerticalAlignment="Center"
+                     FontWeight="SemiBold"
+                     TextAlignment="Center"
+                     TextWrapping="NoWrap"
+                     MaxLines="1"
+                     TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+        <TextBlock Name="DetailBlock"
+                   Grid.Column="1"
                    VerticalAlignment="Center"
-                   FontWeight="SemiBold"
-                   TextAlignment="Center"
                    TextWrapping="NoWrap"
                    MaxLines="1"
-                   TextTrimming="CharacterEllipsis" />
-      </StackPanel>
+                   TextTrimming="CharacterEllipsis"
+                   IsVisible="False" />
+      </Grid>
     </Grid>
   </Border>
 

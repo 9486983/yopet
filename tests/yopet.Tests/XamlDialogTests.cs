@@ -94,6 +94,42 @@ public class XamlDialogTests
     }
 
     [AvaloniaFact]
+    public void Radial_menu_item_reveals_detail_when_expanded()
+    {
+        const string detailText = "自动识别：文件夹/文件/文本预览";
+        var item = new RadialMenuItemView
+        {
+            Width = 88,
+            Height = 32,
+            CollapsedWidth = 88,
+            ItemName = "查看详情",
+            Detail = detailText,
+            Icon = new TextBlock { Text = "doc" },
+        };
+
+        var window = new Window { Width = 360, Height = 120, Content = item };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        var detail = item.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == detailText);
+        Assert.False(detail.IsVisible);              // 折叠态不显示描述
+        Assert.True(item.MeasureDetailWidth() > 40); // 能真实量出描述文字宽度
+
+        // 悬停拉宽态：描述显示出来；向左拉宽时描述换到核心区左侧
+        item.Width = 280;
+        item.ShowDetail = true;
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        Assert.True(detail.IsVisible);
+
+        item.DetailOnLeft = true;
+        Assert.Equal(0, Grid.GetColumn(detail));
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void Dialog_scaffold_hosts_content_and_actions()
     {
         var scaffold = new DialogScaffoldView(maxBodyHeight: 280, contentSpacing: 10, rightPadding: 12);
