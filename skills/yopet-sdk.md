@@ -609,11 +609,9 @@ public sealed class DialogViewOptions { public bool ShowClose { get; init; } = t
 | `AutomationPlugin/` | 多模块插件、列表弹窗（下拉操作）、配置分组、定时任务、进程/脚本执行 |
 | `AgentHooksPlugin/` | `ShowDialogAsync` + `IDialogView<T>`、`ShowCustomViewAsync`、列表刷新 |
 | `EbookReaderPlugin/` | 自定义页面、文件读取 |
-| `FileUtilityPlugin/` | 径向菜单、文件操作、`RunWithAnimation` |
 | `HealthReminder/` | 调度器、配置监听、最简单的插件结构 |
 | `SettingPlugin/` | 统一设置页（`ShowCustomViewAsync`）、宿主设置 `IHostSettings` 类 API |
 | `SystemUsagePlugin/` | 事件池 `Events.Register(EventNames.PetHoverEntered, ...)`、悬浮展示 |
-| `SessionDemoPlugin/` | 会话工作流 `StartSession` 完整示例 |
 
 ---
 

@@ -611,11 +611,9 @@ public sealed class DialogViewOptions { public bool ShowClose { get; init; } = t
 | `AutomationPlugin/` | Multi-module plugin, list dialog with dropdown actions, config groups, jobs, process/script execution |
 | `AgentHooksPlugin/` | `ShowDialogAsync` + `IDialogView<T>`, `ShowCustomViewAsync`, list refresh |
 | `EbookReaderPlugin/` | Custom pages, file reading |
-| `FileUtilityPlugin/` | Radial menu, file operations, `RunWithAnimation` |
 | `HealthReminder/` | Scheduler, config change listener, simplest plugin structure |
 | `SettingPlugin/` | Unified settings page (`ShowCustomViewAsync`), host appearance APIs |
 | `SystemUsagePlugin/` | Event pool `Events.Register(EventNames.PetHoverEntered, ...)`, hover display |
-| `SessionDemoPlugin/` | Complete `StartSession` session workflow example |
 
 ---
 
