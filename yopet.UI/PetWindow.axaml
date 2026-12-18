@@ -126,7 +126,7 @@
                         VerticalAlignment="Center" />
     </Border>
 
-    <!-- 进度环：有任务执行中，点击取消 -->
+    <!-- 进度环：有任务执行中，点击取消。倾斜的五角星沿椭圆轨道公转，近大远小（行星公转效果） -->
     <Grid x:Name="RingGrid"
           Width="32" Height="32"
           ZIndex="50"
@@ -137,16 +137,19 @@
           ToolTip.Tip="{c:I18n Localization.PetWindow.CancelTaskTip}"
           Background="Transparent"
           PointerPressed="OnCancelTaskPointerPressed">
-      <!-- 轨道背景圆圈（不拦截点击） -->
+      <!-- 公转轨道（倾斜椭圆，不拦截点击） -->
       <Ellipse Stroke="{arc:ArcDesignTokenResource AccentSubtle}" StrokeThickness="1"
-               Width="24" Height="24"
+               Width="18" Height="7.2"
                HorizontalAlignment="Center" VerticalAlignment="Center"
                IsHitTestVisible="False" />
-      <!-- 旋转圆点（不拦截点击） -->
-      <Ellipse x:Name="RingDot" Fill="{arc:ArcDesignTokenResource Accent}"
-               Width="4" Height="4"
-               HorizontalAlignment="Center" VerticalAlignment="Center"
-               IsHitTestVisible="False" />
+      <!-- 公转的五角星（不拦截点击）：每帧只改 RenderTransform 数值，不触发布局、不新建对象 -->
+      <Path x:Name="OrbitStar"
+            Width="12" Height="12"
+            Data="M 6,0 L 7.528,3.897 L 11.706,4.146 L 8.473,6.803 L 9.527,10.854 L 6,8.6 L 2.473,10.854 L 3.527,6.803 L 0.294,4.146 L 4.472,3.897 Z"
+            Fill="{arc:ArcDesignTokenResource Accent}"
+            Stretch="None"
+            HorizontalAlignment="Center" VerticalAlignment="Center"
+            IsHitTestVisible="False" />
     </Grid>
 
     <!-- 宠物主体 -->

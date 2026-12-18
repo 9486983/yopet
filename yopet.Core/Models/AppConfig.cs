@@ -21,6 +21,10 @@ public class AppConfig
     public bool IsDarkTheme { get; set; } = true;
     public bool EnableAutoStart { get; set; }
     public double AnimFrameDurationMs { get; set; } = 100.0;
+
+    /// <summary>动效等级：full（完整）/ reduced（减弱：关掉弹跳、浮动等装饰动效）/ off（关闭：瞬时切换）。</summary>
+    public string MotionLevel { get; set; } = "full";
+
     public string Language { get; set; } = "zh-CN";
 
     /// <summary>程序运行时字体家族；空字符串表示沿用默认字体（Inter / 系统回退）。</summary>

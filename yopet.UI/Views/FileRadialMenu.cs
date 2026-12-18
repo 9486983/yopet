@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Animation;
@@ -7,7 +6,9 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using TKCode.Arc.Motion;
 using yopet.Core.Models;
+using yopet.UI.Animation;
 using yopet.UI.Components;
 
 namespace yopet.Views;
@@ -28,9 +29,8 @@ public class FileRadialMenu : Window
     private readonly List<double> _hoverScale = [];
     private readonly List<double> _curWidth = [];      // 胶囊当前宽度（悬停拉宽/收起动画中的即时值）
     private readonly List<double> _expandedWidth = []; // 悬停时展开到的宽度
-    private readonly List<double> _widthFrom = [];
-    private readonly List<double> _widthTo = [];
-    private readonly List<long> _widthAnimStart = [];
+    private readonly List<MotionValue<double>> _popValues = [];   // 每项的弹出进度（Arc 弹簧驱动，可打断）
+    private readonly List<MotionValue<double>> _widthValues = []; // 每项的宽度（Arc 弹簧驱动，可打断）
     private readonly List<int> _growDir = [];          // 拉宽方向：+1 向右（左缘不动），-1 向左（右缘不动）
     private readonly List<double> _itemX0 = [];        // 折叠态胶囊左缘（窗口坐标）
     private readonly List<double> _itemY0 = [];
@@ -46,7 +46,7 @@ public class FileRadialMenu : Window
     private Point _nextBadgePos;
     private int _hoveredBadge; // 0 = 无，1 = 上一页，2 = 下一页
     private DispatcherTimer? _cursorTimer;
-    private DispatcherTimer? _floatTimer;
+    private LiveLoop? _floatLoop;
     private readonly Action<FileActionConfig>? _onActivate;
     private bool _closed;
     private int _hoveredIndex = -1;
@@ -54,6 +54,7 @@ public class FileRadialMenu : Window
     private int _pageStart;
     private int _pageGen;
     private DateTime _lastPageSwitch = DateTime.MinValue;
+    private double _floatTime;
 
     private double _winW;
     private double _winH;
@@ -72,15 +73,17 @@ public class FileRadialMenu : Window
     private const double ItemWidth = 88;
     private const double ItemHeight = 32;
     private const double MaxExpandedWidth = 320; // 悬停拉宽上限（屏幕空间足够时）
-    private const int WidthAnimMs = 170;         // 悬停拉宽 / 收起的动画时长
     private const int PageSize = 5;              // 每页最多展示的选项数
     private const double FanStepDeg = 22;        // 相邻选项的夹角
     private const double MinRadius = 120;
     private const double InwardPopDistance = 40; // 弹出时从宠物中心向外滑出的距离
     private const int ItemStaggerMs = 55;        // 从第 1 项开始的逐项延迟
-    private const int ItemPopDurationMs = 280;
-    private const int PageCollapseMs = 130;
     private const int PageSwitchCooldownMs = 240;
+    // 弹出弹簧：约 280ms 视觉时长 + 明显回弹（对应原来的 EaseOutBack 过冲）
+    private static readonly SpringSpec ItemPopSpring = SpringSpec.FromVisual(0.28, 0.4);
+    // 翻页收起/悬停拉宽的动画规格，统一走 Arc 的时长与缓动预设
+    private static readonly MotionSpec PageCollapseSpec = MotionKit.Exit(ArcMotionPresets.Fast);
+    private static readonly MotionSpec WidthSpring = MotionKit.Spring(ArcSpring.Quick);
     private const double FloatAmplitude = 1.8;
     private const double EdgePad = 12;
     private const double BadgeSize = ItemHeight;  // 翻页提示圆点直径与选项高度一致
@@ -147,12 +150,22 @@ public class FileRadialMenu : Window
             _hoverScale.Add(1);
             _curWidth.Add(ItemWidth);
             _expandedWidth.Add(ItemWidth);
-            _widthFrom.Add(ItemWidth);
-            _widthTo.Add(ItemWidth);
-            _widthAnimStart.Add(long.MinValue);
             _growDir.Add(1);
             _itemX0.Add(0);
             _itemY0.Add(0);
+
+            // 每项两个 Arc 弹簧驱动的数值：弹出进度、宽度。Changed 里直接写回控件/变换。
+            var idx = i;
+            _popValues.Add(MotionKit.Track(item, 0, value =>
+            {
+                _popProgress[idx] = value;
+                ApplyTransform(idx);
+            }));
+            _widthValues.Add(MotionKit.Track(item, ItemWidth, value =>
+            {
+                _curWidth[idx] = value;
+                ApplyItemWidth(idx);
+            }));
         }
 
         _itemReady = new bool[_items.Count];
@@ -303,6 +316,8 @@ public class FileRadialMenu : Window
         {
             _closed = true;
             StopCursorTracking();
+            foreach (var value in _popValues) value.Dispose();
+            foreach (var value in _widthValues) value.Dispose();
         };
 
         KeyDown += (_, e) =>
@@ -312,7 +327,7 @@ public class FileRadialMenu : Window
 
         this.Transitions = new Transitions
         {
-            new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(80) },
+            MotionKit.OpacityTransition(ArcTween.Fast),
         };
     }
 
@@ -565,45 +580,48 @@ public class FileRadialMenu : Window
 
     private async Task PopInAsync(int index, int gen)
     {
-        var sw = Stopwatch.StartNew();
-        while (!_closed && gen == _pageGen)
+        var value = _popValues[index];
+        value.Jump(0);
+        _popProgress[index] = 0;
+        ApplyTransform(index);
+
+        bool completed;
+        try
         {
-            var t = Math.Min(1, sw.Elapsed.TotalMilliseconds / ItemPopDurationMs);
-            _popProgress[index] = t;
-            ApplyTransform(index);
-            if (t >= 1) break;
-            await Task.Delay(16);
+            completed = await value.AnimateTo(1, MotionSpec.Spring(ItemPopSpring, TimeSpan.Zero));
         }
-        if (!_closed && gen == _pageGen && _popProgress[index] >= 1)
+        catch
         {
-            _itemReady[index] = true;
-            ApplyTransform(index);
+            return;
         }
+
+        // 被新的 AnimateTo 顶掉时返回 false（如翻页收起），此时不标记就绪
+        if (!completed || _closed || gen != _pageGen) return;
+        _itemReady[index] = true;
+        ApplyTransform(index);
     }
 
     private async Task CollapsePageAsync(int start, int end, int gen)
     {
         for (var i = start; i < end; i++) _itemReady[i] = false;
-        var sw = Stopwatch.StartNew();
-        while (!_closed && gen == _pageGen)
+
+        var tasks = new List<Task<bool>>(Math.Max(0, end - start));
+        for (var i = start; i < end; i++)
+            tasks.Add(_popValues[i].AnimateTo(0, PageCollapseSpec));
+        try
         {
-            var t = Math.Min(1, sw.Elapsed.TotalMilliseconds / PageCollapseMs);
-            var p = 1 - EaseOutCubic(t);
-            for (var i = start; i < end; i++)
-            {
-                _popProgress[i] = p;
-                ApplyTransform(i);
-            }
-            if (t >= 1) break;
-            await Task.Delay(16);
+            await Task.WhenAll(tasks);
         }
-        if (!_closed && gen == _pageGen)
+        catch
         {
-            for (var i = start; i < end; i++)
-            {
-                _popProgress[i] = 0;
-                _items[i].Opacity = 0;
-            }
+            // 动画被打断时忽略，后面按当前页校验
+        }
+
+        if (_closed || gen != _pageGen) return;
+        for (var i = start; i < end; i++)
+        {
+            _popProgress[i] = 0;
+            _items[i].Opacity = 0;
         }
     }
 
@@ -683,33 +701,20 @@ public class FileRadialMenu : Window
 
     // ── 渲染 ──
 
-    private static double EaseOutCubic(double t)
-    {
-        var u = 1 - t;
-        return 1 - u * u * u;
-    }
-
-    private static double EaseOutBack(double t)
-    {
-        const double c1 = 1.70158;
-        const double c3 = c1 + 1;
-        var u = t - 1;
-        return 1 + c3 * u * u * u + c1 * u * u;
-    }
-
     /// <summary>按当前弹出进度/浮动偏移/悬停缩放，更新某一项复用的渲染变换（不分配新对象）。</summary>
     private void ApplyTransform(int index)
     {
         var angle = _itemAngle[index];
         var rot = _itemRotation[index];
+        // t 由 Arc 弹簧给出：会自然越过 1 再回落，回弹过冲来自弹簧本身，不再手算缓动
         var t = _popProgress[index];
 
-        // 回弹缩放：0.4 → 1，略微过冲后回落
-        var scale = 0.4 + 0.6 * EaseOutBack(t);
+        // 回弹缩放：0.4 → 1
+        var scale = 0.4 + 0.6 * t;
         scale *= _hoverScale[index];
 
-        // 从宠物中心方向滑出：起点向圆心内收，终点归位
-        var back = (1 - EaseOutCubic(t)) * InwardPopDistance;
+        // 从宠物中心方向滑出：起点向圆心内收，终点归位（过冲时略微超出后回落）
+        var back = (1 - t) * InwardPopDistance;
         var popX = -Math.Cos(angle) * back;
         var popY = -Math.Sin(angle) * back + _floatOffset[index] * t;
 
@@ -724,33 +729,32 @@ public class FileRadialMenu : Window
         moveT.Y = popY;
         if (rot != 0) _rotT[index].Angle = rot * 180 / Math.PI;
 
-        var opacity = Math.Min(1, t * 3);
+        var opacity = Math.Clamp(t * 3, 0, 1);
         var item = _items[index];
         if (Math.Abs(item.Opacity - opacity) > 0.001) item.Opacity = opacity;
     }
 
     private void StartFloating()
     {
-        _floatTimer?.Stop();
-        // 16ms ≈ 60fps：拉宽动画与浮动/弹出都能逐帧推进（原先 30ms 只有约 33fps，观感明显发顿）
-        _floatTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-        var startTime = DateTime.UtcNow;
-        _floatTimer.Tick += (_, _) =>
+        // 共享帧批（Arc LiveLoop）：每帧回调收到的是秒级 dt，只在菜单可见/动效等级允许时请求帧，
+        // 暂停后恢复相位连续；装饰性浮动在 Reduced/Off 下由引擎自动停掉。
+        _floatLoop?.Dispose();
+        _floatTime = 0;
+        _floatLoop = MotionKit.RunLoop(this, dt =>
         {
-            if (_closed) return;
-            StepWidths();
-            var t = (DateTime.UtcNow - startTime).TotalSeconds;
+            if (_closed) return false;
+            _floatTime += dt;
             var start = _pageStart;
             var end = Math.Min(_actions.Count, start + PageSize);
             for (var i = start; i < end; i++)
             {
                 if (!_itemReady[i]) continue;
-                var phase = t * 2 * Math.PI / 1.8 + i * Math.PI / 3;
+                var phase = _floatTime * 2 * Math.PI / 1.8 + i * Math.PI / 3;
                 _floatOffset[i] = Math.Sin(phase) * FloatAmplitude;
                 ApplyTransform(i);
             }
-        };
-        _floatTimer.Start();
+            return true;
+        });
     }
 
     private void UpdateHover(Point pt)
@@ -782,52 +786,28 @@ public class FileRadialMenu : Window
             ApplyTransform(idx);
         }
         _hoveredIndex = idx;
-        StepWidths();
     }
 
     // ── 悬停拉宽：宽度动画与命中区 ──
 
-    /// <summary>设置某项的宽度目标（展开为描述腾出空间，收起回到折叠宽度）。</summary>
+    /// <summary>设置某项的宽度目标（展开为描述腾出空间，收起回到折叠宽度），由 Arc 弹簧驱动。</summary>
     private void SetItemExpanded(int index, bool expanded)
     {
         if (index < 0 || index >= _items.Count) return;
         var target = expanded ? _expandedWidth[index] : ItemWidth;
-        if (Math.Abs(_widthTo[index] - target) < 0.01) return;
-        _widthFrom[index] = _curWidth[index];
-        _widthTo[index] = target;
-        _widthAnimStart[index] = Environment.TickCount64;
+        var value = _widthValues[index];
+        if (Math.Abs(value.Target - target) < 0.01) return;
+        _ = value.AnimateTo(target, WidthSpring);
     }
 
     /// <summary>立即把某项复位成折叠宽度（翻页收起时用）。</summary>
     private void ResetItemWidth(int index)
     {
+        var value = _widthValues[index];
+        value.Stop();
+        value.Jump(ItemWidth);
         _curWidth[index] = ItemWidth;
-        _widthFrom[index] = ItemWidth;
-        _widthTo[index] = ItemWidth;
-        _widthAnimStart[index] = long.MinValue;
         ApplyItemWidth(index);
-    }
-
-    /// <summary>推进当前页正在进行的宽度动画（由浮动定时器每帧调用）。</summary>
-    private void StepWidths()
-    {
-        var now = Environment.TickCount64;
-        var start = _pageStart;
-        var end = Math.Min(_actions.Count, start + PageSize);
-        for (var i = start; i < end; i++)
-        {
-            if (_widthAnimStart[i] == long.MinValue) continue;
-            var t = Math.Min(1, (now - _widthAnimStart[i]) / (double)WidthAnimMs);
-            var w = _widthFrom[i] + (_widthTo[i] - _widthFrom[i]) * EaseOutCubic(t);
-            if (t >= 1)
-            {
-                w = _widthTo[i];
-                _widthAnimStart[i] = long.MinValue;
-            }
-            if (Math.Abs(w - _curWidth[i]) < 0.01) continue;
-            _curWidth[i] = w;
-            ApplyItemWidth(i);
-        }
     }
 
     /// <summary>把当前宽度写回控件：朝屏幕内侧长出来的那一侧固定，另一侧边缘不动。</summary>
@@ -975,8 +955,8 @@ public class FileRadialMenu : Window
     {
         _cursorTimer?.Stop();
         _cursorTimer = null;
-        _floatTimer?.Stop();
-        _floatTimer = null;
+        _floatLoop?.Dispose();
+        _floatLoop = null;
     }
 
     [StructLayout(LayoutKind.Sequential)]

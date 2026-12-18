@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Runtime.CompilerServices;
 using TKCode.Arc.Icons.Lucide;
+using TKCode.Arc.Motion;
 using yopet.Core.Models;
 using yopet.Sdk;
 using yopet.ViewModels;
@@ -325,35 +326,58 @@ public partial class PetWindow : Window
         }, DispatcherPriority.Loaded);
     }
 
-    // ── 进度环动画 ──
-    private DispatcherTimer? _ringTimer;
+    // ── 进度环动画：倾斜的五角星沿椭圆轨道公转（行星式近大远小） ──
+    // Arc 的 MotionTimeline 线性时钟由共享帧批逐帧上报；属于「功能上报」而非装饰，Reduced 动效等级下照常运行。
+    private MotionTimeline? _orbitTimeline;
+    private static readonly TimeSpan OrbitPeriod = TimeSpan.FromMilliseconds(1400);
 
-    /// <summary>环形小点用 RenderTransform 位移：只重绘，不触发布局（Margin 会整棵子树重排）。</summary>
-    private readonly TranslateTransform _ringTransform = new();
+    // 轨道投影：水平半径拉开、垂直半径压扁 = 轨道平面倾斜；深度由 sin 相位给出，越近越大越实、越远越小越淡
+    private const double OrbitRadiusX = 9;
+    private const double OrbitRadiusY = 3.6;
+    private const double OrbitNearScale = 1.08;
+    private const double OrbitFarScale = 0.66;
+    private const double OrbitNearOpacity = 1.0;
+    private const double OrbitFarOpacity = 0.4;
+
+    // 变换对象一次创建、逐帧复用：每帧只写 5 个数值，不新建对象、不触发布局
+    private readonly RotateTransform _orbitTilt = new(-18);
+    private readonly ScaleTransform _orbitScale = new(1, 1);
+    private readonly TranslateTransform _orbitMove = new();
+    private TransformGroup? _orbitTransform;
 
     private void StartRingAnimation()
     {
         StopRingAnimation();
-        RingDot.RenderTransform = _ringTransform;
-        _ringTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-        double angle = 0;
-        _ringTimer.Tick += (_, _) =>
-        {
-            angle = (angle + 6) % 360;
-            var rad = angle * Math.PI / 180;
-            _ringTransform.X = 10 * Math.Sin(rad);
-            _ringTransform.Y = -10 * Math.Cos(rad);
-        };
-        _ringTimer.Start();
+        // 轴心显式设为相对中心（XAML 里 0.5,0.5 会被当成绝对坐标）
+        OrbitStar.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+        _orbitTransform ??= new TransformGroup { Children = new Transforms { _orbitTilt, _orbitScale, _orbitMove } };
+        OrbitStar.RenderTransform = _orbitTransform;
+        _orbitTimeline = MotionKit.StartClock(OrbitStar, OrbitPeriod, StepOrbit);
+    }
+
+    /// <summary>公转一帧：phase 0..1 → 椭圆轨道位置 + 近大远小（深度 = sin 相位）。</summary>
+    private void StepOrbit(double phase)
+    {
+        var angle = phase * 2 * Math.PI;
+        var depth = Math.Sin(angle);          // -1 = 最远，+1 = 最近
+        var near = (depth + 1) * 0.5;         // 0..1
+
+        _orbitMove.X = OrbitRadiusX * Math.Cos(angle);
+        _orbitMove.Y = OrbitRadiusY * depth;  // 近处偏下、远处偏上，形成俯视倾斜轨道的错觉
+        var scale = OrbitFarScale + (OrbitNearScale - OrbitFarScale) * near;
+        _orbitScale.ScaleX = scale;
+        _orbitScale.ScaleY = scale;
+        OrbitStar.Opacity = OrbitFarOpacity + (OrbitNearOpacity - OrbitFarOpacity) * near;
     }
 
     private void StopRingAnimation()
     {
-        if (_ringTimer == null) return;
-        _ringTimer.Stop();
-        _ringTimer = null;
-        _ringTransform.X = 0;
-        _ringTransform.Y = 0;
+        if (_orbitTimeline == null) return;
+        _orbitTimeline.Dispose();
+        _orbitTimeline = null;
+        _orbitMove.X = 0;
+        _orbitMove.Y = 0;
+        OrbitStar.Opacity = 1;
     }
 
     private void OnCancelTaskPointerPressed(object? sender, PointerPressedEventArgs e)

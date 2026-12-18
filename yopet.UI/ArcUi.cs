@@ -3,6 +3,7 @@ using Avalonia.Media;
 using TKCode.Arc;
 using TKCode.Arc.Fonts;
 using TKCode.Arc.Localization;
+using TKCode.Arc.Motion;
 
 namespace yopet.UI;
 
@@ -59,10 +60,30 @@ public static class ArcUi
 
     public static ThemeChoice CurrentTheme { get; private set; } = ThemeChoices[0];
 
+    /// <summary>当前动效等级（对应 AppConfig.MotionLevel：full / reduced / off）。</summary>
+    public static ArcMotionLevel CurrentMotionLevel { get; private set; } = ArcMotionLevel.Full;
+
     public static ThemeChoice ResolveTheme(string? id) =>
         ThemeChoices.FirstOrDefault(choice =>
             string.Equals(choice.Id, id, StringComparison.OrdinalIgnoreCase))
         ?? ThemeChoices[0];
+
+    /// <summary>把配置里的字符串归一成 Arc 的动效等级。</summary>
+    public static ArcMotionLevel ParseMotionLevel(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        "off" => ArcMotionLevel.Off,
+        "reduced" => ArcMotionLevel.Reduced,
+        _ => ArcMotionLevel.Full,
+    };
+
+    /// <summary>
+    /// 应用动效等级：写进 Arc 主题，全局控件自带动效、MotionKit 的 MotionValue 与 LiveLoop 都会跟着降级。
+    /// </summary>
+    public static void ApplyMotionLevel(string? level)
+    {
+        CurrentMotionLevel = ParseMotionLevel(level);
+        ArcTheme.Apply(theme => theme.MotionLevel(CurrentMotionLevel));
+    }
 
     public static void ApplyTheme(string? id)
     {
@@ -75,6 +96,7 @@ public static class ArcUi
                 builder.Accent(seed);
             else
                 builder.Accent(choice.Accent);
+            builder.MotionLevel(CurrentMotionLevel);
         });
     }
 

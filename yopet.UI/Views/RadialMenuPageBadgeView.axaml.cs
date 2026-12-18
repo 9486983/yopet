@@ -4,6 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using TKCode.Arc;
 using TKCode.Arc.DesignTokens;
+using TKCode.Arc.Motion;
+using yopet.UI.Animation;
 
 namespace yopet.Views;
 
@@ -30,7 +32,7 @@ public partial class RadialMenuPageBadgeView : UserControl
         RenderTransform = new ScaleTransform(0.6, 0.6);
         Transitions = new Transitions
         {
-            new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(140) },
+            MotionKit.OpacityTransition(ArcTween.Fast),
         };
     }
 

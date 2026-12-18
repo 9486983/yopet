@@ -4,8 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
-using Avalonia.Threading;
 using SkiaSharp;
+using TKCode.Arc.Motion;
 
 namespace yopet.Controls;
 
@@ -17,7 +17,10 @@ public class SpritesheetView : Control
     private Bitmap? _sheet;
     private int[] _framesPerRow = [];
     private int _currentFrame;
-    private DispatcherTimer? _timer;
+    // Arc 共享帧批（LiveLoop）：按真实 dt 累积到 FrameDurationMs 再切帧，
+    // 控件不可见/离屏时自动暂停并保留相位，动效等级 Off 时停在静帧。
+    private LiveLoop? _loop;
+    private double _frameClockMs;
 
     // ── 依赖属性 ──
 
@@ -123,11 +126,7 @@ public class SpritesheetView : Control
             _currentFrame = 0;
             InvalidateVisual();
         }
-        else if (change.Property == FrameDurationMsProperty)
-        {
-            if (_timer != null)
-                _timer.Interval = TimeSpan.FromMilliseconds(FrameDurationMs);
-        }
+        // FrameDurationMsProperty：帧间隔由循环回调实时读取，改属性即刻生效，无需重建定时器
     }
 
     // ── 加载精灵图（同步，安全边界保护）──
@@ -290,34 +289,39 @@ public class SpritesheetView : Control
         _sheet = null;
     }
 
-    // ── 定时器 ──
+    // ── 帧动画循环（Arc LiveLoop） ──
 
     private void StartAnimation()
     {
         StopAnimation();
-        _timer = new DispatcherTimer
+        _frameClockMs = 0;
+        _loop = new LiveLoop(this, dt =>
         {
-            Interval = TimeSpan.FromMilliseconds(FrameDurationMs),
+            if (_sheet == null) return false;
+
+            _frameClockMs += dt * 1000.0;
+            var duration = Math.Max(1, FrameDurationMs);
+            if (_frameClockMs < duration) return true;
+
+            // 一帧内可能跨过多个帧间隔（掉帧/恢复时），按整除补齐并保留余数
+            var advance = (int)(_frameClockMs / duration);
+            _frameClockMs -= advance * (double)duration;
+            _currentFrame = (_currentFrame + advance) % CurrentRowFrameCount;
+            InvalidateVisual();
+            return true;
+        })
+        {
+            // 宠物本体是核心内容：减弱动效（Reduced）下仍播放，只有关闭（Off）才停在静帧
+            MinimumLevel = ArcMotionLevel.Reduced,
+            TracksViewport = false,
         };
-        _timer.Tick += OnTimerTick;
-        _timer.Start();
+        _loop.Start();
     }
 
     private void StopAnimation()
     {
-        if (_timer != null)
-        {
-            _timer.Tick -= OnTimerTick;
-            _timer.Stop();
-            _timer = null;
-        }
-    }
-
-    private void OnTimerTick(object? sender, EventArgs e)
-    {
-        if (_sheet == null) return;
-        _currentFrame = (_currentFrame + 1) % CurrentRowFrameCount;
-        InvalidateVisual();
+        _loop?.Dispose();
+        _loop = null;
     }
 
     // ── 渲染（安全边界检查）──

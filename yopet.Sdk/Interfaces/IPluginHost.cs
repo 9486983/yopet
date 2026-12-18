@@ -119,6 +119,12 @@ public interface IPluginHost
     /// <summary>设置宠物动画速度（ms/帧），立即生效并持久化</summary>
     void SetAnimationSpeedMs(double ms);
 
+    /// <summary>获取当前动效等级：full（完整）/ reduced（减弱）/ off（关闭）</summary>
+    string GetMotionLevel();
+
+    /// <summary>设置动效等级（full / reduced / off），立即生效并持久化</summary>
+    void SetMotionLevel(string level);
+
     /// <summary>获取当前是否深色主题</summary>
     bool GetDarkTheme();
 

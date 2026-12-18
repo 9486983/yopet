@@ -91,6 +91,7 @@ public partial class App : Application
                 ? themeId
                 : null;
             ArcUi.ApplyTheme(savedTheme ?? (config.IsDarkTheme ? "dark" : "light"));
+            ArcUi.ApplyMotionLevel(config.MotionLevel);
             ArcUi.ApplyLanguage(config.Language);
             // 兼容旧配置：字体只写在 st_font_family 里时也能恢复
             var savedFont = !string.IsNullOrWhiteSpace(config.FontFamily)
@@ -101,6 +102,10 @@ public partial class App : Application
             // ── 监听主题切换 ──
             Core.Models.PetEvents.ThemeChanged += isDark =>
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => ArcUi.ApplyAppearance(isDark));
+
+            // ── 监变动效等级 ──
+            Core.Models.PetEvents.MotionLevelChanged += level =>
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => ArcUi.ApplyMotionLevel(level));
 
             pluginHost.LanguageChanged += (_, cultureName) =>
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => ArcUi.ApplyLanguage(cultureName));
