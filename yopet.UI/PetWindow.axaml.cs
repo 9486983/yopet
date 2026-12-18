@@ -333,14 +333,21 @@ public partial class PetWindow : Window
 
     // 轨道投影：水平半径拉开、垂直半径压扁 = 轨道平面倾斜；深度由 sin 相位给出，越近越大越实、越远越小越淡
     private const double OrbitRadiusX = 9;
-    private const double OrbitRadiusY = 3.6;
-    private const double OrbitNearScale = 1.08;
-    private const double OrbitFarScale = 0.66;
+    private const double OrbitRadiusY = 2.4;
+    private const double OrbitNearScale = 1.1;
+    private const double OrbitFarScale = 0.62;
     private const double OrbitNearOpacity = 1.0;
-    private const double OrbitFarOpacity = 0.4;
+    private const double OrbitFarOpacity = 0.35;
+
+    // 轨道平面整体再斜 -14°：椭圆长轴斜过来，更像从侧上方看到的行星轨道（与轨道椭圆的 RotateTransform 同角）
+    private const double OrbitPlaneDegrees = -14;
+    private static readonly double OrbitPlaneRad = OrbitPlaneDegrees * Math.PI / 180;
+    private static readonly double OrbitPlaneCos = Math.Cos(OrbitPlaneRad);
+    private static readonly double OrbitPlaneSin = Math.Sin(OrbitPlaneRad);
 
     // 变换对象一次创建、逐帧复用：每帧只写 5 个数值，不新建对象、不触发布局
     private readonly RotateTransform _orbitTilt = new(-18);
+    private readonly RotateTransform _orbitTrackTilt = new(OrbitPlaneDegrees);
     private readonly ScaleTransform _orbitScale = new(1, 1);
     private readonly TranslateTransform _orbitMove = new();
     private TransformGroup? _orbitTransform;
@@ -349,21 +356,26 @@ public partial class PetWindow : Window
     {
         StopRingAnimation();
         // 轴心显式设为相对中心（XAML 里 0.5,0.5 会被当成绝对坐标）
-        OrbitStar.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+        var center = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+        OrbitStar.RenderTransformOrigin = center;
+        OrbitTrack.RenderTransformOrigin = center;
+        OrbitTrack.RenderTransform = _orbitTrackTilt;
         _orbitTransform ??= new TransformGroup { Children = new Transforms { _orbitTilt, _orbitScale, _orbitMove } };
         OrbitStar.RenderTransform = _orbitTransform;
         _orbitTimeline = MotionKit.StartClock(OrbitStar, OrbitPeriod, StepOrbit);
     }
 
-    /// <summary>公转一帧：phase 0..1 → 椭圆轨道位置 + 近大远小（深度 = sin 相位）。</summary>
+    /// <summary>公转一帧：phase 0..1 → 椭圆轨道位置（整体倾斜 OrbitPlaneDegrees） + 近大远小（深度 = sin 相位）。</summary>
     private void StepOrbit(double phase)
     {
         var angle = phase * 2 * Math.PI;
         var depth = Math.Sin(angle);          // -1 = 最远，+1 = 最近
         var near = (depth + 1) * 0.5;         // 0..1
 
-        _orbitMove.X = OrbitRadiusX * Math.Cos(angle);
-        _orbitMove.Y = OrbitRadiusY * depth;  // 近处偏下、远处偏上，形成俯视倾斜轨道的错觉
+        var localX = OrbitRadiusX * Math.Cos(angle);
+        var localY = OrbitRadiusY * depth;    // 近处偏下、远处偏上，形成俯视倾斜轨道的错觉
+        _orbitMove.X = localX * OrbitPlaneCos - localY * OrbitPlaneSin;
+        _orbitMove.Y = localX * OrbitPlaneSin + localY * OrbitPlaneCos;
         var scale = OrbitFarScale + (OrbitNearScale - OrbitFarScale) * near;
         _orbitScale.ScaleX = scale;
         _orbitScale.ScaleY = scale;

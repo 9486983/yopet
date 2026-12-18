@@ -137,9 +137,10 @@
           ToolTip.Tip="{c:I18n Localization.PetWindow.CancelTaskTip}"
           Background="Transparent"
           PointerPressed="OnCancelTaskPointerPressed">
-      <!-- 公转轨道（倾斜椭圆，不拦截点击） -->
-      <Ellipse Stroke="{arc:ArcDesignTokenResource AccentSubtle}" StrokeThickness="1"
-               Width="18" Height="7.2"
+      <!-- 公转轨道（倾斜椭圆，不拦截点击）；倾角在代码里设置 -->
+      <Ellipse x:Name="OrbitTrack"
+               Stroke="{arc:ArcDesignTokenResource AccentSubtle}" StrokeThickness="1"
+               Width="18" Height="4.8"
                HorizontalAlignment="Center" VerticalAlignment="Center"
                IsHitTestVisible="False" />
       <!-- 公转的五角星（不拦截点击）：每帧只改 RenderTransform 数值，不触发布局、不新建对象 -->
