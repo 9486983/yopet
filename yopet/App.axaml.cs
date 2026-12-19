@@ -146,6 +146,7 @@ public partial class App : Application
             };
 
             // ── 连接插件气泡回调 ──
+            pluginHost.OnApplyFontFamily = ArcUi.ApplyFontFamily;
             pluginHost.OnShowThought = (title, text) =>
                 petVm.ShowFileDropInfo(title, text);
             pluginHost.OnShowQueuedThought = (title, text) =>

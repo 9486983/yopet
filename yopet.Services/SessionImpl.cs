@@ -31,7 +31,7 @@ internal class SessionImpl : ISession
     public event Action<ISession>? OnCompleted;
     public event Action<ISession>? OnCancelled;
 
-    /// <summary>当会话结束时回调（由 PluginHostImpl 注入，用于反激活 + 清理）</summary>
+    /// <summary>当会话结束时回调（由 HostSessionManager 注入，用于反激活 + 清理）</summary>
     internal Action? OnEndRequested { get; set; }
 
     public SessionImpl(string title)
