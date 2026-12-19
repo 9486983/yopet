@@ -17,7 +17,6 @@ public class SettingPlugin : PluginBase
 
     private const string KeyAutoStart = "st_auto_start";
     private const string KeyAnimSpeed = "st_anim_speed";
-    private const string KeyMotionLevel = "st_motion_level";
     private const string KeyTheme = "st_theme";
     private const string KeyPermissionPolicy = "st_permission_policy";
     private const string KeyLanguage = "st_language";
@@ -71,15 +70,6 @@ public class SettingPlugin : PluginBase
                 },
                 new()
                 {
-                    Key = KeyMotionLevel,
-                    Label = T("MotionLevelLabel"),
-                    Type = PluginConfigFieldType.Dropdown,
-                    DefaultValue = host.GetMotionLevel(),
-                    Options = BuildMotionLevelOptions(),
-                    Description = T("MotionLevelDesc"),
-                },
-                new()
-                {
                     Key = KeyLanguage,
                     Label = T("LanguageLabel"),
                     Type = PluginConfigFieldType.Dropdown,
@@ -114,8 +104,6 @@ public class SettingPlugin : PluginBase
             host.SetConfig(KeyAutoStart, AutoStartHelper.IsEnabled() ? "true" : "false");
         if (host.GetConfig(KeyAnimSpeed) == null)
             host.SetConfig(KeyAnimSpeed, host.GetAnimationSpeedMs().ToString("0"));
-        if (host.GetConfig(KeyMotionLevel) == null)
-            host.SetConfig(KeyMotionLevel, host.GetMotionLevel());
         if (host.GetConfig(KeyTheme) == null)
             host.SetConfig(KeyTheme, host.GetDarkTheme() ? "dark" : "light");
         if (host.GetConfig(KeyLanguage) == null)
@@ -216,11 +204,6 @@ public class SettingPlugin : PluginBase
                     field.Label = T("AnimSpeedLabel");
                     field.Description = T("AnimSpeedDesc");
                     break;
-                case KeyMotionLevel:
-                    field.Label = T("MotionLevelLabel");
-                    field.Description = T("MotionLevelDesc");
-                    field.Options = BuildMotionLevelOptions();
-                    break;
                 case KeyLanguage:
                     field.Label = T("LanguageLabel");
                     field.Description = T("LanguageDesc");
@@ -233,14 +216,6 @@ public class SettingPlugin : PluginBase
             }
         }
     }
-
-    /// <summary>动效等级选项（值固定为 full / reduced / off，标签跟着语言切换）。</summary>
-    private List<PluginConfigOption> BuildMotionLevelOptions() =>
-    [
-        new() { Label = T("MotionFull"), Value = "full" },
-        new() { Label = T("MotionReduced"), Value = "reduced" },
-        new() { Label = T("MotionOff"), Value = "off" },
-    ];
 
     /// <summary>系统字体列表 + 「默认」选项；字体很多时由下拉自己滚动。</summary>
     private List<PluginConfigOption> BuildFontOptions(string current)
@@ -292,10 +267,6 @@ public class SettingPlugin : PluginBase
             case KeyAnimSpeed:
                 if (double.TryParse(host.GetConfig(KeyAnimSpeed), out var ms))
                     host.SetAnimationSpeedMs(ms);
-                break;
-
-            case KeyMotionLevel:
-                host.SetMotionLevel(host.GetConfig(KeyMotionLevel) ?? "full");
                 break;
 
             case KeyLanguage:

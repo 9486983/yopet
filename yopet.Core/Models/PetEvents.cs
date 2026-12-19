@@ -12,9 +12,4 @@ public static class PetEvents
     public static event Action<bool>? ThemeChanged;
 
     public static void NotifyThemeChanged(bool isDark) => ThemeChanged?.Invoke(isDark);
-
-    /// <summary>动效等级切换（传 full / reduced / off）</summary>
-    public static event Action<string>? MotionLevelChanged;
-
-    public static void NotifyMotionLevelChanged(string level) => MotionLevelChanged?.Invoke(level);
 }

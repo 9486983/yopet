@@ -546,25 +546,6 @@ public class PluginHostImpl : IPluginHost,
         PetEvents.NotifyConfigSaved();
     }
 
-    public string GetMotionLevel() => NormalizeMotionLevel(_config.Config.MotionLevel);
-
-    public void SetMotionLevel(string level)
-    {
-        var value = NormalizeMotionLevel(level);
-        if (string.Equals(_config.Config.MotionLevel, value, StringComparison.OrdinalIgnoreCase)) return;
-        _config.Config.MotionLevel = value;
-        _config.Save();
-        PetEvents.NotifyMotionLevelChanged(value);
-    }
-
-    /// <summary>动效等级归一：full / reduced / off，未知值一律按 full 处理。</summary>
-    public static string NormalizeMotionLevel(string? level) => level?.Trim().ToLowerInvariant() switch
-    {
-        "reduced" => "reduced",
-        "off" => "off",
-        _ => "full",
-    };
-
     public bool GetDarkTheme() => _config.Config.IsDarkTheme;
 
     public void SetDarkTheme(bool isDark)

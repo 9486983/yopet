@@ -103,10 +103,6 @@ public partial class App : Application
             Core.Models.PetEvents.ThemeChanged += isDark =>
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => ArcUi.ApplyAppearance(isDark));
 
-            // ── 监变动效等级 ──
-            Core.Models.PetEvents.MotionLevelChanged += level =>
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => ArcUi.ApplyMotionLevel(level));
-
             pluginHost.LanguageChanged += (_, cultureName) =>
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => ArcUi.ApplyLanguage(cultureName));
 
