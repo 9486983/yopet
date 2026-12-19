@@ -11,6 +11,7 @@ using TKCode.Arc.Icons.Lucide;
 using TodoPlugin.Core;
 using yopet.UI.Animation;
 using yopet.UI.Components;
+using static TodoPlugin.Views.TodoBoardLogic;
 
 namespace TodoPlugin.Views;
 
@@ -133,10 +134,10 @@ public sealed class TodoBoardView : YopetPageView
     {
         _all = _load();
 
-        var dateItems = _all.Where(MatchesDate).ToList();
+        var dateItems = _all.Where(item => MatchesDate(item, _selectedDate)).ToList();
         BuildFilterBar(dateItems);
 
-        var items = dateItems.Where(MatchesStatus).ToList();
+        var items = dateItems.Where(item => MatchesStatus(item, _statusFilter)).ToList();
 
         _rows.Children.Clear();
         if (items.Count == 0)
@@ -233,7 +234,7 @@ public sealed class TodoBoardView : YopetPageView
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        var health = HealthFor(_selectedDate);
+        var health = HealthFor(_all, _selectedDate);
         if (health is { } value)
             dateText.Foreground = HealthBrush(value);
         else
@@ -381,7 +382,7 @@ public sealed class TodoBoardView : YopetPageView
                 var key = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 var cell = BuildDayCell(
                     day,
-                    HealthFor(key),
+                    HealthFor(_all, key),
                     string.Equals(_selectedDate, key, StringComparison.Ordinal),
                     date == DateTime.Today);
                 cell.PointerPressed += (_, e) =>
@@ -531,8 +532,6 @@ public sealed class TodoBoardView : YopetPageView
         };
     }
 
-    private static Color WithAlpha(Color color, byte alpha) =>
-        Color.FromArgb(alpha, color.R, color.G, color.B);
 
     private Control StatusChip(string key, string label)
     {
@@ -574,48 +573,6 @@ public sealed class TodoBoardView : YopetPageView
         Reload();
     }
 
-    private bool MatchesStatus(TodoRowData item) => _statusFilter switch
-    {
-        "all" => true,
-        "done" => item.Done,
-        _ => !item.Done,
-    };
-
-    private bool MatchesDate(TodoRowData item) =>
-        _selectedDate is null || item.CreatedDate == _selectedDate;
-
-    private TodoDateHealth? HealthFor(string? date)
-    {
-        if (date is null) return null;
-
-        var items = _all.Where(item => item.CreatedDate == date).ToList();
-        if (items.Count == 0) return null;
-
-        if (items.Any(item =>
-                !item.Done
-                && string.Equals(item.Priority, TodoPriority.High, StringComparison.OrdinalIgnoreCase)))
-            return TodoDateHealth.Red;
-
-        return items.All(item => item.Done)
-            ? TodoDateHealth.Green
-            : TodoDateHealth.Yellow;
-    }
-
-    private static DateOnly ParseDate(string key) =>
-        DateOnly.ParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-
-    private static string FormatDate(string key) =>
-        DateOnly.TryParse(key, out var date) ? date.ToString("MM-dd") : key;
-
-    private static IBrush HealthBrush(TodoDateHealth health) =>
-        new SolidColorBrush(HealthColor(health));
-
-    private static Color HealthColor(TodoDateHealth health) => Color.Parse(health switch
-    {
-        TodoDateHealth.Green => "#22C55E",
-        TodoDateHealth.Yellow => "#EAB308",
-        _ => "#EF4444",
-    });
 
     private Control BuildRow(TodoRowData data)
     {
