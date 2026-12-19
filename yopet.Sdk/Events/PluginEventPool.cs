@@ -25,7 +25,7 @@ public sealed class PluginEventConflictEventArgs(string eventName, string plugin
 /// </summary>
 public sealed class PluginEventPool
 {
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private readonly Dictionary<string, List<(string PluginName, Delegate Handler)>> _events = new();
 
     /// <summary>冲突提示事件（重复注册、多插件共存）</summary>

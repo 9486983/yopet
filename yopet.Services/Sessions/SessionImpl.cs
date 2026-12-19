@@ -6,7 +6,7 @@ namespace yopet.Services.Sessions;
 /// <summary>多步会话实现 —— 线程安全，支持 Complete/Cancel 生命周期</summary>
 internal class SessionImpl : ISession
 {
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private string _status;
     private double _progress;
 

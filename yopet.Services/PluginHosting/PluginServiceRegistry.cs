@@ -5,7 +5,7 @@ namespace yopet.Services.PluginHosting;
 /// <summary>进程内插件能力注册表（线程安全）。</summary>
 public sealed class PluginServiceRegistry : IPluginServiceRegistry
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Dictionary<Type, Entry> _services = new();
 
     public void Register<TService>(TService service, string owner) where TService : class

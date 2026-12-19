@@ -29,7 +29,7 @@ public sealed class PluginLifecycleManager
     private readonly SemaphoreSlim _reloadGate = new(1, 1);
 
     private readonly List<LoadedPlugin> _plugins = new();
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private readonly IServiceProvider _services;
     private readonly IPluginScheduler _scheduler;
     private readonly IPluginLogger? _logger;
