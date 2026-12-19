@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
 using Automation.Views;
@@ -21,8 +21,7 @@ namespace Automation.Scripts;
 /// </summary>
 internal sealed class ScriptsModule : ModuleBase
 {
-    private static readonly string[] SupportedExtensions =
-        { ".py", ".bat", ".cmd", ".ps1", ".sh", ".js", ".vbs" };
+    private static readonly string[] SupportedExtensions = ScriptFileInspector.SupportedExtensions;
 
     private const string SingleClickScriptKey = "event_single_click_script";
     private const string DoubleClickScriptKey = "event_double_click_script";
@@ -200,7 +199,7 @@ internal sealed class ScriptsModule : ModuleBase
 
         foreach (var path in paths)
         {
-            if (!IsSupportedScript(path)) continue;
+            if (!ScriptFileInspector.IsSupportedScript(path)) continue;
             var dest = Path.Combine(_scriptsDir, Path.GetFileName(path));
             File.Copy(path, dest, overwrite: true);
             mounted.Add(dest);
@@ -245,7 +244,7 @@ internal sealed class ScriptsModule : ModuleBase
                 var doubleClick = host.GetConfig(DoubleClickScriptKey) ?? "";
 
                 var list = EnumerateScriptFiles()
-                    .Select(ParseScriptInfo)
+                    .Select(ScriptFileInspector.ParseScriptInfo)
                     .Select(d =>
                     {
                         var fileName = d["file"];
@@ -737,7 +736,7 @@ internal sealed class ScriptsModule : ModuleBase
         {
             case ".py":
             {
-                var exe = await ResolvePythonAsync(host.GetConfig("python_path"));
+                var exe = await ScriptInterpreterResolver.ResolvePythonAsync(host.GetConfig("python_path"));
                 if (exe == null)
                     return new(null, T("PythonNotFoundTitle"), T("PythonNotFoundContent"));
                 psi.FileName = exe;
@@ -748,7 +747,7 @@ internal sealed class ScriptsModule : ModuleBase
             }
             case ".ps1":
             {
-                var exe = await ResolvePowerShellAsync(host.GetConfig("powershell_path"));
+                var exe = await ScriptInterpreterResolver.ResolvePowerShellAsync(host.GetConfig("powershell_path"));
                 if (exe == null)
                     return new(null, T("PowerShellNotFoundTitle"), T("PowerShellNotFoundContent"));
                 psi.FileName = exe;
@@ -767,7 +766,7 @@ internal sealed class ScriptsModule : ModuleBase
             }
             case ".sh":
             {
-                var exe = await ResolveBashAsync(host.GetConfig("shell_path"));
+                var exe = await ScriptInterpreterResolver.ResolveBashAsync(host.GetConfig("shell_path"));
                 if (exe == null)
                     return new(null, T("BashNotFoundTitle"), T("BashNotFoundContent"));
                 psi.FileName = exe;
@@ -777,7 +776,7 @@ internal sealed class ScriptsModule : ModuleBase
             }
             case ".js":
             {
-                var exe = await ResolveNodeAsync(host.GetConfig("node_path"));
+                var exe = await ScriptInterpreterResolver.ResolveNodeAsync(host.GetConfig("node_path"));
                 if (exe == null)
                     return new(null, T("NodeNotFoundTitle"), T("NodeNotFoundContent"));
                 psi.FileName = exe;
@@ -832,26 +831,8 @@ internal sealed class ScriptsModule : ModuleBase
             var lines = await File.ReadAllLinesAsync(scriptPath);
             var scanLines = lines.Take(120).ToArray();
 
-            // ① 显式声明 # args: / rem args: / :: args= / // args: → 预填为初始值，仍然弹出输入框供用户修改
-            string? declaredArgs = null;
-            foreach (var line in scanLines)
-            {
-                var comment = GetCommentText(line, ext);
-                if (comment != null)
-                {
-                    if (TryGetHeaderValue(comment, "args", out var value))
-                    {
-                        declaredArgs = value;
-                        break;
-                    }
-                    continue;
-                }
-
-                if (string.IsNullOrWhiteSpace(line) || IsPrologueLine(line.Trim()))
-                    continue;
-
-                break;
-            }
+                        // ① 显式声明 # args: / rem args: / :: args= / // args: → 预填为初始值，仍然弹出输入框供用户修改
+            var declaredArgs = ScriptFileInspector.FindDeclaredArgs(scanLines, ext);
             if (declaredArgs != null)
             {
                 var edited = await host.ShowInputDialog(
@@ -863,7 +844,7 @@ internal sealed class ScriptsModule : ModuleBase
 
             // ② 自动检测 —— 按脚本类型识别常见参数入口
             var fullText = string.Join("\n", scanLines);
-            if (DetectNeedsArgs(ext, fullText))
+            if (ScriptFileInspector.DetectNeedsArgs(ext, fullText))
             {
                 var argStr = await host.ShowInputDialog(
                     T("InputArgsTitle"),
@@ -880,287 +861,10 @@ internal sealed class ScriptsModule : ModuleBase
         return ""; // 无需参数
     }
 
-    private static bool DetectNeedsArgs(string ext, string text) => ext switch
-    {
-        ".py" => text.Contains("import argparse", StringComparison.Ordinal) ||
-                 text.Contains("from argparse", StringComparison.Ordinal) ||
-                 text.Contains("sys.argv", StringComparison.Ordinal) ||
-                 text.Contains("input(", StringComparison.Ordinal),
-        ".ps1" => text.Contains("param(", StringComparison.OrdinalIgnoreCase) ||
-                  text.Contains("$args", StringComparison.OrdinalIgnoreCase),
-        ".bat" or ".cmd" => text.Contains("%1", StringComparison.Ordinal) ||
-                            text.Contains("%*", StringComparison.Ordinal),
-        ".sh" => Regex.IsMatch(text, @"\$\{?[1-9@*]"),
-        ".js" => text.Contains("process.argv", StringComparison.Ordinal),
-        ".vbs" => text.Contains("WScript.Arguments", StringComparison.OrdinalIgnoreCase),
-        _ => false,
-    };
-
-    // ──────────────────────────────────────────────
-    //  脚本信息解析
-    // ──────────────────────────────────────────────
-
-    private static Dictionary<string, string> ParseScriptInfo(string filePath)
-    {
-        var fi = new FileInfo(filePath);
-        var name = fi.Name;
-        var ext = Path.GetExtension(filePath).ToLowerInvariant();
-        var desc = ExtractDescription(filePath, ext);
-
-        if (string.IsNullOrEmpty(desc))
-            desc = Path.GetFileNameWithoutExtension(name);
-
-        var mtime = fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm");
-
-        return new()
-        {
-            ["name"] = name,        // 显示用（会被 TruncateMiddle 截断）
-            ["file"] = name,        // 操作用（原始文件名）
-            ["desc"] = desc,
-            ["mtime"] = mtime,
-        };
-    }
-
-    /// <summary>
-    /// 从脚本头部提取描述：
-    /// 1) 任意注释风格中的 desc:/description: 声明；
-    /// 2) Python 模块文档字符串（docstring）。
-    /// </summary>
-    private static string ExtractDescription(string filePath, string ext)
-    {
-        try
-        {
-            var lines = File.ReadLines(filePath).Take(40).ToArray();
-
-            foreach (var line in lines)
-            {
-                var comment = GetCommentText(line, ext);
-                if (comment != null)
-                {
-                    if (TryGetHeaderValue(comment, "description", out var text) ||
-                        TryGetHeaderValue(comment, "desc", out text))
-                        return text;
-                    continue;
-                }
-
-                if (string.IsNullOrWhiteSpace(line) || IsPrologueLine(line.Trim()))
-                    continue;
-
-                break;
-            }
-
-            if (ext == ".py")
-            {
-                var doc = ExtractPythonDocstring(lines);
-                if (!string.IsNullOrWhiteSpace(doc))
-                    return doc;
-            }
-        }
-        catch
-        {
-            // 忽略解析错误
-        }
-
-        return "";
-    }
-
-    private static string ExtractPythonDocstring(string[] lines)
-    {
-        var inDocstring = false;
-        var docQuote = "";
-        var desc = "";
-
-        foreach (var line in lines)
-        {
-            var trim = line.Trim();
-
-            if (!inDocstring && (trim.StartsWith("\"\"\"") || trim.StartsWith("'''")))
-            {
-                docQuote = trim[..3];
-                var rest = trim[3..].Trim();
-                var endIdx = rest.IndexOf(docQuote, StringComparison.Ordinal);
-                if (endIdx >= 0)
-                    return rest[..endIdx].Trim();
-                inDocstring = true;
-                desc = rest;
-                continue;
-            }
-
-            if (inDocstring)
-            {
-                var endIdx = trim.IndexOf(docQuote, StringComparison.Ordinal);
-                if (endIdx >= 0)
-                    return (desc + " " + trim[..endIdx].Trim()).Trim();
-                desc = (desc + " " + trim).Trim();
-                continue;
-            }
-
-            // 注释、空行之外的代码行出现即停止
-            if (!trim.StartsWith("#") && !string.IsNullOrEmpty(trim))
-                break;
-        }
-
-        return "";
-    }
-
-    /// <summary>
-    /// 将一行内容解析为注释文本（不含注释符号）。
-    /// 支持 #、//、::、REM、VBScript 的 '。
-    /// </summary>
-    private static string? GetCommentText(string line, string ext)
-    {
-        var trim = line.Trim();
-        if (trim.Length == 0) return null;
-
-        // 批处理常用 @rem / @echo 前缀
-        if (trim.StartsWith("@", StringComparison.Ordinal))
-            trim = trim[1..].TrimStart();
-
-        if (trim.StartsWith("::", StringComparison.Ordinal))
-            return trim[2..];
-        if (trim.StartsWith("#", StringComparison.Ordinal))
-            return trim[1..];
-        if (trim.StartsWith("//", StringComparison.Ordinal))
-            return trim[2..];
-        if (trim.StartsWith("REM", StringComparison.OrdinalIgnoreCase) &&
-            (trim.Length == 3 || char.IsWhiteSpace(trim[3])))
-            return trim[3..];
-        if (ext == ".vbs" && trim.StartsWith("'", StringComparison.Ordinal))
-            return trim[1..];
-
-        return null;
-    }
-
-    /// <summary>脚本头部常见的前置语句（不计入"代码开始"判断）。</summary>
-    private static bool IsPrologueLine(string trim) =>
-        trim.Equals("@echo off", StringComparison.OrdinalIgnoreCase) ||
-        trim.Equals("echo off", StringComparison.OrdinalIgnoreCase) ||
-        trim.Equals("setlocal", StringComparison.OrdinalIgnoreCase) ||
-        trim.StartsWith("setlocal ", StringComparison.OrdinalIgnoreCase) ||
-        trim.StartsWith("chcp ", StringComparison.OrdinalIgnoreCase) ||
-        trim.Equals("option explicit", StringComparison.OrdinalIgnoreCase) ||
-        trim.StartsWith("#requires", StringComparison.OrdinalIgnoreCase) ||
-        trim.Equals("[cmdletbinding()]", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>解析 "key: value" / "key=value" 形式的头部声明。</summary>
-    private static bool TryGetHeaderValue(string comment, string key, out string value)
-    {
-        value = "";
-        var trim = comment.Trim();
-        if (!trim.StartsWith(key, StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        var rest = trim[key.Length..];
-        if (rest.StartsWith(":", StringComparison.Ordinal) ||
-            rest.StartsWith("=", StringComparison.Ordinal))
-        {
-            value = rest[1..].Trim();
-            return true;
-        }
-
-        return false;
-    }
 
     // ──────────────────────────────────────────────
     //  解释器解析
     // ──────────────────────────────────────────────
-
-    private static async Task<string?> ResolvePythonAsync(string? configured)
-    {
-        if (IsUsableExecutable(configured)) return configured;
-
-        if (await CanRunAsync("py", "-3 --version")) return "py";
-        if (await CanRunAsync("python", "--version")) return "python";
-
-        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var candidates = new[]
-        {
-            @"C:\Python312\python.exe",
-            @"C:\Python311\python.exe",
-            @"C:\Python310\python.exe",
-            @"C:\Python39\python.exe",
-            @"C:\Python38\python.exe",
-            Path.Combine(localAppData, "Programs", "Python", "Python312", "python.exe"),
-            Path.Combine(localAppData, "Programs", "Python", "Python311", "python.exe"),
-            Path.Combine(localAppData, "Programs", "Python", "Python310", "python.exe"),
-        };
-
-        return candidates.FirstOrDefault(File.Exists);
-    }
-
-    private static async Task<string?> ResolvePowerShellAsync(string? configured)
-    {
-        if (IsUsableExecutable(configured)) return configured;
-
-        if (await CanRunAsync("pwsh", "-NoProfile -Command exit")) return "pwsh";
-        if (await CanRunAsync("powershell", "-NoProfile -Command exit")) return "powershell";
-
-        var legacy = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.System),
-            "WindowsPowerShell", "v1.0", "powershell.exe");
-        return File.Exists(legacy) ? legacy : null;
-    }
-
-    private static async Task<string?> ResolveBashAsync(string? configured)
-    {
-        if (IsUsableExecutable(configured)) return configured;
-
-        if (await CanRunAsync("bash", "--version")) return "bash";
-
-        var candidates = new[]
-        {
-            @"C:\Program Files\Git\bin\bash.exe",
-            @"C:\Program Files\Git\usr\bin\bash.exe",
-            @"C:\Program Files (x86)\Git\bin\bash.exe",
-        };
-
-        return candidates.FirstOrDefault(File.Exists);
-    }
-
-    private static async Task<string?> ResolveNodeAsync(string? configured)
-    {
-        if (IsUsableExecutable(configured)) return configured;
-
-        if (await CanRunAsync("node", "--version")) return "node";
-
-        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var candidates = new[]
-        {
-            Path.Combine(programFiles, "nodejs", "node.exe"),
-            Path.Combine(localAppData, "Programs", "nodejs", "node.exe"),
-        };
-
-        return candidates.FirstOrDefault(File.Exists);
-    }
-
-    private static bool IsUsableExecutable(string? path) =>
-        !string.IsNullOrWhiteSpace(path) && File.Exists(path);
-
-    private static async Task<bool> CanRunAsync(string fileName, string arguments)
-    {
-        try
-        {
-            using var process = Process.Start(new ProcessStartInfo
-            {
-                FileName = fileName,
-                Arguments = arguments,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-            });
-            if (process == null) return false;
-
-            using var cts = new CancellationTokenSource(3000);
-            await process.WaitForExitAsync(cts.Token);
-            return process.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
 
     // ──────────────────────────────────────────────
     //  脚本枚举
@@ -1169,13 +873,9 @@ internal sealed class ScriptsModule : ModuleBase
     private IEnumerable<string> EnumerateScriptFiles() =>
         Directory.Exists(_scriptsDir)
             ? Directory.EnumerateFiles(_scriptsDir)
-                .Where(IsSupportedScript)
+                .Where(ScriptFileInspector.IsSupportedScript)
                 .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
             : Enumerable.Empty<string>();
-
-    private static bool IsSupportedScript(string path) =>
-        SupportedExtensions.Contains(
-            Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
     // ──────────────────────────────────────────────
     //  定时任务
