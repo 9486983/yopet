@@ -1,3 +1,4 @@
+using yopet.Core.Interfaces;
 using yopet.Sdk;
 
 namespace AgentHooksPlugin;
@@ -9,9 +10,16 @@ namespace AgentHooksPlugin;
 public abstract class HookProviderBase : IDisposable
 {
     private ILocalizer? _localizer;
+    private IDispatcherService? _dispatcher;
 
     /// <summary>由插件在注册 Provider 时注入已绑定前缀的本地化器。</summary>
     internal void SetLocalizer(ILocalizer localizer) => _localizer = localizer;
+
+    /// <summary>由插件在注册 Provider 时注入 UI 线程调度服务（与 Logger/本地化同级能力）。</summary>
+    internal void SetDispatcher(IDispatcherService dispatcher) => _dispatcher = dispatcher;
+
+    /// <summary>UI 线程调度服务：<c>Post</c> 投递、<c>InvokeAsync</c> 等待。</summary>
+    protected IDispatcherService Dispatcher => _dispatcher ?? NullDispatcherService.Instance;
 
     /// <summary>取当前语言的 Agent Hooks 词条</summary>
     protected string T(string key) => _localizer?.Get(key) ?? key;

@@ -1,7 +1,6 @@
 ﻿using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
-using Avalonia.Threading;
 using yopet.Sdk;
 using yopet.Views;
 
@@ -244,7 +243,7 @@ public class OpencodeHookProvider : JsonlHookProviderBase
                 return null;
 
             IReadOnlyList<string>? result = null;
-            await Dispatcher.UIThread.InvokeAsync(async () =>
+            await Dispatcher.InvokeAsync(async () =>
             {
                 result = await host.ShowPromptDialog(prompt);
             });
@@ -267,7 +266,7 @@ public class OpencodeHookProvider : JsonlHookProviderBase
                 return default;
 
             T? result = default;
-            await Dispatcher.UIThread.InvokeAsync(async () =>
+            await Dispatcher.InvokeAsync(async () =>
             {
                 var dialog = createDialog();
                 result = await host.ShowDialogAsync(dialog);

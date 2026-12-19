@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input.Platform;
@@ -101,10 +101,10 @@ public partial class App : Application
 
             // ── 监听主题切换 ──
             Core.Models.PetEvents.ThemeChanged += isDark =>
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => ArcUi.ApplyAppearance(isDark));
+                dispatcher.Post(() => ArcUi.ApplyAppearance(isDark));
 
             pluginHost.LanguageChanged += (_, cultureName) =>
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => ArcUi.ApplyLanguage(cultureName));
+                dispatcher.Post(() => ArcUi.ApplyLanguage(cultureName));
 
             // ── 插件回调异常统一上报到插件日志（否则一个坏插件就能把进程带走） ──
             PluginCallbacks.OnError = (name, ex) =>
@@ -138,7 +138,7 @@ public partial class App : Application
                 petVm.RefreshPluginActions(pluginHost.PluginActions);
                 petVm.RefreshFileActions(pluginHost.FileActions);
             };
-            _ = RefreshPluginsWhenReadyAsync(pluginInitTask, petVm, pluginHost);
+            _ = RefreshPluginsWhenReadyAsync(pluginInitTask, petVm, pluginHost, dispatcher);
             var petWindow = new PetWindow
             {
                 DataContext = petVm,
@@ -149,59 +149,42 @@ public partial class App : Application
             pluginHost.OnShowThought = (title, text) =>
                 petVm.ShowFileDropInfo(title, text);
             pluginHost.OnShowQueuedThought = (title, text) =>
-                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                dispatcher.Post(() =>
                 {
                     petVm.ThoughtAssistant = PetViewModel.FormatBubbleTitle(title);
                     petVm.ThoughtText = text;
                     petVm.IsShowingThought = true;
                 });
             pluginHost.OnHideThought = () =>
-                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                dispatcher.Post(() =>
                     petVm.IsShowingThought = false);
             pluginHost.OnShowReaction = emoji =>
                 petVm.ShowReaction(emoji);
             // 动画轮换在后台线程推进，绑定属性必须回到 UI 线程再写
             pluginHost.OnStartAnimation = anim =>
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => petVm.AnimCurrentRow = (int)anim);
+                dispatcher.Post(() => petVm.AnimCurrentRow = (int)anim);
             pluginHost.OnStopAnimation = () =>
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => petVm.AnimCurrentRow = 0);
+                dispatcher.Post(() => petVm.AnimCurrentRow = 0);
             pluginHost.OnTaskRunningChanged = running =>
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => petVm.IsTaskRunning = running);
+                dispatcher.Post(() => petVm.IsTaskRunning = running);
             petVm.CancelTaskCallback = () =>
                 pluginHost.CancelCurrentTask();
 
             // ── 热重载插件（右键菜单触发：清理→卸载→重载→初始化→刷新 UI 动作） ──
-            petVm.ReloadPluginsCallback = async () =>
-            {
-                try
-                {
-                    await pluginHost.ReloadAllAsync();
-                    petVm.RefreshPluginActions(pluginHost.PluginActions);
-                    petVm.RefreshFileActions(pluginHost.FileActions);
-                    petVm.ShowFileDropInfo(
-                        localizer.Get("Localization.PetWindow.ReloadPluginsDone"),
-                        string.Format(localizer.Get("Localization.PetWindow.ReloadPluginsDoneMsg"),
-                            pluginHost.PluginActions.Count, pluginHost.FileActions.Count));
-                }
-                catch (Exception ex)
-                {
-                    petVm.ShowFileDropInfo(
-                        localizer.Get("Localization.PetWindow.ReloadPluginsFailed"),
-                        ex.Message);
-                }
-            };
+            petVm.ReloadPluginsCallback = () =>
+                _ = ReloadPluginsAsync(petVm, pluginHost, localizer, dispatcher);
 
             // ── 连接会话事件 ──
             pluginHost.OnSessionStarted = session =>
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => petVm.OnSessionStarted(session));
+                dispatcher.Post(() => petVm.OnSessionStarted(session));
             pluginHost.OnSessionEnded = () =>
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => petVm.OnSessionEnded());
+                dispatcher.Post(() => petVm.OnSessionEnded());
             petVm.EndSessionCallback = () =>
                 pluginHost.CurrentSession?.Cancel();
 
             // ── 插件事件池冲突提示（重复注册/多插件共存时展示给用户，仅注册阶段触发一次） ──
             pluginHost.Events.ConflictDetected += (_, args) =>
-                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                dispatcher.Post(() =>
                 {
                     System.Diagnostics.Debug.WriteLine($"[EventPool] {args.Message}");
                     if (App.PetViewModel is { } vm)
@@ -252,7 +235,7 @@ public partial class App : Application
 
             // ── 连接插件选项/输入对话框回调 ──
             pluginHost.OnShowPromptDialog = config =>
-                Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
+                dispatcher.InvokeAsync<IReadOnlyList<string>?>(
                     () => Views.PromptDialog.ShowAsync(petWindow, config));
 
             pluginHost.OnShowDialog = dialog =>
@@ -394,13 +377,64 @@ public partial class App : Application
         }
     }
 
+    /// <summary>0=空闲，1=正在刷新插件（防止连点触发多次并发重载）。</summary>
+    private int _pluginsReloading;
+
+    /// <summary>
+    /// 刷新插件：整个重载流程放在后台线程执行，UI 线程只负责切换动作列表和气泡提示。
+    ///
+    /// 之前直接在 UI 线程 await ReloadAllAsync：清理、卸载等待（旧代码每个插件阻塞 5 秒 + 反复 GC）、
+    /// 重新加载和初始化全部压在同一根 UI 线程上，所以一点「刷新插件」整个宠物就卡死。
+    /// </summary>
+    private async Task ReloadPluginsAsync(
+        PetViewModel petVm, PluginHostImpl pluginHost, ILocalizer localizer, IDispatcherService dispatcher)
+    {
+        if (Interlocked.Exchange(ref _pluginsReloading, 1) == 1) return;
+
+        try
+        {
+            // 1) 先在 UI 线程松开旧动作引用：否则 VM 还持有旧插件委托，旧程序集无法卸载
+            petVm.RefreshPluginActions(null);
+            petVm.RefreshFileActions(null);
+            petVm.ShowFileDropInfo(
+                localizer.Get("Localization.PetWindow.ReloadPluginsRunning"),
+                localizer.Get("Localization.PetWindow.ReloadPluginsRunningMsg"));
+
+            // 2) 清理 / 卸载 / 加载 / 初始化全部在后台线程，不占用 UI 线程
+            await Task.Run(() => pluginHost.ReloadAllAsync());
+
+            // 3) 回到 UI 线程应用新动作并提示结果
+            await dispatcher.InvokeAsync(() =>
+            {
+                petVm.RefreshPluginActions(pluginHost.PluginActions);
+                petVm.RefreshFileActions(pluginHost.FileActions);
+                petVm.ShowFileDropInfo(
+                    localizer.Get("Localization.PetWindow.ReloadPluginsDone"),
+                    string.Format(localizer.Get("Localization.PetWindow.ReloadPluginsDoneMsg"),
+                        pluginHost.PluginActions.Count, pluginHost.FileActions.Count));
+            });
+        }
+        catch (Exception ex)
+        {
+            pluginHost.Logger.Error("插件刷新失败", ex);
+            dispatcher.Post(() =>
+                petVm.ShowFileDropInfo(
+                    localizer.Get("Localization.PetWindow.ReloadPluginsFailed"),
+                    ex.Message));
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _pluginsReloading, 0);
+        }
+    }
+
     private static async Task RefreshPluginsWhenReadyAsync(
-        Task initTask, PetViewModel petVm, PluginHostImpl pluginHost)
+        Task initTask, PetViewModel petVm, PluginHostImpl pluginHost, IDispatcherService dispatcher)
     {
         try { await initTask; }
         catch { }
 
-        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        dispatcher.Post(() =>
         {
             petVm.RefreshPluginActions(pluginHost.PluginActions);
             petVm.RefreshFileActions(pluginHost.FileActions);

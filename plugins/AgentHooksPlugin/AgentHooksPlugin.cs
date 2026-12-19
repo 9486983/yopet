@@ -18,6 +18,7 @@ public class AgentHooksPlugin : PluginBase
     }
 
     private readonly List<HookProviderBase> _providers = new();
+    private readonly List<EventHandler<string>> _configHandlers = new();
     private IPluginHost? _host;
 
     public override string Name => T("Name");
@@ -55,6 +56,7 @@ public class AgentHooksPlugin : PluginBase
     private void RegisterProvider(HookProviderBase provider)
     {
         provider.SetLocalizer(Localizer);
+        provider.SetDispatcher(Dispatcher);
         _providers.Add(provider);
 
         // 注册配置定义
@@ -66,17 +68,21 @@ public class AgentHooksPlugin : PluginBase
             if (_host.GetConfig($"{provider.ConfigPrefix}_enabled") != "false")
                 provider.Start(_host, Scheduler);
 
-            // 监听该 Provider 的配置启用/关闭
-            _host.ConfigValueChanged += (_, key) =>
+            // 监听该 Provider 的配置启用/关闭（保存委托引用，清理时反注册，避免把插件实例永远挂在宿主事件上）
+            EventHandler<string> handler = (_, key) =>
             {
-                if (key == $"{provider.ConfigPrefix}_enabled")
-                {
-                    if (_host.GetConfig(key) != "false")
-                        provider.Start(_host, Scheduler);
-                    else
-                        provider.Stop();
-                }
+                if (key != $"{provider.ConfigPrefix}_enabled") return;
+
+                var host = _host;
+                if (host == null) return;
+
+                if (host.GetConfig(key) != "false")
+                    provider.Start(host, Scheduler);
+                else
+                    provider.Stop();
             };
+            _host.ConfigValueChanged += handler;
+            _configHandlers.Add(handler);
         }
     }
 
@@ -130,6 +136,13 @@ public class AgentHooksPlugin : PluginBase
 
     public override Task CleanupAsync()
     {
+        if (_host != null)
+        {
+            foreach (var handler in _configHandlers)
+                _host.ConfigValueChanged -= handler;
+        }
+        _configHandlers.Clear();
+
         foreach (var p in _providers)
             p.Dispose();
         _providers.Clear();

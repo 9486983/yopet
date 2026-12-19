@@ -93,6 +93,7 @@ public sealed class AutomationPlugin : PluginBase
                 _scripts.Changed += wrapper;
                 return new ActionDisposable(() => _scripts.Changed -= wrapper);
             },
+            dispatcher: Dispatcher,
             localize: T);
 
         return host.ShowCustomViewAsync(view, T("CenterTitle"));

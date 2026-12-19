@@ -1,0 +1,10 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="yopet.Views.PetContextMenuView"
+             x:CompileBindings="False">
+
+  <!-- 宠物右键菜单内容容器：纵向排列的菜单行，超高时内部滚动。行由 PetContextMenu 装配。 -->
+  <ScrollViewer Name="Scroller" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Name="RowsHost" Width="196" Spacing="0" />
+  </ScrollViewer>
+</UserControl>

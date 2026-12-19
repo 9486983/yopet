@@ -6,6 +6,7 @@ using Avalonia.Media;
 using TKCode.Arc;
 using TKCode.Arc.DesignTokens;
 using TKCode.Arc.Icons.Lucide;
+using yopet.Core.Interfaces;
 using yopet.UI.Components;
 
 namespace Automation.Views;
@@ -36,6 +37,7 @@ public sealed class AutomationCenterView : YopetPageView
     private readonly Func<ScriptRowView, bool?, Task> _bindScript;
 
     private readonly Func<string, string> _t;
+    private readonly IDispatcherService _dispatcher;
 
     private readonly StackPanel _programRows;
     private readonly StackPanel _scriptRows;
@@ -55,6 +57,7 @@ public sealed class AutomationCenterView : YopetPageView
         Func<ScriptRowView, Task> deleteScript,
         Func<ScriptRowView, bool?, Task> bindScript,
         Func<Action, IDisposable> subscribe,
+        IDispatcherService dispatcher,
         Func<string, string> localize)
     {
         _loadPrograms = loadPrograms;
@@ -69,9 +72,10 @@ public sealed class AutomationCenterView : YopetPageView
         _deleteScript = deleteScript;
         _bindScript = bindScript;
         _t = localize;
+        _dispatcher = dispatcher;
 
         // 脚本库在别处变化（拖入挂载、运行结束）时自动刷新列表
-        var subscription = subscribe(() => Avalonia.Threading.Dispatcher.UIThread.Post(ReloadScripts));
+        var subscription = subscribe(() => _dispatcher.Post(ReloadScripts));
         DetachedFromVisualTree += (_, _) => subscription.Dispose();
 
         _programRows = new StackPanel { Spacing = 6 };
@@ -319,7 +323,7 @@ public sealed class AutomationCenterView : YopetPageView
 
         actions.Children.Clear();
         actions.Children.Add(confirm);
-        Avalonia.Threading.Dispatcher.UIThread.Post(confirm.Ask);
+        _dispatcher.Post(confirm.Ask);
 
         // 取消 / 超时关闭后恢复原来的图标按钮
         confirm.Cancelled += (_, _) => reload();

@@ -73,6 +73,8 @@
       "CancelTaskTip": "点击取消任务",
       "ConfigLoadFailed": "❌ 配置页没加载出来",
       "ReloadPlugins": "刷新插件",
+      "ReloadPluginsRunning": "正在刷新插件",
+      "ReloadPluginsRunningMsg": "正在重新加载插件，稍等一下～",
       "MenuPlugins": "插件",
       "ReloadPluginsDone": "✅ 插件刷新好啦",
       "ReloadPluginsDoneMsg": "已刷新 {0} 个右键动作、{1} 个文件动作",

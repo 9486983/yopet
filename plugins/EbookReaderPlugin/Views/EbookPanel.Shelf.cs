@@ -56,7 +56,7 @@ public partial class EbookPanel
             BuildSpineShelves();
 
         ShelfHost.Opacity = 0.35;
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => ShelfHost.Opacity = 1, DispatcherPriority.Background);
+        Dispatcher.UIThread.Post(() => ShelfHost.Opacity = 1, DispatcherPriority.Background);
     }
 
     private (Bitmap? Cover, Color? Accent, bool Changed) LoadShelfCover(BookRecord book)

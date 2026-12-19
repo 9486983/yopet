@@ -28,11 +28,26 @@ public class PluginHostImpl : IPluginHost,
     /// <summary>全局统一的插件定时任务对象（由构造函数注入）</summary>
     public IPluginScheduler Scheduler { get; }
 
-    /// <summary>插件注册的动作（右键菜单）</summary>
-    public List<PetActionConfig> PluginActions { get; } = new();
+    /// <summary>
+    /// 插件注册状态（动作、配置定义）统一用一把锁保护：
+    /// 热重载在后台线程清理/注册，UI 线程随时可能读取快照，对外只暴露数组快照避免并发枚举异常。
+    /// </summary>
+    private readonly Lock _stateGate = new();
+    private readonly List<PetActionConfig> _pluginActions = new();
+    private readonly List<FileActionConfig> _fileActions = new();
+    private readonly List<PluginConfigSection> _pluginConfigs = new();
 
-    /// <summary>插件注册的文件动作（径向菜单）</summary>
-    public List<FileActionConfig> FileActions { get; } = new();
+    /// <summary>插件注册的动作（右键菜单）快照</summary>
+    public IReadOnlyList<PetActionConfig> PluginActions
+    {
+        get { lock (_stateGate) return _pluginActions.ToArray(); }
+    }
+
+    /// <summary>插件注册的文件动作（径向菜单）快照</summary>
+    public IReadOnlyList<FileActionConfig> FileActions
+    {
+        get { lock (_stateGate) return _fileActions.ToArray(); }
+    }
 
     /// <summary>当前被激活的默认文件操作（激活后拖文件直接执行，不弹菜单）</summary>
     public FileActionConfig? ActivatedAction { get; set; }
@@ -44,11 +59,11 @@ public class PluginHostImpl : IPluginHost,
     /// <summary>当前活跃会话（无则为 null）</summary>
     public ISession? CurrentSession => _currentSession;
 
-    /// <summary>插件注册的配置定义</summary>
-    public List<PluginConfigSection> PluginConfigs { get; } = new();
-
-    /// <summary>插件注册的配置定义（只读，供统一设置页使用）</summary>
-    public IReadOnlyList<PluginConfigSection> PluginConfigSections => PluginConfigs;
+    /// <summary>插件注册的配置定义（只读快照，供统一设置页使用）</summary>
+    public IReadOnlyList<PluginConfigSection> PluginConfigSections
+    {
+        get { lock (_stateGate) return _pluginConfigs.ToArray(); }
+    }
 
     /// <summary>配置变更事件</summary>
     public event EventHandler<string>? ConfigValueChanged;
@@ -270,7 +285,7 @@ public class PluginHostImpl : IPluginHost,
         if (action.Target == ActionTarget.ContextMenu)
         {
             // 右键菜单
-            PluginActions.Add(new PetActionConfig
+            var config = new PetActionConfig
             {
                 Name = action.Name,
                 Emoji = action.Emoji,
@@ -279,12 +294,13 @@ public class PluginHostImpl : IPluginHost,
                 Group = action.Group,
                 Display = action.Display,
                 ActionCallback = action.Callback,
-            });
+            };
+            lock (_stateGate) _pluginActions.Add(config);
         }
         else
         {
             // 径向菜单（文件拖放）
-            FileActions.Add(new FileActionConfig
+            var config = new FileActionConfig
             {
                 Name = action.Name,
                 Emoji = action.Emoji,
@@ -292,15 +308,19 @@ public class PluginHostImpl : IPluginHost,
                 FileExtensions = action.FileExtensions,
                 AcceptType = action.AcceptType,
                 ActionCallback = action.FileCallback,
-            });
+            };
+            lock (_stateGate) _fileActions.Add(config);
         }
     }
 
     public void UpdateActionName(string currentName, string newName)
     {
-        var action = PluginActions.FirstOrDefault(a => a.Name == currentName);
-        if (action != null)
-            action.Name = newName;
+        lock (_stateGate)
+        {
+            var action = _pluginActions.FirstOrDefault(a => a.Name == currentName);
+            if (action != null)
+                action.Name = newName;
+        }
     }
 
     // ── 会话管理 ──
@@ -316,8 +336,12 @@ public class PluginHostImpl : IPluginHost,
         _currentSession = session;
 
         // 自动激活同名的文件动作
-        var match = FileActions.FirstOrDefault(a =>
-            a.Name.Equals(title, StringComparison.OrdinalIgnoreCase));
+        FileActionConfig? match;
+        lock (_stateGate)
+        {
+            match = _fileActions.FirstOrDefault(a =>
+                a.Name.Equals(title, StringComparison.OrdinalIgnoreCase));
+        }
         if (match != null)
             ActivatedAction = match;
 
@@ -342,17 +366,24 @@ public class PluginHostImpl : IPluginHost,
             config.PluginName = pluginName;
 
         // 替换同一 Key 的已有配置（插件热加载场景）；无 Key 时回退到标题匹配
-        PluginConfigs.RemoveAll(c => !string.IsNullOrWhiteSpace(config.Key)
-            ? string.Equals(c.Key, config.Key, StringComparison.OrdinalIgnoreCase)
-            : c.Title == config.Title);
-        PluginConfigs.Add(config);
+        lock (_stateGate)
+        {
+            _pluginConfigs.RemoveAll(c => !string.IsNullOrWhiteSpace(config.Key)
+                ? string.Equals(c.Key, config.Key, StringComparison.OrdinalIgnoreCase)
+                : c.Title == config.Title);
+            _pluginConfigs.Add(config);
+        }
     }
 
     public void ShowConfigDialog(string configKey)
     {
         // 优先按稳定 Key 匹配，其次按 Title 匹配（兼容旧写法）
-        var section = PluginConfigs.FirstOrDefault(s => s.Key == configKey)
-                      ?? PluginConfigs.FirstOrDefault(s => s.Title == configKey);
+        PluginConfigSection? section;
+        lock (_stateGate)
+        {
+            section = _pluginConfigs.FirstOrDefault(s => s.Key == configKey)
+                      ?? _pluginConfigs.FirstOrDefault(s => s.Title == configKey);
+        }
         if (section != null && OnShowPluginConfig != null)
             _ = OnShowPluginConfig(section);
     }
@@ -632,10 +663,13 @@ public class PluginHostImpl : IPluginHost,
     /// </summary>
     void IPluginStateResetter.ResetPluginState()
     {
-        PluginActions.Clear();
-        FileActions.Clear();
+        lock (_stateGate)
+        {
+            _pluginActions.Clear();
+            _fileActions.Clear();
+            _pluginConfigs.Clear();
+        }
         lock (_fileHandlers) _fileHandlers.Clear();
-        PluginConfigs.Clear();
         ActivatedAction = null;
         _currentSession?.Cancel();
     }

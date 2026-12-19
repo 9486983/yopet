@@ -73,6 +73,8 @@
       "CancelTaskTip": "Click to cancel task",
       "ConfigLoadFailed": "❌ Couldn't load the settings page",
       "ReloadPlugins": "Refresh Plugins",
+      "ReloadPluginsRunning": "Refreshing plugins",
+      "ReloadPluginsRunningMsg": "Reloading plugins, hang tight~",
       "MenuPlugins": "Plugins",
       "ReloadPluginsDone": "✅ Plugins refreshed",
       "ReloadPluginsDoneMsg": "Refreshed {0} right-click actions and {1} file actions",

@@ -85,8 +85,16 @@ public class PinTopPlugin : PluginBase
             SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
         _pinned.Clear();
 
-        if (_pump?.ManagedThreadId > 0)
-            PostThreadMessage((uint)_pump.ManagedThreadId, 0x0012, IntPtr.Zero, IntPtr.Zero);
+        var pump = _pump;
+        if (pump is { IsAlive: true })
+        {
+            // 通知消息泵退出并等它收尾：线程还活着会持有插件实例，导致热重载时旧程序集卸不掉
+            if (pump.ManagedThreadId > 0)
+                PostThreadMessage((uint)pump.ManagedThreadId, 0x0012, IntPtr.Zero, IntPtr.Zero);
+            try { pump.Join(500); } catch { }
+        }
+        _pump = null;
+        _msgWnd = IntPtr.Zero;
         return base.CleanupAsync();
     }
 

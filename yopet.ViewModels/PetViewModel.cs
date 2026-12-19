@@ -151,6 +151,10 @@ public partial class PetViewModel : ObservableObject
     {
         _fileActions.Clear();
         if (fileActions != null) _fileActions.AddRange(fileActions);
+
+        // 热重载后旧动作对象已被替换：松开对旧插件委托的引用，避免旧程序集无法卸载
+        if (ActivatedFileAction is { } current && !_fileActions.Contains(current))
+            ActivatedFileAction = null;
     }
 
     // ── 会话多步工作流 ──
@@ -199,8 +203,8 @@ public partial class PetViewModel : ObservableObject
 
     public PetViewModel(IConfigService configService, IDispatcherService dispatcher,
         IPetdexService petdexService,
-        List<PetActionConfig>? pluginActions = null,
-        List<FileActionConfig>? fileActions = null,
+        IReadOnlyList<PetActionConfig>? pluginActions = null,
+        IReadOnlyList<FileActionConfig>? fileActions = null,
         PluginEventPool? eventPool = null)
     {
         _configService = configService;

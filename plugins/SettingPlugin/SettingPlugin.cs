@@ -34,6 +34,9 @@ public class SettingPlugin : PluginBase
         _host = host;
         await base.InitializeAsync(host);
 
+        // 字体枚举走平台字体服务，需要在 UI 线程执行；热重载时插件在后台线程初始化，这里切回 UI 线程取列表
+        var fontOptions = await InvokeAsync(() => BuildFontOptions(host.GetFontFamily()));
+
         // ── 配置表单 ──
         _section = new PluginConfigSection
         {
@@ -56,7 +59,7 @@ public class SettingPlugin : PluginBase
                     Label = T("FontFamilyLabel"),
                     Type = PluginConfigFieldType.Dropdown,
                     DefaultValue = host.GetFontFamily(),
-                    Options = BuildFontOptions(host.GetFontFamily()),
+                    Options = fontOptions,
                     Description = T("FontFamilyDesc"),
                 },
                 new()

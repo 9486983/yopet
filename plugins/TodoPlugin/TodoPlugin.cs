@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Avalonia.Threading;
 using TodoPlugin.Core;
 using TodoPlugin.Devops;
 using TodoPlugin.Outlook;
@@ -69,7 +68,7 @@ public sealed class TodoBoardPlugin : PluginBase
         Logger.Info($"待办插件已加载，来源: {string.Join(", ", _sources.Select(source => source.Id))}");
 
         if (Environment.GetEnvironmentVariable("YOPET_TODO_AUTO_OPEN") == "1")
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = ShowBoardAsync());
+            Post(() => _ = ShowBoardAsync());
     }
 
     public override Task CleanupAsync()
@@ -530,7 +529,7 @@ public sealed class TodoBoardPlugin : PluginBase
     /// </summary>
     private async Task OnSyncStageAsync(SyncStage stage, SyncOutcome progress)
     {
-        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+        await InvokeAsync(() =>
         {
             _boardView?.Reload();
             _workspaceView?.Reload();

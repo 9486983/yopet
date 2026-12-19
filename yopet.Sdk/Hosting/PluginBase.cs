@@ -88,6 +88,18 @@ public abstract class PluginBase : IPlugin, IPluginLoggerAware, IPluginLocalizer
     /// <summary>将回调投递到 UI 线程执行。</summary>
     protected void Post(Action action) => Dispatcher.Post(action);
 
+    /// <summary>在 UI 线程执行并等待（与 <see cref="Post"/> 成对，省掉到处写 Dispatcher 前缀）。</summary>
+    protected Task InvokeAsync(Action action) => Dispatcher.InvokeAsync(action);
+
+    /// <summary>在 UI 线程执行并返回结果。</summary>
+    protected Task<T> InvokeAsync<T>(Func<T> func) => Dispatcher.InvokeAsync(func);
+
+    /// <summary>在 UI 线程执行异步委托并等待。</summary>
+    protected Task InvokeAsync(Func<Task> action) => Dispatcher.InvokeAsync(action);
+
+    /// <summary>在 UI 线程执行异步委托并返回结果。</summary>
+    protected Task<T> InvokeAsync<T>(Func<Task<T>> func) => Dispatcher.InvokeAsync(func);
+
     void IPluginLoggerAware.SetLogger(IPluginLogger logger) => _logger ??= logger;
 
     void IPluginLocalizerAware.SetLocalizer(ILocalizer localizer)

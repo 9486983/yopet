@@ -14,7 +14,8 @@ namespace yopet.Services;
 ///     进程被杀也不会留下半截 JSON；
 ///   - 插件逐键写入（<see cref="SetPluginValue"/>）会合并成一次落盘（250ms 窗口），
 ///     避免「改一个键 = 全量序列化 + 一次磁盘写」；
-///   - <see cref="Save"/> 仍然同步立即落盘，供设置页/宿主显式保存使用。
+///   - <see cref="Save"/> 仍然同步立即落盘，供设置页/宿主显式保存使用；
+///   - 插件值读写与序列化共用一把锁，插件热重载在后台线程初始化期间也能安全读写。
 /// </summary>
 public sealed class ConfigService : IConfigService, IDisposable
 {
@@ -108,28 +109,37 @@ public sealed class ConfigService : IConfigService, IDisposable
         }
     }
 
+    // 插件值的读写与落盘共用 _gate：热重载时插件在后台线程初始化并读写配置，UI 线程同时可能读取，
+    // Dictionary 并发读写会抛异常/读坏数据。
+
     public string? GetPluginValue(string key)
     {
-        Config.PluginValues.TryGetValue(key, out var val);
-        return val;
+        lock (_gate)
+            return Config.PluginValues.TryGetValue(key, out var val) ? val : null;
     }
 
     public void SetPluginValue(string key, string value)
     {
-        Config.PluginValues[key] = value;
-        MarkDirty();
+        lock (_gate)
+        {
+            Config.PluginValues[key] = value;
+            MarkDirty();
+        }
     }
 
     public void SetPluginValuesBatch(IEnumerable<KeyValuePair<string, string?>> values)
     {
-        foreach (var (key, value) in values)
+        lock (_gate)
         {
-            if (value != null)
-                Config.PluginValues[key] = value;
-            else
-                Config.PluginValues.Remove(key);
+            foreach (var (key, value) in values)
+            {
+                if (value != null)
+                    Config.PluginValues[key] = value;
+                else
+                    Config.PluginValues.Remove(key);
+            }
+            MarkDirty();
         }
-        MarkDirty();
     }
 
     public void Dispose()

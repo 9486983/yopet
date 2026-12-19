@@ -1,0 +1,37 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             x:Class="yopet.Views.PetMenuRowView"
+             x:CompileBindings="False">
+
+  <!-- 右键菜单的单行：分组标题 / 分隔线 / 可点击动作行，三选一显示。
+       标题与分隔线的排版在这里；动作按钮由 YopetActions 统一创建后挂到 ButtonHost。 -->
+  <Panel>
+    <StackPanel Name="HeadingRow"
+                Orientation="Horizontal"
+                Spacing="5"
+                Margin="8,7,8,3"
+                IsHitTestVisible="False"
+                IsVisible="False">
+      <lucide:LucideIcon Name="HeadingIcon"
+                         Size="11"
+                         Opacity="0.72"
+                         VerticalAlignment="Center" />
+      <TextBlock Name="HeadingText"
+                 TextWrapping="Wrap"
+                 FontWeight="SemiBold"
+                 Opacity="0.72"
+                 VerticalAlignment="Center" />
+    </StackPanel>
+
+    <Border Name="SeparatorLine"
+            Height="1"
+            Margin="5,3"
+            IsVisible="False" />
+
+    <ContentControl Name="ButtonHost"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Stretch"
+                    IsVisible="False" />
+  </Panel>
+</UserControl>
