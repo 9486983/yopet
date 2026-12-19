@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
@@ -26,14 +26,6 @@ namespace EbookReaderPlugin.Views;
 
 public partial class EbookPanel : yopet.UI.Components.YopetPageView
 {
-    private const string FontFamilyKey = "ebook.font_family";
-    private const string FontSizeKey = "ebook.font_size";
-    private const string LineSpacingKey = "ebook.line_spacing";
-    private const string ShelfModeKey = "ebook.shelf_mode";
-    private const string PageOpacityKey = "ebook.page_opacity";
-    private const string CloseOnOutsideClickKey = "ebook.close_on_outside_click";
-    private const string ShowImagesKey = "ebook.show_images";
-    private const string GrayscaleImagesKey = "ebook.grayscale_images";
     private const double DialogInset = 24;
 
     private yopet.UI.Components.YopetDialogCard? _shell;
@@ -80,10 +72,8 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
     private readonly List<ReaderListRowModel> _readerListRows = new();
     private readonly List<BookAnnotation> _chapterAnnotations = new();
     private readonly Dictionary<string, IBrush> _annotationBrushCache = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, string> _pendingSettings = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<BookImage, Bitmap> _imageCache = new();
-    private readonly Dictionary<BookImage, Bitmap> _grayscaleImageCache = new();
-    private readonly Dictionary<BookImage, (int Width, int Height)> _imageSizeCache = new();
+    private readonly EbookReaderSettings _settings;
+    private readonly EbookImageStore _images = new();
     private readonly CancellationTokenSource _lifetime = new();
 
     private Window? _readerWindow;
@@ -97,17 +87,9 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
     private BookRecord? _book;
     private int _chapterIndex;
     private int _pageIndex;
-    private double _fontSize = 16;
-    private double _lineSpacing = 1.7;
-    private double _pageOpacity = 0.9;
-    private bool _closeOnOutsideClick = true;
     private bool _suppressCloseOnOutside;
-    private bool _showImages = true;
-    private bool _grayscaleImages;
     private bool _suppressImageMenu;
     private bool _suppressImageSettings;
-    private string? _fontFamilyName;
-    private int _shelfMode;
     private bool _busy;
     private bool _paginating;
     private bool _suppressSettings;
@@ -150,6 +132,7 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         _host = null!;
         _service = null!;
         _localize = _ => "";
+        _settings = EbookReaderSettings.Detached;
         _chromeHideTimer = null!;
         _configSaveTimer = null!;
     }
@@ -164,6 +147,7 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         _service = service;
         _autoOpen = autoOpen;
         _localize = localize ?? (_ => "");
+        _settings = new EbookReaderSettings(host.GetConfig, host.SetConfig, host.SaveConfigValues);
         _chromeHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
         _chromeHideTimer.Tick += (_, _) =>
         {
@@ -181,7 +165,7 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         _configSaveTimer.Tick += (_, _) =>
         {
             _configSaveTimer.Stop();
-            FlushPendingSettings();
+            _settings.Flush();
         };
 
         InitializeComponent();
@@ -267,7 +251,7 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        FlushPendingSettings();
+        _settings.Flush();
 
         if (!_readerClosing)
         {
@@ -316,40 +300,7 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
 
     // ── 设置读写 ──
 
-    private void LoadSettings()
-    {
-        var size = _host.GetConfig(FontSizeKey);
-        if (double.TryParse(size, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedSize))
-            _fontSize = Math.Clamp(parsedSize, 12, 28);
-
-        var spacing = _host.GetConfig(LineSpacingKey);
-        if (double.TryParse(spacing, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedSpacing))
-            _lineSpacing = Math.Clamp(parsedSpacing, 1.4, 2.0);
-
-        var family = _host.GetConfig(FontFamilyKey);
-        if (!string.IsNullOrWhiteSpace(family))
-            _fontFamilyName = family.Trim();
-
-        var opacity = _host.GetConfig(PageOpacityKey);
-        if (double.TryParse(opacity, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedOpacity))
-            _pageOpacity = Math.Clamp(parsedOpacity, 0.1, 1.0);
-
-        var closeOnOutside = _host.GetConfig(CloseOnOutsideClickKey);
-        if (bool.TryParse(closeOnOutside, out var parsedCloseOnOutside))
-            _closeOnOutsideClick = parsedCloseOnOutside;
-
-        var showImages = _host.GetConfig(ShowImagesKey);
-        if (bool.TryParse(showImages, out var parsedShowImages))
-            _showImages = parsedShowImages;
-
-        var grayscaleImages = _host.GetConfig(GrayscaleImagesKey);
-        if (bool.TryParse(grayscaleImages, out var parsedGrayscaleImages))
-            _grayscaleImages = parsedGrayscaleImages;
-
-        var shelfMode = _host.GetConfig(ShelfModeKey);
-        if (int.TryParse(shelfMode, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedShelfMode))
-            _shelfMode = Math.Clamp(parsedShelfMode, 0, 1);
-    }
+    private void LoadSettings() => _settings.Load();
 
     private static readonly Lazy<IReadOnlyList<string>> SystemFontNames = new(LoadSystemFontNames);
 
@@ -368,28 +319,6 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         {
             return Array.Empty<string>();
         }
-    }
-
-    private void SaveSetting(string key, string value) => _host.SetConfig(key, value);
-
-    private void SaveSettingDebounced(string key, string value)
-    {
-        _pendingSettings[key] = value;
-        _configSaveTimer?.Stop();
-        _configSaveTimer?.Start();
-    }
-
-    private void FlushPendingSettings()
-    {
-        if (_host is null || _pendingSettings.Count == 0)
-            return;
-
-        var values = _pendingSettings.ToDictionary(
-            pair => pair.Key,
-            pair => (string?)pair.Value,
-            StringComparer.OrdinalIgnoreCase);
-        _pendingSettings.Clear();
-        _host.SaveConfigValues(values);
     }
 
     private string L(string key, string fallback)
@@ -516,7 +445,7 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
     private void InitializeShelfMode()
     {
         // 封面 / 书脊 两态用一个图标按钮切换，省掉 126px 的分段控件（标题会被挤没）
-        var cover = _shelfMode == 0;
+        var cover = _settings.ShelfMode == 0;
         _shelfModeIcon!.Kind = cover ? LucideIconKind.Library : LucideIconKind.Rows3;
         ToolTip.SetTip(_shelfModeButton!, cover
             ? L("ShelfModeSwitchToSpine", "切换书脊视图")
@@ -528,7 +457,7 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         _suppressSettings = true;
         try
         {
-            FontSizeText.Text = ((int)Math.Round(_fontSize)).ToString(CultureInfo.InvariantCulture);
+            FontSizeText.Text = ((int)Math.Round(_settings.FontSize)).ToString(CultureInfo.InvariantCulture);
 
             LineSpacingSelect.ItemsSource = new[]
             {
@@ -536,7 +465,7 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
                 new SelectOption("1.7", L("LineSpacingNormal", "标准")),
                 new SelectOption("2.0", L("LineSpacingLoose", "宽松")),
             };
-            LineSpacingSelect.SelectedValue = _lineSpacing switch
+            LineSpacingSelect.SelectedValue = _settings.LineSpacing switch
             {
                 <= 1.55 => "1.4",
                 >= 1.85 => "2.0",
@@ -559,9 +488,9 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         var names = new List<string> { L("SystemDefault", "系统默认") };
         names.AddRange(SystemFontNames.Value);
 
-        if (!string.IsNullOrWhiteSpace(_fontFamilyName) &&
-            !names.Contains(_fontFamilyName, StringComparer.OrdinalIgnoreCase))
-            names.Add(_fontFamilyName);
+        if (!string.IsNullOrWhiteSpace(_settings.FontFamily) &&
+            !names.Contains(_settings.FontFamily, StringComparer.OrdinalIgnoreCase))
+            names.Add(_settings.FontFamily);
 
         _suppressSettings = true;
         try
@@ -569,9 +498,9 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
             FontSelect.ItemsSource = names
                 .Select(name => new SelectOption(name, name))
                 .ToArray();
-            FontSelect.SelectedValue = string.IsNullOrWhiteSpace(_fontFamilyName)
+            FontSelect.SelectedValue = string.IsNullOrWhiteSpace(_settings.FontFamily)
                 ? L("SystemDefault", "系统默认")
-                : _fontFamilyName;
+                : _settings.FontFamily;
             _fontListLoaded = true;
         }
         finally
@@ -582,15 +511,15 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
 
     private void ApplyTypography()
     {
-        var fontFamily = string.IsNullOrWhiteSpace(_fontFamilyName)
+        var fontFamily = string.IsNullOrWhiteSpace(_settings.FontFamily)
             ? FontFamily.Default
-            : new FontFamily(_fontFamilyName);
+            : new FontFamily(_settings.FontFamily);
 
         PageText.FontFamily = fontFamily;
-        PageText.FontSize = _fontSize;
-        PageText.LineHeight = _fontSize * _lineSpacing;
+        PageText.FontSize = _settings.FontSize;
+        PageText.LineHeight = _settings.FontSize * _settings.LineSpacing;
 
-        var headingSize = Math.Clamp(_fontSize + 4, 16, 32);
+        var headingSize = Math.Clamp(_settings.FontSize + 4, 16, 32);
     }
 
     private void ApplyTypographyAndRepaginate()
@@ -618,7 +547,7 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
             GetArcThemeColor(ArcDesignTokenKind.TextSecondary, isDark ? "#8A8F9A" : "#8B6B3E"));
 
         var foregroundBrush = new SolidColorBrush(foregroundColor);
-        var alpha = (byte)Math.Round(Math.Clamp(_pageOpacity, 0.1, 1.0) * 255);
+        var alpha = (byte)Math.Round(Math.Clamp(_settings.PageOpacity, 0.1, 1.0) * 255);
         PageFrame.Background = _document is null
             ? Brushes.Transparent
             : new SolidColorBrush(Color.FromArgb(alpha, pageColor.R, pageColor.G, pageColor.B));
@@ -947,7 +876,7 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
 
         PageOpacityText.Text = string.Format(
             L("OpacityHint", "窗体透明度 {0}% · Ctrl + 滚轮调整"),
-            (int)Math.Round(Math.Clamp(_pageOpacity, 0.1, 1.0) * 100));
+            (int)Math.Round(Math.Clamp(_settings.PageOpacity, 0.1, 1.0) * 100));
     }
 
     // ── 分页与渲染 ──
@@ -988,9 +917,9 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
             RefreshChapterAnnotations();
             var chapter = _document.Chapters[chapterIndex];
             var chapterTitle = GetChapterTitle(chapterIndex, chapter);
-            var fontFamily = string.IsNullOrWhiteSpace(_fontFamilyName)
+            var fontFamily = string.IsNullOrWhiteSpace(_settings.FontFamily)
                 ? null
-                : new FontFamily(_fontFamilyName);
+                : new FontFamily(_settings.FontFamily);
 
             _pages.Clear();
             _pages.AddRange(PaginationEngine.PaginateChapter(
@@ -998,11 +927,12 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
                 PageContentGrid.Bounds.Width,
                 PageContentGrid.Bounds.Height,
                 fontFamily,
-                _fontSize,
-                _lineSpacing,
+                _settings.FontSize,
+                _settings.LineSpacing,
                 0,
-                _showImages ? chapter.Images : Array.Empty<BookImage>(),
-                image => GetImageNaturalHeight(image, PageContentGrid.Bounds.Width)));
+                _settings.ShowImages ? chapter.Images : Array.Empty<BookImage>(),
+                image => _images.GetNaturalHeight(
+                image, PageContentGrid.Bounds.Width, _settings.FontSize, _settings.LineSpacing)));
 
             var chapterStart = _document.GetChapterStart(chapterIndex);
             var offset = (int)Math.Clamp(restorePosition - chapterStart, 0, chapter.Text.Length);
@@ -1036,7 +966,7 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         if (page.Image is { } image)
         {
             PageImageFrame.IsVisible = true;
-            PageImage.Source = GetImageBitmap(image);
+            PageImage.Source = _images.GetBitmap(image, _settings.GrayscaleImages);
             PageImage.MaxWidth = PageContentGrid.Bounds.Width;
             PageImage.MaxHeight = page.ImageHeight > 0
                 ? page.ImageHeight
@@ -1084,62 +1014,10 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
             ? $"第 {chapterIndex + 1} 章"
             : chapter.Title;
 
-    private double GetImageNaturalHeight(BookImage image, double width)
-    {
-        var size = GetImagePixelSize(image);
-        if (size is null || size.Value.Width <= 0)
-            return Math.Max(1, _fontSize * _lineSpacing);
-
-        var scale = Math.Min(1.0, Math.Max(1, width) / size.Value.Width);
-        return Math.Max(1, size.Value.Height * scale);
-    }
-
-    private (int Width, int Height)? GetImagePixelSize(BookImage image)
-    {
-        if (_imageSizeCache.TryGetValue(image, out var cached))
-            return cached;
-
-        var size = EbookImageProcessor.GetPixelSize(image.Data);
-        if (size is not null)
-            _imageSizeCache[image] = size.Value;
-        return size;
-    }
-
-    private Bitmap? GetImageBitmap(BookImage image)
-    {
-        var cache = _grayscaleImages ? _grayscaleImageCache : _imageCache;
-        if (cache.TryGetValue(image, out var cached))
-            return cached;
-
-        try
-        {
-            var data = _grayscaleImages ? EbookImageProcessor.ToGrayscale(image.Data) : image.Data;
-            if (data is not { Length: > 0 })
-                data = image.Data;
-            if (data is not { Length: > 0 })
-                return null;
-
-            using var stream = new MemoryStream(data);
-            var bitmap = new Bitmap(stream);
-            cache[image] = bitmap;
-            return bitmap;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
     private void ClearImageCache()
     {
         PageImage.Source = null;
-        foreach (var bitmap in _imageCache.Values)
-            bitmap.Dispose();
-        foreach (var bitmap in _grayscaleImageCache.Values)
-            bitmap.Dispose();
-        _imageCache.Clear();
-        _grayscaleImageCache.Clear();
-        _imageSizeCache.Clear();
+        _images.Clear();
     }
 
     private long CurrentGlobalOffset()
@@ -1264,13 +1142,13 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
 
     private void ChangeFontSize(double delta)
     {
-        var value = Math.Clamp(Math.Round(_fontSize + delta), 12, 28);
-        if (Math.Abs(value - _fontSize) < 0.01)
+        var value = Math.Clamp(Math.Round(_settings.FontSize + delta), 12, 28);
+        if (Math.Abs(value - _settings.FontSize) < 0.01)
             return;
 
-        _fontSize = value;
-        FontSizeText.Text = ((int)_fontSize).ToString(CultureInfo.InvariantCulture);
-        SaveSetting(FontSizeKey, _fontSize.ToString(CultureInfo.InvariantCulture));
+        _settings.FontSize = value;
+        FontSizeText.Text = ((int)_settings.FontSize).ToString(CultureInfo.InvariantCulture);
+        _settings.PersistFontSize();
         ApplyTypographyAndRepaginate();
     }
 
@@ -1295,21 +1173,21 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
     private void OnCloseOnOutsideValueChanged(object? sender, ActionSwapValueChangedEventArgs e)
     {
         var closeOnOutside = string.Equals(e.Value, "on", StringComparison.OrdinalIgnoreCase);
-        if (_suppressCloseOnOutside || closeOnOutside == _closeOnOutsideClick)
+        if (_suppressCloseOnOutside || closeOnOutside == _settings.CloseOnOutsideClick)
         {
             UpdateCloseOnOutsideTooltip();
             return;
         }
 
-        _closeOnOutsideClick = closeOnOutside;
-        SaveSetting(CloseOnOutsideClickKey, _closeOnOutsideClick ? "true" : "false");
+        _settings.CloseOnOutsideClick = closeOnOutside;
+        _settings.PersistCloseOnOutsideClick();
         UpdateCloseOnOutsideTooltip();
     }
 
     private void UpdateCloseOnOutsideButton()
     {
         _suppressCloseOnOutside = true;
-        CloseOnOutsideAction.Value = _closeOnOutsideClick ? "on" : "off";
+        CloseOnOutsideAction.Value = _settings.CloseOnOutsideClick ? "on" : "off";
         _suppressCloseOnOutside = false;
         UpdateCloseOnOutsideTooltip();
     }
@@ -1318,7 +1196,7 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
     {
         ToolTip.SetTip(
             CloseOnOutsideAction,
-            _closeOnOutsideClick
+            _settings.CloseOnOutsideClick
                 ? L("CloseOnOutsideOn", "点外部关闭：开")
                 : L("CloseOnOutsideOff", "点外部关闭：关"));
     }
@@ -1344,22 +1222,22 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
     private void OnShowImagesValueChanged(object? sender, ActionSwapValueChangedEventArgs e)
     {
         var showImages = string.Equals(e.Value, "on", StringComparison.OrdinalIgnoreCase);
-        if (_suppressImageSettings || showImages == _showImages)
+        if (_suppressImageSettings || showImages == _settings.ShowImages)
             return;
 
-        _showImages = showImages;
-        SaveSetting(ShowImagesKey, _showImages ? "true" : "false");
+        _settings.ShowImages = showImages;
+        _settings.PersistShowImages();
         ApplyTypographyAndRepaginate();
     }
 
     private void OnGrayscaleImagesValueChanged(object? sender, ActionSwapValueChangedEventArgs e)
     {
         var grayscale = string.Equals(e.Value, "on", StringComparison.OrdinalIgnoreCase);
-        if (_suppressImageSettings || grayscale == _grayscaleImages)
+        if (_suppressImageSettings || grayscale == _settings.GrayscaleImages)
             return;
 
-        _grayscaleImages = grayscale;
-        SaveSetting(GrayscaleImagesKey, _grayscaleImages ? "true" : "false");
+        _settings.GrayscaleImages = grayscale;
+        _settings.PersistGrayscaleImages();
         if (_pages.Count > 0 && _pages[_pageIndex].Image is not null)
             RenderPage();
     }
@@ -1369,8 +1247,8 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         _suppressImageSettings = true;
         try
         {
-            ShowImagesAction.Value = _showImages ? "on" : "off";
-            GrayscaleImagesAction.Value = _grayscaleImages ? "on" : "off";
+            ShowImagesAction.Value = _settings.ShowImages ? "on" : "off";
+            GrayscaleImagesAction.Value = _settings.GrayscaleImages ? "on" : "off";
         }
         finally
         {
@@ -1390,8 +1268,8 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
 
     private void OnShelfModeClick(object? sender, RoutedEventArgs e)
     {
-        _shelfMode = _shelfMode == 0 ? 1 : 0;
-        SaveSetting(ShelfModeKey, _shelfMode.ToString(CultureInfo.InvariantCulture));
+        _settings.ShelfMode = _settings.ShelfMode == 0 ? 1 : 0;
+        _settings.PersistShelfMode();
         InitializeShelfMode();
         RebuildShelf(reloadItems: false);
     }
@@ -1505,7 +1383,7 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
 
     private void OnReaderWindowDeactivated(object? sender, EventArgs e)
     {
-        if (!_closeOnOutsideClick ||
+        if (!_settings.CloseOnOutsideClick ||
             _suppressDeactivateClose ||
             _settingsOpen ||
             _document is null ||
@@ -1589,7 +1467,7 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
 
     private void OnRootSurfacePressed(object? sender, PointerPressedEventArgs e)
     {
-        if (_document is null || !ReaderPanel.IsVisible || !_closeOnOutsideClick)
+        if (_document is null || !ReaderPanel.IsVisible || !_settings.CloseOnOutsideClick)
             return;
 
         if (!e.GetCurrentPoint(Card).Properties.IsLeftButtonPressed)
@@ -1631,11 +1509,13 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         if (Math.Abs(delta) < 0.01)
             return;
 
-        _pageOpacity = Math.Clamp(
-            _pageOpacity + (delta > 0 ? 0.08 : -0.08),
+        _settings.PageOpacity = Math.Clamp(
+            _settings.PageOpacity + (delta > 0 ? 0.08 : -0.08),
             0.1,
             1.0);
-        SaveSettingDebounced(PageOpacityKey, _pageOpacity.ToString(CultureInfo.InvariantCulture));
+        _settings.QueuePageOpacity();
+        _configSaveTimer?.Stop();
+        _configSaveTimer?.Start();
         ApplyTheme();
     }
 
@@ -1665,9 +1545,8 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         if (string.IsNullOrWhiteSpace(name))
             return;
 
-        _fontFamilyName = name == L("SystemDefault", "系统默认") ? null : name;
-
-        SaveSetting(FontFamilyKey, _fontFamilyName ?? "");
+        _settings.FontFamily = name == L("SystemDefault", "系统默认") ? null : name;
+        _settings.PersistFontFamily();
         ApplyTypographyAndRepaginate();
     }
 
@@ -1680,8 +1559,8 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var spacing))
             return;
 
-        _lineSpacing = Math.Clamp(spacing, 1.4, 2.0);
-        SaveSetting(LineSpacingKey, _lineSpacing.ToString(CultureInfo.InvariantCulture));
+        _settings.LineSpacing = spacing;
+        _settings.PersistLineSpacing();
         ApplyTypographyAndRepaginate();
     }
 

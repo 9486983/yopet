@@ -50,7 +50,7 @@ public partial class EbookPanel
         if (isEmpty)
             return;
 
-        if (_shelfMode == 0)
+        if (_settings.ShelfMode == 0)
             BuildCoverShelves();
         else
             BuildSpineShelves();
