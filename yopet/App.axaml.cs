@@ -1,4 +1,5 @@
 using yopet.Platform;
+using yopet.Composition;
 using yopet.Services.PluginHosting;
 using yopet.Services.Scheduling;
 using Avalonia;
@@ -119,153 +120,16 @@ public partial class App : Application
             PetViewModel = petVm;
             petVm.FileDropPipeline = (files, itemType) =>
                 pluginHost.RunFileHandlersAsync(files, itemType);
-            petVm.RefreshActionsCallback = () =>
-            {
-                petVm.RefreshPluginActions(pluginHost.PluginActions);
-                petVm.RefreshFileActions(pluginHost.FileActions);
-            };
-            _ = RefreshPluginsWhenReadyAsync(pluginInitTask, petVm, pluginHost, dispatcher);
+            var reloadCoordinator = new PluginReloadCoordinator(pluginHost, localizer, dispatcher);
+            _ = reloadCoordinator.RefreshWhenReadyAsync(pluginInitTask, petVm);
             var petWindow = new PetWindow
             {
                 DataContext = petVm,
                 Position = new PixelPoint((int)config.PetWindowX, (int)config.PetWindowY),
             };
 
-            // ── 连接插件气泡回调 ──
-            pluginHost.OnApplyFontFamily = ArcUi.ApplyFontFamily;
-            pluginHost.OnShowThought = (title, text) =>
-                petVm.ShowFileDropInfo(title, text);
-            pluginHost.OnShowQueuedThought = (title, text) =>
-                dispatcher.Post(() =>
-                {
-                    petVm.ThoughtAssistant = PetViewModel.FormatBubbleTitle(title);
-                    petVm.ThoughtText = text;
-                    petVm.IsShowingThought = true;
-                });
-            pluginHost.OnHideThought = () =>
-                dispatcher.Post(() =>
-                    petVm.IsShowingThought = false);
-            pluginHost.OnShowReaction = emoji =>
-                petVm.ShowReaction(emoji);
-            // 动画轮换在后台线程推进，绑定属性必须回到 UI 线程再写
-            pluginHost.OnStartAnimation = anim =>
-                dispatcher.Post(() => petVm.AnimCurrentRow = (int)anim);
-            pluginHost.OnStopAnimation = () =>
-                dispatcher.Post(() => petVm.AnimCurrentRow = 0);
-            pluginHost.OnTaskRunningChanged = running =>
-                dispatcher.Post(() => petVm.IsTaskRunning = running);
-            petVm.CancelTaskCallback = () =>
-                pluginHost.CancelCurrentTask();
 
-            // ── 热重载插件（右键菜单触发：清理→卸载→重载→初始化→刷新 UI 动作） ──
-            petVm.ReloadPluginsCallback = () =>
-                _ = ReloadPluginsAsync(petVm, pluginHost, localizer, dispatcher);
-
-            // ── 连接会话事件 ──
-            pluginHost.OnSessionStarted = session =>
-                dispatcher.Post(() => petVm.OnSessionStarted(session));
-            pluginHost.OnSessionEnded = () =>
-                dispatcher.Post(() => petVm.OnSessionEnded());
-            petVm.EndSessionCallback = () =>
-                pluginHost.CurrentSession?.Cancel();
-
-            // ── 插件事件池冲突提示（重复注册/多插件共存时展示给用户，仅注册阶段触发一次） ──
-            pluginHost.Events.ConflictDetected += (_, args) =>
-                dispatcher.Post(() =>
-                {
-                    System.Diagnostics.Debug.WriteLine($"[EventPool] {args.Message}");
-                    if (App.PetViewModel is { } vm)
-                        vm.ShowFileDropInfo("⚠️ 插件事件冲突", args.Message);
-                });
-
-            // ── 连接插件配置弹窗 ──
-            pluginHost.OnShowPluginConfig = async section =>
-            {
-                try
-                {
-                    await Views.PluginConfigDialog.ShowAsync(petWindow, section,
-                        key => configService.GetPluginValue(key),
-                        values => pluginHost.SavePluginConfig(values));
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"[ConfigDialog] Error: {ex}");
-                    // 出错时尝试用简单方式显示
-                    pluginHost.ShowThought(localizer.Get("Localization.PetWindow.ConfigLoadFailed"), ex.Message);
-                }
-            };
-
-            // ── 连接剪贴板 ──
-            petVm.ClipboardSetText = text =>
-            {
-                try
-                {
-                    var psi = new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = "powershell",
-                        Arguments = $"-Command \"Set-Clipboard -Value '{text.Replace("'", "''")}'\"",
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                    };
-                    System.Diagnostics.Process.Start(psi);
-                }
-                catch { }
-            };
-
-            // ── 连接插件输入框回调 ──
-            pluginHost.OnShowInputDialog = async (title, placeholder, initial) =>
-                await Views.InputDialog.ShowAsync(petWindow, title, placeholder, initial);
-
-            // ── 连接插件确认框回调 ──
-            pluginHost.OnShowConfirmDialog = async (title, text) =>
-                await Views.ConfirmDialog.ShowAsync(petWindow, title, text);
-
-            // ── 连接插件选项/输入对话框回调 ──
-            pluginHost.OnShowPromptDialog = config =>
-                dispatcher.InvokeAsync<IReadOnlyList<string>?>(
-                    () => Views.PromptDialog.ShowAsync(petWindow, config));
-
-            pluginHost.OnShowDialog = dialog =>
-            {
-                var popup = PetWindow.ShowDialogOn(
-                    petWindow,
-                    dialog.View,
-                    dialog.Options.ShowClose,
-                    dialog.Options.BottomInset);
-
-                popup.Closed += (_, _) => dialog.Cancel();
-                return () => { if (popup.IsVisible) popup.Close(); };
-            };
-
-            // ── 连接插件列表弹窗回调 ──
-            pluginHost.OnShowListDialog = async config =>
-                await Views.ListDialog.ShowAsync(petWindow, config);
-
-            // ── 连接插件自定义页面弹窗（插件 dll 内嵌 XAML，点击弹窗外部关闭） ──
-            pluginHost.OnShowCustomView = (view, title) =>
-            {
-                // 所有插件页面统一走同一个卡片外壳：页面没自带 YopetDialogCard 就由宿主包一层，
-                // 标题、右上角操作区、关闭按钮对齐都交给它，页面不用各写一套。
-                var prepareWatch = System.Diagnostics.Stopwatch.StartNew();
-                var content = yopet.UI.Components.DialogPageHost.Prepare(view, title);
-                prepareWatch.Stop();
-                pluginHost.Logger.Info(
-                    $"[宿主] 打开自定义页「{title}」：Prepared={!ReferenceEquals(content, view)}，" +
-                    $"宽度={content.Width}，外壳准备 {prepareWatch.ElapsedMilliseconds} ms");
-
-                var popup = PetWindow.ShowDialogOn(petWindow, content);
-                var closed = new TaskCompletionSource();
-                popup.Opened += (_, _) => pluginHost.Logger.Info(
-                    $"[宿主] 自定义页已显示：窗口 {popup.Width:0}×{popup.Height:0}");
-                popup.Closed += (_, _) =>
-                {
-                    // 关闭后释放插件页面引用，避免插件 ALC / 图片资源长期驻留
-                    popup.Content = null;
-                    closed.TrySetResult();
-                };
-                return closed.Task;
-            };
-
+            PluginHostUiBridge.Attach(pluginHost, petVm, petWindow, configService, localizer, dispatcher, reloadCoordinator);
             desktop.MainWindow = petWindow;
             petWindow.Show();
 
@@ -288,72 +152,4 @@ public partial class App : Application
 
         base.OnFrameworkInitializationCompleted();
     }
-
-
-    /// <summary>0=空闲，1=正在刷新插件（防止连点触发多次并发重载）。</summary>
-    private int _pluginsReloading;
-
-    /// <summary>
-    /// 刷新插件：整个重载流程放在后台线程执行，UI 线程只负责切换动作列表和气泡提示。
-    ///
-    /// 之前直接在 UI 线程 await ReloadAllAsync：清理、卸载等待（旧代码每个插件阻塞 5 秒 + 反复 GC）、
-    /// 重新加载和初始化全部压在同一根 UI 线程上，所以一点「刷新插件」整个宠物就卡死。
-    /// </summary>
-    private async Task ReloadPluginsAsync(
-        PetViewModel petVm, PluginHostImpl pluginHost, ILocalizer localizer, IDispatcherService dispatcher)
-    {
-        if (Interlocked.Exchange(ref _pluginsReloading, 1) == 1) return;
-
-        try
-        {
-            // 1) 先在 UI 线程松开旧动作引用：否则 VM 还持有旧插件委托，旧程序集无法卸载
-            petVm.RefreshPluginActions(null);
-            petVm.RefreshFileActions(null);
-            petVm.ShowFileDropInfo(
-                localizer.Get("Localization.PetWindow.ReloadPluginsRunning"),
-                localizer.Get("Localization.PetWindow.ReloadPluginsRunningMsg"));
-
-            // 2) 清理 / 卸载 / 加载 / 初始化全部在后台线程，不占用 UI 线程
-            await Task.Run(() => pluginHost.ReloadAllAsync());
-
-            // 3) 回到 UI 线程应用新动作并提示结果
-            await dispatcher.InvokeAsync(() =>
-            {
-                petVm.RefreshPluginActions(pluginHost.PluginActions);
-                petVm.RefreshFileActions(pluginHost.FileActions);
-                petVm.ShowFileDropInfo(
-                    localizer.Get("Localization.PetWindow.ReloadPluginsDone"),
-                    string.Format(localizer.Get("Localization.PetWindow.ReloadPluginsDoneMsg"),
-                        pluginHost.PluginActions.Count, pluginHost.FileActions.Count));
-            });
-        }
-        catch (Exception ex)
-        {
-            pluginHost.Logger.Error("插件刷新失败", ex);
-            dispatcher.Post(() =>
-                petVm.ShowFileDropInfo(
-                    localizer.Get("Localization.PetWindow.ReloadPluginsFailed"),
-                    ex.Message));
-        }
-        finally
-        {
-            Interlocked.Exchange(ref _pluginsReloading, 0);
-        }
-    }
-
-    private static async Task RefreshPluginsWhenReadyAsync(
-        Task initTask, PetViewModel petVm, PluginHostImpl pluginHost, IDispatcherService dispatcher)
-    {
-        try { await initTask; }
-        catch { }
-
-        dispatcher.Post(() =>
-        {
-            petVm.RefreshPluginActions(pluginHost.PluginActions);
-            petVm.RefreshFileActions(pluginHost.FileActions);
-
-
-        });
-    }
-
 }
