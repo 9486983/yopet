@@ -1,6 +1,6 @@
-﻿using System.Text;
+using System.Text;
 
-namespace yopet.Services;
+namespace yopet.Services.Logging;
 
 /// <summary>
 /// 轻量级滚动文件日志，零外部依赖。

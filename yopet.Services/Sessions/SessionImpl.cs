@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using yopet.Sdk;
 
-namespace yopet.Services;
+namespace yopet.Services.Sessions;
 
 /// <summary>多步会话实现 —— 线程安全，支持 Complete/Cancel 生命周期</summary>
 internal class SessionImpl : ISession

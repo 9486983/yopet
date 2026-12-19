@@ -1,6 +1,6 @@
 using yopet.Core.Models;
 
-namespace yopet.Services;
+namespace yopet.Services.Configuration;
 
 /// <summary>
 /// 配置迁移链 —— 负责把旧版本的 <see cref="AppConfig"/> 升到

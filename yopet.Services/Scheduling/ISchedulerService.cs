@@ -1,4 +1,4 @@
-namespace yopet.Services;
+namespace yopet.Services.Scheduling;
 
 /// <summary>全局统一调度器接口 —— 主程序与插件共用同一个调度实例。</summary>
 public interface ISchedulerService

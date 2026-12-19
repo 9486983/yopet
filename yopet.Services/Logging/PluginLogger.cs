@@ -1,6 +1,6 @@
 using yopet.Sdk;
 
-namespace yopet.Services;
+namespace yopet.Services.Logging;
 
 /// <summary>插件日志实现 —— 包装共享 LoggerService，附带固定来源名称。</summary>
 public class PluginLogger : IPluginLogger, IDisposable

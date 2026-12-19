@@ -1,4 +1,5 @@
 using yopet.Sdk;
+using yopet.Services.Sessions;
 
 namespace yopet.Services.PluginHosting;
 

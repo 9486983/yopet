@@ -1,4 +1,6 @@
 using yopet.Sdk;
+using yopet.Services.Localization;
+using yopet.Services.Logging;
 
 namespace yopet.Services.DependencyInjection;
 

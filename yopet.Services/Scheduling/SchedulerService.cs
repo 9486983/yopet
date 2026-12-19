@@ -2,7 +2,7 @@ using yopet.Services.DependencyInjection;
 using yopet.Sdk;
 using yopet.Services.Scheduling;
 
-namespace yopet.Services;
+namespace yopet.Services.Scheduling;
 
 /// <summary>
 /// 全局统一调度器 —— 进程内单例，主程序与所有插件共用。

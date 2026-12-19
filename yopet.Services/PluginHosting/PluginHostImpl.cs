@@ -6,7 +6,7 @@ using yopet.Core.Models;
 using yopet.Sdk;
 using yopet.Services.PluginHosting;
 
-namespace yopet.Services;
+namespace yopet.Services.PluginHosting;
 
 /// <summary>
 /// 插件宿主实现 —— 插件通过此对象与主程序交互。

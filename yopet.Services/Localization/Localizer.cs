@@ -2,7 +2,7 @@ using System.Globalization;
 using Lang.Avalonia;
 using yopet.Sdk;
 
-namespace yopet.Services;
+namespace yopet.Services.Localization;
 
 /// <summary>本地化实现 —— 包装共享 I18nManager，附带固定 key 前缀。</summary>
 public sealed class Localizer : ILocalizer

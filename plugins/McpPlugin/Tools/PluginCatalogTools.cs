@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using yopet.Sdk;
 
-namespace McpPlugin;
+namespace McpPlugin.Tools;
 
 /// <summary>面向 <see cref="IPluginCatalog"/> 的 MCP 工具集合：列出插件、列出 Action、调用 Action。</summary>
 internal static class PluginCatalogTools

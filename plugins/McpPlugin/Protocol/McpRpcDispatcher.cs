@@ -1,9 +1,10 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using McpPlugin.Tools;
 using yopet.Sdk;
 
-namespace McpPlugin;
+namespace McpPlugin.Protocol;
 
 /// <summary>
 /// MCP JSON-RPC 2.0 协议层（Streamable HTTP，无状态）——

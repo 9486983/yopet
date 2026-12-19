@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 using yopet.Core.Interfaces;
 using yopet.Core.Models;
 
-namespace yopet.Services;
+namespace yopet.Services.Configuration;
 
 /// <summary>
 /// 配置服务 —— JSON 持久化。

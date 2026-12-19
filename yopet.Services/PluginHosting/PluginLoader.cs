@@ -2,7 +2,7 @@ using yopet.Services.DependencyInjection;
 using yopet.Sdk;
 using yopet.Services.PluginHosting;
 
-namespace yopet.Services;
+namespace yopet.Services.PluginHosting;
 
 /// <summary>
 /// 插件加载器 —— 对外门面，委托 <see cref="PluginLifecycleManager"/> 管理插件生命周期。

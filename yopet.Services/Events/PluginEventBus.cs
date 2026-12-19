@@ -1,7 +1,7 @@
 using yopet.Services.DependencyInjection;
 using yopet.Sdk;
 
-namespace yopet.Services;
+namespace yopet.Services.Events;
 
 /// <summary>
 /// 强类型事件总线的根实现 —— 按事件类型分桶，按插件名归属。

@@ -1,9 +1,10 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using McpPlugin.Protocol;
 using yopet.Sdk;
 
-namespace McpPlugin;
+namespace McpPlugin.Transport;
 
 /// <summary>
 /// 极简本地 HTTP 传输层（TcpListener，无外部依赖）——

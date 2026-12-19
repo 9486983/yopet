@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace McpPlugin;
+namespace McpPlugin.Tools;
 
 internal sealed record McpToolResult(bool IsError, string Text);
 

@@ -1,7 +1,7 @@
 using yopet.Services.DependencyInjection;
 using yopet.Sdk;
 
-namespace yopet.Services;
+namespace yopet.Services.Scheduling;
 
 /// <summary>插件定时任务实现 —— 包装全局唯一的 Quartz.NET 调度器。</summary>
 [AutoRegister]

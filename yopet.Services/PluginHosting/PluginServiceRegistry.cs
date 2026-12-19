@@ -1,6 +1,6 @@
 using yopet.Sdk;
 
-namespace yopet.Services;
+namespace yopet.Services.PluginHosting;
 
 /// <summary>进程内插件能力注册表（线程安全）。</summary>
 public sealed class PluginServiceRegistry : IPluginServiceRegistry

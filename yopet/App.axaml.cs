@@ -1,3 +1,6 @@
+using yopet.Platform;
+using yopet.Services.PluginHosting;
+using yopet.Services.Scheduling;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -31,7 +34,7 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        ScrollViewer.LoadedEvent.AddClassHandler<ScrollViewer>((scroll, _) => AttachScrollBehavior(scroll));
+        ScrollViewer.LoadedEvent.AddClassHandler<ScrollViewer>((scroll, _) => ScrollFadeBehavior.Attach(scroll));
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
@@ -286,80 +289,6 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    private static readonly ConditionalWeakTable<ScrollViewer, ScrollFadeBehavior> ScrollBehaviors = new();
-
-    private static void AttachScrollBehavior(ScrollViewer scroll)
-    {
-        if (ScrollBehaviors.TryGetValue(scroll, out _)) return;
-        ScrollBehaviors.Add(scroll, new ScrollFadeBehavior(scroll));
-    }
-
-    /// <summary>
-    /// 滚动条「滚动时淡入、停手淡出」的行为。
-    ///
-    /// 之前每次滚动都在视觉树里 `GetVisualDescendants().OfType&lt;ScrollBar&gt;()` 重新找一遍，
-    /// 滚动事件是高频路径：现在改为第一次使用时取一次并缓存，之后只是写两个属性。
-    /// </summary>
-    private sealed class ScrollFadeBehavior
-    {
-        private readonly ScrollViewer _scroll;
-        private readonly Avalonia.Threading.DispatcherTimer _timer;
-        private Avalonia.Controls.Primitives.ScrollBar[] _bars = [];
-
-        public ScrollFadeBehavior(ScrollViewer scroll)
-        {
-            _scroll = scroll;
-            _timer = new Avalonia.Threading.DispatcherTimer
-            {
-                Interval = TimeSpan.FromMilliseconds(700),
-            };
-            _timer.Tick += (_, _) => Hide();
-
-            scroll.AllowAutoHide = false;
-            scroll.ScrollChanged += OnScrollChanged;
-            scroll.PointerExited += (_, _) => Hide();
-            scroll.Loaded += (_, _) => RefreshBars();
-
-            Avalonia.Threading.Dispatcher.UIThread.Post(Hide, Avalonia.Threading.DispatcherPriority.Loaded);
-        }
-
-        private void RefreshBars()
-        {
-            _bars = _scroll.GetVisualDescendants()
-                .OfType<Avalonia.Controls.Primitives.ScrollBar>()
-                .ToArray();
-        }
-
-        private void OnScrollChanged(object? sender, ScrollChangedEventArgs e)
-        {
-            if (!_scroll.IsPointerOver) return;
-            if (e.OffsetDelta.X == 0 && e.OffsetDelta.Y == 0) return;
-            Show();
-        }
-
-        private void SetBars(double opacity, bool hitTest)
-        {
-            if (_bars.Length == 0) RefreshBars();
-            foreach (var bar in _bars)
-            {
-                bar.Opacity = opacity;
-                bar.IsHitTestVisible = hitTest;
-            }
-        }
-
-        private void Hide()
-        {
-            _timer.Stop();
-            SetBars(0, false);
-        }
-
-        private void Show()
-        {
-            SetBars(1, true);
-            _timer.Stop();
-            _timer.Start();
-        }
-    }
 
     /// <summary>0=空闲，1=正在刷新插件（防止连点触发多次并发重载）。</summary>
     private int _pluginsReloading;

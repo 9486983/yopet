@@ -1,3 +1,6 @@
+using McpPlugin.Protocol;
+using McpPlugin.Tools;
+using McpPlugin.Transport;
 using yopet.Sdk;
 
 namespace McpPlugin;
