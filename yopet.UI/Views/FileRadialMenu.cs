@@ -10,6 +10,7 @@ using TKCode.Arc.Motion;
 using yopet.Core.Models;
 using yopet.UI.Animation;
 using yopet.UI.Components;
+using static yopet.Views.RadialMenuLayout;
 
 namespace yopet.Views;
 
@@ -70,12 +71,6 @@ public class FileRadialMenu : Window
     private double _stepRad;
     private double _halfSpan;
 
-    private const double ItemWidth = 88;
-    private const double ItemHeight = 32;
-    private const double MaxExpandedWidth = 320; // 悬停拉宽上限（屏幕空间足够时）
-    private const int PageSize = 5;              // 每页最多展示的选项数
-    private const double FanStepDeg = 22;        // 相邻选项的夹角
-    private const double MinRadius = 120;
     private const double InwardPopDistance = 40; // 弹出时从宠物中心向外滑出的距离
     private const int ItemStaggerMs = 55;        // 从第 1 项开始的逐项延迟
     private const int PageSwitchCooldownMs = 240;
@@ -85,10 +80,7 @@ public class FileRadialMenu : Window
     private static readonly MotionSpec PageCollapseSpec = MotionKit.Exit(ArcMotionPresets.Fast);
     private static readonly MotionSpec WidthSpring = MotionKit.Spring(ArcSpring.Quick);
     private const double FloatAmplitude = 1.8;
-    private const double EdgePad = 12;
-    private const double BadgeSize = ItemHeight;  // 翻页提示圆点直径与选项高度一致
     private const double BadgeHitRadius = 24;     // 光标靠近该半径内即触发翻页
-    private const double BadgeExtra = 16;         // 翻页圆点比选项更向外偏一点，避免和末尾胶囊重叠
 
     private FileRadialMenu(List<FileActionConfig> actions, PixelPoint anchorCenter, Action<FileActionConfig>? onActivate)
     {
@@ -105,7 +97,7 @@ public class FileRadialMenu : Window
         var radius = MinRadius;
         if (slotCount > 1)
         {
-            while (radius < 360 && !SlotsSeparated(radius, slotCount)) radius += 2;
+            while (radius < 360 && !SlotsSeparated(radius, slotCount, _halfSpan, _stepRad)) radius += 2;
         }
         _radius = radius;
 
@@ -175,7 +167,8 @@ public class FileRadialMenu : Window
 
         // 计算窗口包围盒：以宠物中心为原点，覆盖所有槽位（含贴边时的整体平移与悬停展开态）、翻页圆点与说明卡
         const double WinPad = 22;
-        var (fMinX, fMaxX, fMinY, fMaxY) = FanBounds(_baseAngle, _facing, slotCount, paged);
+        var (fMinX, fMaxX, fMinY, fMaxY) = FanBounds(
+            _baseAngle, _facing, _radius, _halfSpan, _stepRad, slotCount, paged);
         fMinX += _offsetX; fMaxX += _offsetX; fMinY += _offsetY; fMaxY += _offsetY;
         var (eMinX, eMaxX, eMinY, eMaxY) = ExpandedBounds();
         if (eMinX <= eMaxX)
@@ -339,11 +332,6 @@ public class FileRadialMenu : Window
     /// </summary>
     private void ChooseDirection(double scaling, int slotCount, bool paged)
     {
-        _baseAngle = 0;
-        _facing = 1;
-        _allowMinX = double.NegativeInfinity;
-        _allowMaxX = double.PositiveInfinity;
-
         PixelRect? work = null;
         try
         {
@@ -351,36 +339,16 @@ public class FileRadialMenu : Window
             if (screen != null) work = screen.WorkingArea;
         }
         catch { }
-        if (work is not { } area) return;
 
-        var spaceRight = (area.Right - _anchorCenter.X) / scaling - EdgePad;
-        var spaceLeft = (_anchorCenter.X - area.X) / scaling - EdgePad;
-        var spaceTop = (_anchorCenter.Y - area.Y) / scaling - EdgePad;
-        var spaceBottom = (area.Bottom - _anchorCenter.Y) / scaling - EdgePad;
-
-        // 屏幕内水平可用区域（相对宠物中心），悬停拉宽时用来限制展开宽度与方向
-        _allowMinX = -spaceLeft;
-        _allowMaxX = spaceRight;
-
-        // 1) 选边：默认朝右；右边放不下且左边更宽时翻到左侧
-        var need = _radius + ItemWidth / 2 + 4;
-        if (spaceRight < need && spaceLeft > spaceRight)
-        {
-            _baseAngle = Math.PI;
-            _facing = -1;
-        }
-
-        // 2) 贴边整体平移：不再把扇形转歪，而是把整条扇形往屏幕内侧推，
-        //    这样四个角落也能完整落在屏幕内，且胶囊之间的间距保持不变、不会互相遮挡
-        var (minX, maxX, minY, maxY) = FanBounds(_baseAngle, _facing, slotCount, paged);
-        var allowMinX = -spaceLeft;
-        var allowMaxX = spaceRight;
-        var allowMinY = -spaceTop;
-        var allowMaxY = spaceBottom;
-        if (minX < allowMinX) _offsetX = allowMinX - minX;
-        else if (maxX > allowMaxX) _offsetX = allowMaxX - maxX;
-        if (minY < allowMinY) _offsetY = allowMinY - minY;
-        else if (maxY > allowMaxY) _offsetY = allowMaxY - maxY;
+        var placement = RadialMenuLayout.ComputePlacement(
+            _anchorCenter.X, _anchorCenter.Y, work, scaling,
+            _radius, _halfSpan, _stepRad, slotCount, paged);
+        _baseAngle = placement.BaseAngle;
+        _facing = placement.Facing;
+        _allowMinX = placement.AllowMinX;
+        _allowMaxX = placement.AllowMaxX;
+        _offsetX = placement.OffsetX;
+        _offsetY = placement.OffsetY;
     }
 
     /// <summary>
@@ -426,42 +394,6 @@ public class FileRadialMenu : Window
         return (minX, maxX, minY, maxY);
     }
 
-    /// <summary>扇形所有槽位（含两端翻页圆点）相对宠物中心的包围盒。</summary>
-    private (double MinX, double MaxX, double MinY, double MaxY) FanBounds(double baseRad, double facing, int slotCount, bool paged)
-    {
-        double minX = double.MaxValue, maxX = double.MinValue;
-        double minY = double.MaxValue, maxY = double.MinValue;
-        for (var k = 0; k < (paged ? slotCount + 2 : slotCount); k++)
-        {
-            var slot = paged ? k - 1 : k;
-            var a = baseRad + facing * (-_halfSpan + slot * _stepRad);
-            var isBadge = slot < 0 || slot >= slotCount;
-            var r = isBadge ? _radius + BadgeExtra : _radius;
-            var x = r * Math.Cos(a);
-            var y = r * Math.Sin(a);
-            var hx = isBadge ? BadgeSize / 2 + 2 : ItemWidth / 2;
-            var hy = isBadge ? BadgeSize / 2 + 2 : ItemHeight / 2;
-            minX = Math.Min(minX, x - hx);
-            maxX = Math.Max(maxX, x + hx);
-            minY = Math.Min(minY, y - hy);
-            maxY = Math.Max(maxY, y + hy);
-        }
-        return (minX, maxX, minY, maxY);
-    }
-
-    /// <summary>水平胶囊按弧线排布时，相邻两项是否已互不重叠（横向或纵向任一方向留出空隙即可）。</summary>
-    private bool SlotsSeparated(double radius, int slotCount)
-    {
-        for (var s = 0; s < slotCount - 1; s++)
-        {
-            var a1 = -_halfSpan + s * _stepRad;
-            var a2 = a1 + _stepRad;
-            var dx = Math.Abs(radius * (Math.Cos(a2) - Math.Cos(a1)));
-            var dy = Math.Abs(radius * (Math.Sin(a2) - Math.Sin(a1)));
-            if (dy < ItemHeight + 6 && dx < ItemWidth + 6) return false;
-        }
-        return true;
-    }
 
     private double SlotLocalAngle(int slot) => -_halfSpan + slot * _stepRad;
 
@@ -877,28 +809,10 @@ public class FileRadialMenu : Window
     }
 
     /// <summary>椭圆命中检测：命中返回归一化 score（≤1），未命中返回 -1；pad 为外扩命中余量。</summary>
-    private double HitTest(Point pt, int i, double pad)
-    {
-        var w = _curWidth[i];
-        var cx = Canvas.GetLeft(_items[i]) + w / 2;
-        var cy = Canvas.GetTop(_items[i]) + ItemHeight / 2;
-        var dx = pt.X - cx;
-        var dy = pt.Y - cy;
-        var rot = _itemRotation[i];
-        var lx = dx;
-        var ly = dy;
-        if (rot != 0)
-        {
-            var cos = Math.Cos(rot);
-            var sin = Math.Sin(rot);
-            lx = dx * cos + dy * sin;
-            ly = -dx * sin + dy * cos;
-        }
-        var nx = lx / (w / 2 + pad);
-        var ny = ly / (ItemHeight / 2 + pad);
-        var score = nx * nx + ny * ny;
-        return score <= 1 ? score : -1;
-    }
+    private double HitTest(Point pt, int i, double pad) =>
+        RadialMenuLayout.HitTestEllipse(
+            pt, Canvas.GetLeft(_items[i]), Canvas.GetTop(_items[i]),
+            _curWidth[i], ItemHeight, _itemRotation[i], pad);
 
     private static Task<string[]> ReadFiles(DragEventArgs e)
     {
