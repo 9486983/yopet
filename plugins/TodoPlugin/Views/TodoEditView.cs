@@ -14,7 +14,7 @@ using yopet.UI.Components;
 namespace TodoPlugin.Views;
 
 /// <summary>新增 / 编辑待办的表单页。保存和删除由插件主体处理，页面只负责收集输入。</summary>
-public sealed class TodoEditView : UserControl
+public sealed class TodoEditView : YopetPageView
 {
     private readonly TodoItem? _existing;
     private readonly Func<TodoItem, Task<bool>> _save;
@@ -39,8 +39,6 @@ public sealed class TodoEditView : UserControl
         _save = save ?? throw new ArgumentNullException(nameof(save));
         _delete = delete;
         _t = localize ?? throw new ArgumentNullException(nameof(localize));
-
-        Width = 300;
 
         _title = new TKCode.Arc.Input
         {

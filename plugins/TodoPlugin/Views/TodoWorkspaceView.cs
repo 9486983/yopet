@@ -17,10 +17,14 @@ namespace TodoPlugin.Views;
 /// 左侧是「票据 + 尚未关联的独立邮件」混合列表，右侧是选中项的详细内容。
 /// 以 Azure DevOps 票据为准；邮件一旦关联到票据就挂在票据下，不再单独占一行。
 /// </summary>
-public sealed class TodoWorkspaceView : UserControl, IDialogPage
+public sealed class TodoWorkspaceView : YopetPageView
 {
     private const double PanelWidth = 1120;
     private const double PanelHeight = 720;
+
+    protected override double PageWidth => PanelWidth;
+
+    protected override double PageHeight => PanelHeight;
 
     private readonly Func<WorkspaceSnapshot> _load;
     private readonly Func<string, string> _t;
@@ -263,7 +267,7 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        _collapseButton = BuildGhostIconButton(LucideIconKind.Minimize2, _t("CollapseToBoard"));
+        _collapseButton = CreateIconButton(LucideIconKind.Minimize2, _t("CollapseToBoard"));
         _collapseButton.Click += async (_, _) =>
         {
             CloseSelf();
@@ -298,17 +302,13 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
         AttachedToVisualTree += (_, _) => Reload();
     }
 
-    // ── IDialogPage：由宿主 DialogPageHost 提供统一外壳 ──
+    // ── IDialogPage：由宿主 DialogPageHost 提供统一外壳（宽高由基类按 PageWidth/PageHeight 给）──
 
-    public double? PreferredWidth => PanelWidth;
+    public override LucideIconKind? Icon => LucideIconKind.ListTodo;
 
-    public double? PreferredHeight => PanelHeight;
+    public override string? Description => _t("WorkspaceDesc");
 
-    public LucideIconKind? Icon => LucideIconKind.ListTodo;
-
-    public string? Description => _t("WorkspaceDesc");
-
-    public Control? HeaderActions => _headerActions;
+    public override Control? HeaderActions => _headerActions;
 
     public bool IsOpen => TopLevel.GetTopLevel(this) is not null;
 
@@ -624,24 +624,6 @@ public sealed class TodoWorkspaceView : UserControl, IDialogPage
         desc.HorizontalAlignment = HorizontalAlignment.Center;
         stack.Children.Add(desc);
         return stack;
-    }
-
-    private static TKCode.Arc.Button BuildGhostIconButton(LucideIconKind kind, string tooltip)
-    {
-        var button = new TKCode.Arc.Button
-        {
-            Variant = ButtonVariant.Ghost,
-            Size = ControlSize.Small,
-            Width = 24,
-            Height = 24,
-            MinWidth = 0,
-            MinHeight = 0,
-            Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(12),
-            Content = WorkspaceUi.Icon(kind, 13, ArcDesignTokenKind.TextSecondary),
-        };
-        ToolTip.SetTip(button, tooltip);
-        return button;
     }
 
     private void CloseSelf()

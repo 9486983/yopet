@@ -37,7 +37,7 @@ public sealed record TodoRowData(
 /// 状态筛选项直接放在页面里；日期筛选用 DatePicker，口径是记录加入应用的日期；
 /// 行本身不响应点击，完成/编辑/更多都是右侧独立图标按钮。
 /// </summary>
-public sealed class TodoBoardView : UserControl
+public sealed class TodoBoardView : YopetPageView
 {
     private readonly Func<IReadOnlyList<TodoRowData>> _load;
     private readonly Func<string, string> _t;
@@ -87,8 +87,6 @@ public sealed class TodoBoardView : UserControl
         _openSource = openSource;
         _delete = delete;
         _expand = expand ?? (() => Task.CompletedTask);
-
-        Width = 300;
 
         _filterBar = new Grid
         {
@@ -162,7 +160,7 @@ public sealed class TodoBoardView : UserControl
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        var add = IconButton(LucideIconKind.Plus, _t("Add"));
+        var add = CreateIconButton(LucideIconKind.Plus, _t("Add"));
         add.Click += async (_, _) =>
         {
             CloseHost();
@@ -170,7 +168,7 @@ public sealed class TodoBoardView : UserControl
         };
         panel.Children.Add(add);
 
-        var import = IconButton(LucideIconKind.Inbox, _t("Import"));
+        var import = CreateIconButton(LucideIconKind.Inbox, _t("Import"));
         import.Click += async (_, _) =>
         {
             await _import();
@@ -189,7 +187,7 @@ public sealed class TodoBoardView : UserControl
             }));
 
         // 右上角放大：进入票据 + 邮件的工作区大页面
-        var expand = IconButton(LucideIconKind.Maximize2, _t("ExpandWorkspace"));
+        var expand = CreateIconButton(LucideIconKind.Maximize2, _t("ExpandWorkspace"));
         expand.Click += async (_, _) =>
         {
             CloseHost();
@@ -275,7 +273,7 @@ public sealed class TodoBoardView : UserControl
 
         if (_selectedDate is not null)
         {
-            var clear = IconButton(LucideIconKind.X, _t("AllDates"));
+            var clear = CreateIconButton(LucideIconKind.X, _t("AllDates"));
             clear.Width = 18;
             clear.Height = 18;
             clear.Click += (_, _) =>
@@ -397,14 +395,14 @@ public sealed class TodoBoardView : UserControl
             }
         }
 
-        var prev = IconButton(LucideIconKind.ChevronLeft, _t("PreviousMonth"));
+        var prev = CreateIconButton(LucideIconKind.ChevronLeft, _t("PreviousMonth"));
         prev.Click += (_, _) =>
         {
             display = display.AddMonths(-1);
             Render();
         };
 
-        var next = IconButton(LucideIconKind.ChevronRight, _t("NextMonth"));
+        var next = CreateIconButton(LucideIconKind.ChevronRight, _t("NextMonth"));
         next.Click += (_, _) =>
         {
             display = display.AddMonths(1);
@@ -414,7 +412,7 @@ public sealed class TodoBoardView : UserControl
         var today = YopetActions.Ghost(_t("TodayButton"));
         today.Click += (_, _) => pick(DateTime.Today);
 
-        var closeButton = IconButton(LucideIconKind.X, _t("Cancel"));
+        var closeButton = CreateIconButton(LucideIconKind.X, _t("Cancel"));
         closeButton.Click += (_, _) => close();
 
         var header = new Grid
@@ -669,7 +667,7 @@ public sealed class TodoBoardView : UserControl
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        var toggle = IconButton(
+        var toggle = CreateIconButton(
             data.Done ? LucideIconKind.CircleCheck : LucideIconKind.Check,
             data.Done ? _t("Reopen") : _t("Complete"));
         toggle.Click += async (_, _) =>
@@ -679,7 +677,7 @@ public sealed class TodoBoardView : UserControl
         };
         actions.Children.Add(toggle);
 
-        var edit = IconButton(LucideIconKind.Pencil, _t("Edit"));
+        var edit = CreateIconButton(LucideIconKind.Pencil, _t("Edit"));
         edit.Click += async (_, _) =>
         {
             CloseHost();
@@ -762,7 +760,7 @@ public sealed class TodoBoardView : UserControl
         string tooltip,
         IReadOnlyList<(string Header, LucideIconKind Icon, Func<Task> Action)> entries)
     {
-        var button = IconButton(kind, tooltip);
+        var button = CreateIconButton(kind, tooltip);
         var surface = new MenuSurface { Variant = MenuSurfaceVariant.Dropdown };
 
         foreach (var entry in entries)
@@ -790,24 +788,4 @@ public sealed class TodoBoardView : UserControl
         if (TopLevel.GetTopLevel(this) is Window window) window.Close();
     }
 
-    private static TKCode.Arc.Button IconButton(LucideIconKind kind, string tooltip)
-    {
-        var icon = new LucideIcon { Kind = kind, Size = 13 };
-        ArcTokens.Bind(icon, ArcGlyph.ForegroundProperty, ArcDesignTokenKind.TextSecondary);
-
-        var button = new TKCode.Arc.Button
-        {
-            Variant = ButtonVariant.Ghost,
-            Size = ControlSize.Small,
-            Content = icon,
-            Width = 24,
-            Height = 24,
-            MinWidth = 0,
-            MinHeight = 0,
-            Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(12),
-        };
-        ToolTip.SetTip(button, tooltip);
-        return button;
-    }
 }

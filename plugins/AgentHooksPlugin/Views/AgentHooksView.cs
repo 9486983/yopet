@@ -24,7 +24,7 @@ public sealed record AgentCardData(
 /// Agent 钩子看板 —— 每个助手一张小卡片：名字 + 状态点 + 一行说明 + 启停/设置按钮。
 /// 尺寸和额度看板保持一致（宽 300、内容区最高 228），不再用占满屏的表格弹窗。
 /// </summary>
-public sealed class AgentHooksView : UserControl
+public sealed class AgentHooksView : YopetPageView
 {
     private readonly Func<IReadOnlyList<AgentCardData>> _load;
     private readonly Action<string> _toggle;
@@ -44,9 +44,7 @@ public sealed class AgentHooksView : UserControl
         _openProviderSettings = openProviderSettings ?? throw new ArgumentNullException(nameof(openProviderSettings));
         _t = localize ?? throw new ArgumentNullException(nameof(localize));
 
-        Width = 300;
-
-        _body = new StackPanel { Spacing = 8 };
+        _body = new StackPanel { Spacing = SectionSpacing };
 
         var scroll = new ScrollViewer
         {
@@ -56,7 +54,7 @@ public sealed class AgentHooksView : UserControl
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
 
-        var refresh = IconButton(LucideIconKind.RefreshCw, _t("Refresh"));
+        var refresh = CreateIconButton(LucideIconKind.RefreshCw, _t("Refresh"));
         refresh.Click += (_, _) => Reload();
 
         var card = new YopetDialogCard
@@ -133,10 +131,10 @@ public sealed class AgentHooksView : UserControl
         ArcTokens.Bind(dot, Border.BackgroundProperty,
             data.Running ? ArcDesignTokenKind.Success : ArcDesignTokenKind.TextMuted);
 
-        var settings = IconButton(LucideIconKind.Settings, _t("SettingsButtonTooltip"));
+        var settings = CreateIconButton(LucideIconKind.Settings, _t("SettingsButtonTooltip"));
         settings.Click += (_, _) => _openProviderSettings(data.Id);
 
-        var toggle = IconButton(
+        var toggle = CreateIconButton(
             data.Running ? LucideIconKind.Pause : LucideIconKind.Play,
             data.Running ? _t("PauseLabel") : _t("StartLabel"));
         toggle.Click += (_, _) =>
@@ -175,26 +173,4 @@ public sealed class AgentHooksView : UserControl
         };
     }
 
-    private static TKCode.Arc.Button IconButton(LucideIconKind kind, string tooltip)
-    {
-        var icon = new LucideIcon { Kind = kind, Size = 13 };
-        ArcTokens.Bind(icon, ArcGlyph.ForegroundProperty, ArcDesignTokenKind.TextSecondary);
-
-        var button = new TKCode.Arc.Button
-        {
-            Variant = ButtonVariant.Ghost,
-            Size = ControlSize.Small,
-            Content = icon,
-            // 方形 24×24：主题的圆角按方形算，hover 背景才是正常的圆角块而不是椭圆
-            Width = 24,
-            Height = 24,
-            MinWidth = 0,
-            MinHeight = 0,
-            Padding = new Thickness(0),
-            // 24px 方形 → 圆角取一半，悬浮背景是正圆而不是小方块
-            CornerRadius = new CornerRadius(12),
-        };
-        ToolTip.SetTip(button, tooltip);
-        return button;
-    }
 }

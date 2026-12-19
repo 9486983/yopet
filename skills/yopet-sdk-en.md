@@ -567,6 +567,8 @@ await host.ShowCustomViewAsync(view, null);   // pass null when the page has its
 ```
 
 Constraints (see `docs/plugin-custom-ui-guideline.md`):
+- Plugin pages inherit `yopet.UI.Components.YopetPageView` (a `UserControl` subclass) instead of `UserControl`: default width is 300 DIP, fonts follow `AppFontFamily`, and icon-button/font-size/spacing conventions live in the base class, so pages no longer write `Width = 300`; override `PageWidth` / `PageHeight` only when a different size is needed. For `.axaml` pages use `<ui:YopetPageView xmlns:ui="clr-namespace:yopet.UI.Components;assembly=yopet.UI">` as the root;
+- All sizes are in DIP and DPI scaling is handled by Avalonia (`app.manifest` declares PerMonitorV2); the base class clamps max width/height to the screen work area;
 - The plugin csproj **must explicitly reference `Avalonia` (12.1.4)** so `.axaml` gets compiled;
 - The host does not load plugin resources via `avares://`; page instances are created by plugin factory methods;
 - Release page references after closing; otherwise hot reload unload times out.

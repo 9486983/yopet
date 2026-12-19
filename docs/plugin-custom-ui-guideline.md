@@ -199,7 +199,9 @@ public override Task InitializeAsync(IPluginHost host)
 
 | 项目 | 规范 |
 |---|---|
-| **外壳** | 一律用 `yopet.UI.Components.ArcDialogCard`。标题 + 内容 + 底部操作，别自己拼 Surface |
+| **外壳** | 一律用 `yopet.UI.Components.YopetDialogCard`。标题 + 内容 + 底部操作，别自己拼 Surface |
+| **页面基类** | 插件页面一律继承 `yopet.UI.Components.YopetPageView`（`UserControl` 派生），不要再写 `Width = 300`：默认宽 300 DIP、高度随内容；需要别的窗口尺寸时重写 `PageWidth` / `PageHeight`（如汇报页 480、工作区 1120×720），页面控件本身永远不设固定宽高。字体家族跟随 `AppFontFamily`，字号走 Arc token；图标按钮用基类 `CreateIconButton`（24×24、图标 13），正文/说明用 `CreateBodyText` / `CreateCaptionText`，间距用 `SectionSpacing` / `RowSpacing` |
+| **DPI** | 所有尺寸都是 DIP，系统缩放 125% / 150% / 200% 由 Avalonia 自动放大，页面里不要自己乘缩放系数。`app.manifest` 已声明 PerMonitorV2；`YopetPageView` 挂载和跨屏缩放变化时会按所在屏幕工作区钳制最大宽高（高缩放 / 小屏不裁切）。`.axaml` 页面把根节点从 `<UserControl>` 换成 `<ui:YopetPageView xmlns:ui="clr-namespace:yopet.UI.Components;assembly=yopet.UI">` 即可 |
 | **右上角操作** | 放进 `ArcDialogCard.HeaderActions`，只放**图标按钮**：`Variant=Ghost`、`24×24`、`MinWidth/MinHeight=0`、`CornerRadius=6`、`Padding=0`、配 `ToolTip`。不要用带文字的大按钮（Settings / Refresh 那种） |
 | **与关闭按钮对齐** | 由 `DialogChrome.CloseTop` + `ArcDialogCard.SyncChrome()` 自动完成：关闭按钮 32×32、距窗口右 6px，标题行图标按钮与它**同圆心**（`cy` 相同）、间隙同样 6px（`reservedRight = 32 + 6*2 - 1`）。一个按钮还是多个都走这套，**不要**手动调 margin |
 | **左上角操作** | 返回、面包屑之类的**前置**按钮放 `ArcDialogCard.LeadingActions`（和标题同一行、同样 24×24），不要自己往标题文本里塞箭头 |
@@ -207,7 +209,7 @@ public override Task InitializeAsync(IPluginHost host)
 | **窗口拖动** | 标题行自己处理 `BeginMoveDrag`。宿主那条透明拖拽条已默认关闭（`DialogChrome.HostDragBar=false`）—— 它会吃掉顶部点击 |
 | **加载态** | 用 `SkeletonPlaceholder.Cards(...)` / `Rows(...)`，占位高度必须等于真实内容高度，保证数据回来窗口不跳。慢 IO 才用，内存数据不要铺 |
 | **列表弹窗** | 走 `ListDialog.ShowAsync`；异步数据源若要骨架，设 `ListDialogConfig.ShowSkeleton = true` |
-| **尺寸** | 看板类宽 300、内容区 `MaxHeight` 按内容给（额度看板 268）；配置弹窗宽 420 |
+| **尺寸** | 看板类默认 300（`YopetPageView.DefaultPageWidth`）、内容区 `MaxHeight` 按内容给（额度看板 268）；配置弹窗宽 420 |
 
 ## 八、怎么扩展（额度来源 / Agent 钩子）
 

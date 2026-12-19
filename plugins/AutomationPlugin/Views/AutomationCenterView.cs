@@ -20,7 +20,7 @@ public sealed record ScriptRowView(string File, string Schedule, string Binding,
 /// 自动化中心 —— 右键菜单唯一入口。
 /// 定时程序和脚本都以行内列表展示，操作直接在行上完成。
 /// </summary>
-public sealed class AutomationCenterView : UserControl, IDialogPage
+public sealed class AutomationCenterView : YopetPageView
 {
     private readonly Func<IReadOnlyList<CenterRow>> _loadPrograms;
     private readonly Func<CenterRow, Task> _run;
@@ -80,7 +80,7 @@ public sealed class AutomationCenterView : UserControl, IDialogPage
         var programHeader = SectionTitle(_t("CenterPrograms"));
 
         // 新增程序放标题行右上角，和其他页面一样：图标按钮 + tooltip
-        _addButton = IconButton(LucideIconKind.Plus, _t("CenterAdd"));
+        _addButton = CreateIconButton(LucideIconKind.Plus, _t("CenterAdd"));
         _addButton.Click += async (_, _) => { await _add(); ReloadPrograms(); };
 
         var scriptHeader = SectionTitle(_t("CenterScripts"));
@@ -114,11 +114,11 @@ public sealed class AutomationCenterView : UserControl, IDialogPage
     // ── IDialogPage：外壳由宿主创建，页面只声明标题/图标/标题行操作 ──
     public string? Title => _t("CenterTitle");
 
-    public LucideIconKind? Icon => LucideIconKind.Bot;
+    public override LucideIconKind? Icon => LucideIconKind.Bot;
 
-    public Control? HeaderActions => _addButton;
+    public override Control? HeaderActions => _addButton;
 
-    public void AttachShell(YopetDialogCard card)
+    public override void AttachShell(YopetDialogCard card)
     {
         _shell = card;
         card.Title = Title ?? "";
@@ -168,22 +168,22 @@ public sealed class AutomationCenterView : UserControl, IDialogPage
 
         if (row.Running)
         {
-            var stop = IconButton(LucideIconKind.Square, _t("CenterStop"));
+            var stop = CreateIconButton(LucideIconKind.Square, _t("CenterStop"));
             stop.Click += async (_, _) => { await _stop(row); ReloadPrograms(); };
             buttons.Children.Add(stop);
         }
         else
         {
-            var run = IconButton(LucideIconKind.Play, _t("CenterRun"));
+            var run = CreateIconButton(LucideIconKind.Play, _t("CenterRun"));
             run.Click += async (_, _) => { await _run(row); ReloadPrograms(); };
             buttons.Children.Add(run);
         }
 
-        var edit = IconButton(LucideIconKind.Pencil, _t("CenterEdit"));
+        var edit = CreateIconButton(LucideIconKind.Pencil, _t("CenterEdit"));
         edit.Click += async (_, _) => { await _edit(row); ReloadPrograms(); };
         buttons.Children.Add(edit);
 
-        var deleteButton = IconButton(LucideIconKind.Trash2, _t("CenterDelete"));
+        var deleteButton = CreateIconButton(LucideIconKind.Trash2, _t("CenterDelete"));
         deleteButton.Click += (_, _) => AskDelete(
             buttons,
             async () => { await _deleteProgram(row); ReloadPrograms(); },
@@ -202,17 +202,17 @@ public sealed class AutomationCenterView : UserControl, IDialogPage
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        var run = IconButton(LucideIconKind.Play, _t("CenterRun"));
+        var run = CreateIconButton(LucideIconKind.Play, _t("CenterRun"));
         run.IsEnabled = !row.Running;
         run.Click += async (_, _) => { await _runScript(row); ReloadScripts(); };
         buttons.Children.Add(run);
 
-        var schedule = IconButton(LucideIconKind.Clock, _t("CenterSchedule"));
+        var schedule = CreateIconButton(LucideIconKind.Clock, _t("CenterSchedule"));
         schedule.Click += async (_, _) => { await _scheduleScript(row); ReloadScripts(); };
         buttons.Children.Add(schedule);
 
         // 官方用法：DropdownMenu.SetMenu 把任意控件变成菜单触发器（文档里的 "row more buttons"）
-        var bind = IconButton(LucideIconKind.MousePointerClick, _t("CenterBind"));
+        var bind = CreateIconButton(LucideIconKind.MousePointerClick, _t("CenterBind"));
 
         var bindSurface = new TKCode.Arc.MenuSurface
         {
@@ -245,7 +245,7 @@ public sealed class AutomationCenterView : UserControl, IDialogPage
         };
         buttons.Children.Add(bind);
 
-        var deleteButton = IconButton(LucideIconKind.Trash2, _t("CenterDelete"));
+        var deleteButton = CreateIconButton(LucideIconKind.Trash2, _t("CenterDelete"));
         deleteButton.Click += (_, _) => AskDelete(
             buttons,
             async () => { await _deleteScript(row); ReloadScripts(); },
@@ -323,29 +323,6 @@ public sealed class AutomationCenterView : UserControl, IDialogPage
 
         // 取消 / 超时关闭后恢复原来的图标按钮
         confirm.Cancelled += (_, _) => reload();
-    }
-
-    private static TKCode.Arc.Button IconButton(LucideIconKind kind, string tooltip)
-    {
-        var icon = new LucideIcon { Kind = kind, Size = 13 };
-        ArcTokens.Bind(icon, ArcGlyph.ForegroundProperty, ArcDesignTokenKind.TextSecondary);
-
-        var button = new TKCode.Arc.Button
-        {
-            Variant = ButtonVariant.Ghost,
-            Size = ControlSize.Small,
-            Content = icon,
-            // 方形 24×24：主题的圆角按方形算，hover 背景才是正常的圆角块而不是椭圆
-            Width = 24,
-            Height = 24,
-            MinWidth = 0,
-            MinHeight = 0,
-            Padding = new Thickness(0),
-            // 24px 方形 → 圆角取一半，悬浮背景是正圆而不是小方块
-            CornerRadius = new CornerRadius(12),
-        };
-        ToolTip.SetTip(button, tooltip);
-        return button;
     }
 
     private static TextBlock SectionTitle(string text)

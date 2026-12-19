@@ -23,7 +23,7 @@ using VAlign = Avalonia.Layout.VerticalAlignment;
 
 namespace EbookReaderPlugin.Views;
 
-public partial class EbookPanel : UserControl, yopet.UI.Components.IDialogPage
+public partial class EbookPanel : yopet.UI.Components.YopetPageView
 {
     private const string FontFamilyKey = "ebook.font_family";
     private const string FontSizeKey = "ebook.font_size";
@@ -49,7 +49,6 @@ public partial class EbookPanel : UserControl, yopet.UI.Components.IDialogPage
     private readonly yopet.UI.Components.YopetDialogCard _pendingShell = new();
     private yopet.UI.Components.YopetDialogCard Card => _shell ?? _pendingShell;
 
-    private const double ShelfHeight = 380;
     private const int CoverColumns = 3;
     private const int SpinesPerShelf = 6;
     private const double CoverWidth = 76;
@@ -131,14 +130,12 @@ public partial class EbookPanel : UserControl, yopet.UI.Components.IDialogPage
     private ReaderListMode _readerListMode;
 
     /// <summary>供 Avalonia XAML 编译器/设计器使用；运行时请调用带参数的构造函数。</summary>
-    // ── IDialogPage：外壳、标题行图标与操作全部交给宿主，页面不再自建卡片 ──
-    public Control? LeadingActions => _backButton;
+    // ── IDialogPage：外壳、标题行图标与操作全部交给宿主，页面不再自建卡片（宽高由基类默认 300）──
+    public override Control? LeadingActions => _backButton;
 
-    public Control? HeaderActions => _headerActions;
+    public override Control? HeaderActions => _headerActions;
 
-    public double? PreferredWidth => yopet.UI.Theme.YopetLayout.DialogWidth;
-
-    public void AttachShell(yopet.UI.Components.YopetDialogCard card)
+    public override void AttachShell(yopet.UI.Components.YopetDialogCard card)
     {
         _shell = card;
         card.Title = _pendingShell.Title;
@@ -780,7 +777,6 @@ public partial class EbookPanel : UserControl, yopet.UI.Components.IDialogPage
         CloseImageSettingsMenu();
         LibraryPanel.IsVisible = false;
         ReaderPanel.IsVisible = true;
-        Height = ShelfHeight;
         LibraryFooter.IsVisible = false;
         SettingsStrip.IsVisible = false;
         _settingsOpen = false;
@@ -843,10 +839,7 @@ public partial class EbookPanel : UserControl, yopet.UI.Components.IDialogPage
         _selectionEnd = 0;
         LibraryPanel.IsVisible = true;
         LibraryFooter.IsVisible = false;
-        // 首页固定高度：跟着内容走会被书架内容撐到整屏
-        Height = ShelfHeight;
-        
-        
+        // 固定高度写在 XAML 的 RootContent 上（380），页面控件本身不设尺寸
         // 外壳的形状/颜色/边框都属于宿主规范，页面不碰
         RootContent.Margin = new Thickness(0);
         SettingsStrip.IsVisible = false;

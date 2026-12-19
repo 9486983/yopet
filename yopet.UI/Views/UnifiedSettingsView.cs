@@ -16,7 +16,7 @@ using yopet.Views;
 namespace yopet.UI.Views;
 
 /// <summary>统一设置中心，交互控件全部使用 Arc。</summary>
-public sealed class UnifiedSettingsView : UserControl, yopet.UI.Components.IDialogPage
+public sealed class UnifiedSettingsView : YopetPageView
 {
     private string T(string key) =>
         _host.Localizer.Get($"Localization.SettingPlugin.{key}");
@@ -169,15 +169,15 @@ public sealed class UnifiedSettingsView : UserControl, yopet.UI.Components.IDial
         _host.Logger.Info($"[设置中心] 切换主题 {choice.Id}：应用 {applyMs} ms，总计 {watch.ElapsedMilliseconds} ms");
     }
 
-    // ── IDialogPage：把底部操作与图标交给宿主外壳 ──
-    public Control? Actions => _saveButton;
+    // ── IDialogPage：把底部操作与图标交给宿主外壳（宽高由基类提供默认规范）──
+    public override Control? Actions => _saveButton;
 
-    public TKCode.Arc.Icons.Lucide.LucideIconKind? Icon => TKCode.Arc.Icons.Lucide.LucideIconKind.Settings;
+    public override TKCode.Arc.Icons.Lucide.LucideIconKind? Icon => TKCode.Arc.Icons.Lucide.LucideIconKind.Settings;
 
     /// <summary>
     /// 固定高度：设置页内容多少不定，但窗口高度必须稳定 —— 太矮时第一个下拉框展开会超出窗口。
     /// </summary>
-    public double? PreferredHeight => yopet.UI.Theme.YopetLayout.DialogHeight;
+    protected override double PageHeight => yopet.UI.Theme.YopetLayout.DialogHeight;
 
     private void OnSectionChanged()
     {

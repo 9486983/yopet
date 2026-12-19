@@ -565,6 +565,8 @@ await host.ShowCustomViewAsync(view, null);   // 页面自带标题时可传 nul
 ```
 
 约束（详见 `docs/plugin-custom-ui-guideline.md`）：
+- 插件页面继承 `yopet.UI.Components.YopetPageView`（`UserControl` 派生）而不是 `UserControl`：默认宽 300 DIP、字体跟随 `AppFontFamily`、图标按钮/字号/间距等规范在基类里，不用每次写 `Width = 300`；需要别的宽高重写 `PageWidth` / `PageHeight`。`.axaml` 页面把根节点写成 `<ui:YopetPageView xmlns:ui="clr-namespace:yopet.UI.Components;assembly=yopet.UI">`；
+- 所有尺寸用 DIP，DPI 缩放由 Avalonia 自动处理（`app.manifest` 已声明 PerMonitorV2），基类会按屏幕工作区钳制最大宽高；
 - 插件 csproj **必须显式引用 `Avalonia`（12.1.4）**，`.axaml` 才会编译；
 - 宿主不按 `avares://` 加载插件资源；页面实例走 `Factory` 方法由插件创建；
 - 关闭后释放页面引用，否则热重载卸载会超时。

@@ -16,8 +16,11 @@ using yopet.UI.Components;
 namespace TodoPlugin.Views;
 
 /// <summary>处理汇报邮件的撰写页：展示已勾选条目，填写收件人 / 抄送 / 主题 / 正文，点击发送。</summary>
-public sealed class TodoReportComposeView : UserControl
+public sealed class TodoReportComposeView : YopetPageView
 {
+    /// <summary>汇报撰写页字段多，比默认弹窗宽一档。</summary>
+    protected override double PageWidth => 480;
+
     private readonly IReadOnlyList<WorkspaceEntry> _entries;
     private readonly Func<string, string> _t;
     private readonly Func<ReportEmail, Task<SendMailResult>> _send;
@@ -43,8 +46,6 @@ public sealed class TodoReportComposeView : UserControl
         _send = send ?? throw new ArgumentNullException(nameof(send));
         _onFinished = onFinished;
         _myEmail = myEmail ?? "";
-
-        Width = 480;
 
         var selectedPanel = BuildSelectedPanel();
         selectedPanel.Margin = new Thickness(0, 0, 0, 6);

@@ -152,6 +152,11 @@ public partial class PetWindow : Window
         var showHostDragBar = DialogChrome.GetHostDragBar(content);
         var buttonInset = DialogChrome.GetButtonInset(content);
 
+        // 窗口尺寸会被工作区（距离按当前屏幕 DPI 换算成 DIP）钳制；
+        // 内容如果写了比窗口更大的固定宽高，先把内容本身也收到窗口尺寸内，否则会被壳层裁掉。
+        if (!double.IsNaN(content.Width) && content.Width > width) content.Width = width;
+        if (!double.IsNaN(content.Height) && content.Height > maxHeight) content.Height = maxHeight;
+
         content.Measure(new Size(width, maxHeight));
         var measuredHeight = content.DesiredSize.Height;
         var estimatedHeight = double.IsNaN(content.Height)

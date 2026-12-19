@@ -17,7 +17,7 @@ namespace AiQuotaPlugin.Views;
 ///
 /// 视图只负责渲染，数据由插件通过 <c>load</c> 回调提供（复用同一套 Provider 查询）。
 /// </summary>
-public sealed class QuotaDashboardView : UserControl
+public sealed class QuotaDashboardView : YopetPageView
 {
     private readonly Func<Task<IReadOnlyList<QuotaCardData>>> _load;
     private readonly Func<string, string> _t;
@@ -35,9 +35,7 @@ public sealed class QuotaDashboardView : UserControl
         _load = load ?? throw new ArgumentNullException(nameof(load));
         _t = localize ?? throw new ArgumentNullException(nameof(localize));
 
-        Width = 300;
-
-        _body = new StackPanel { Spacing = 8 };
+        _body = new StackPanel { Spacing = SectionSpacing };
 
         var scroll = new ScrollViewer
         {
@@ -47,10 +45,10 @@ public sealed class QuotaDashboardView : UserControl
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
 
-        _refresh = IconButton(LucideIconKind.RefreshCw, _t("Refresh"));
+        _refresh = CreateIconButton(LucideIconKind.RefreshCw, _t("Refresh"));
         _refresh.Click += async (_, _) => await RefreshAsync();
 
-        var settings = IconButton(LucideIconKind.Settings, _t("OpenSettings"));
+        var settings = CreateIconButton(LucideIconKind.Settings, _t("OpenSettings"));
         settings.Click += (_, _) => openSettings();
 
         _card = new YopetDialogCard
@@ -365,30 +363,6 @@ public sealed class QuotaDashboardView : UserControl
     // ──────────────────────────────────────────────
     //  小工具
     // ──────────────────────────────────────────────
-
-    /// <summary>标题行用的紧凑图标按钮（Ghost，无边框无文字）。</summary>
-    private static TKCode.Arc.Button IconButton(LucideIconKind kind, string tooltip)
-    {
-        var icon = new LucideIcon { Kind = kind, Size = 13 };
-        ArcTokens.Bind(icon, ArcGlyph.ForegroundProperty, ArcDesignTokenKind.TextSecondary);
-
-        var button = new TKCode.Arc.Button
-        {
-            Variant = ButtonVariant.Ghost,
-            Size = ControlSize.Small,
-            Content = icon,
-            // 方形 24×24：主题的圆角按方形算，hover 背景才是正常的圆角块而不是椭圆
-            Width = 24,
-            Height = 24,
-            MinWidth = 0,
-            MinHeight = 0,
-            Padding = new Thickness(0),
-            // 24px 方形 → 圆角取一半，悬浮背景是正圆而不是小方块
-            CornerRadius = new CornerRadius(12),
-        };
-        ToolTip.SetTip(button, tooltip);
-        return button;
-    }
 
     private static TextBlock Muted(string text, double fontSize)
     {

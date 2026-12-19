@@ -1,5 +1,6 @@
-﻿<UserControl xmlns="https://github.com/avaloniaui"
+﻿<ui:YopetPageView xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:yopet.UI.Components;assembly=yopet.UI"
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
              xmlns:primitives="using:Avalonia.Controls.Primitives"
@@ -11,7 +12,8 @@
              PointerWheelChanged="OnReaderWheel"
              PointerPressed="OnRootSurfacePressed"
              KeyDown="OnRootKeyDown">
-      <Grid x:Name="RootContent" RowDefinitions="Auto,*,Auto">
+      <!-- 固定内容高度：书架/阅读共用同一高度，首次打开不会被书架内容撑到整屏（宽度仍由 YopetPageView 的基类规范管） -->
+      <Grid x:Name="RootContent" RowDefinitions="Auto,*,Auto" Height="380">
 
       <!-- 顶部栏 -->
       
@@ -565,4 +567,4 @@
       </Border>
     
       </Grid>
-</UserControl>
+</ui:YopetPageView>
