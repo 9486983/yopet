@@ -227,6 +227,10 @@ public sealed class PluginLifecycleManager
                 if (loaded.Plugin is IPluginLoggerAware loggerAware)
                     loggerAware.SetLogger(host.Logger.For(loaded.Plugin.GetType().Name));
 
+                // 声明式 MCP Action：扫描 [McpAction] 方法并自动注册进统一目录
+                foreach (var action in AttributedActionScanner.Discover(loaded.Plugin))
+                    host.RegisterAction(action);
+
                 var initWatch = Stopwatch.StartNew();
                 await loaded.Plugin.InitializeAsync(host).ConfigureAwait(false);
                 initWatch.Stop();
