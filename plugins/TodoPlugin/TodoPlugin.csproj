@@ -3,7 +3,6 @@
   <ItemGroup>
     <PackageReference Include="Avalonia" />
     <PackageReference Include="TKCode.Arc" />
-    <ProjectReference Include="..\..\yopet.Sdk\yopet.Sdk.csproj" />
     <ProjectReference Include="..\..\yopet.UI\yopet.UI.csproj" />
   </ItemGroup>
 

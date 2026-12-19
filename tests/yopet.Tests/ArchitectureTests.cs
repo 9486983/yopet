@@ -106,11 +106,18 @@ public class ArchitectureTests
             var projectRefs = xml.Descendants("ProjectReference")
                 .Select(reference => (string?)reference.Attribute("Include") ?? "")
                 .ToArray();
-            Assert.Contains(projectRefs, reference => reference.EndsWith("yopet.Sdk.csproj", StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(projectRefs, reference =>
+                reference.EndsWith("yopet.Sdk.csproj", StringComparison.OrdinalIgnoreCase));
             Assert.DoesNotContain(projectRefs, reference =>
                 reference.Contains("yopet.Services", StringComparison.OrdinalIgnoreCase)
-                || reference.Contains("yopet.ViewModels", StringComparison.OrdinalIgnoreCase));
+                || reference.Contains("yopet.ViewModels", StringComparison.OrdinalIgnoreCase)
+                || reference.Contains("yopet.Core", StringComparison.OrdinalIgnoreCase));
         }
+
+        // SDK 引用与插件输出管线都由 plugins/Directory.Build.* 统一提供
+        var sharedProps = XDocument.Load(Path.Combine(RepoRoot, "plugins", "Directory.Build.props"));
+        Assert.Contains(sharedProps.Descendants("ProjectReference"), reference =>
+            ((string?)reference.Attribute("Include") ?? "").EndsWith("yopet.Sdk.csproj", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

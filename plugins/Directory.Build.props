@@ -1,10 +1,14 @@
 <Project>
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
-  <!-- 插件工程共同约定：库输出 + 构建后由 Directory.Build.targets 统一复制到宿主 plugins 目录 -->
+  <!-- 插件工程共同约定：库输出 + 统一引用插件 SDK + 构建后由 Directory.Build.targets 复制到宿主 plugins 目录 -->
   <PropertyGroup>
     <IsYopetPlugin>true</IsYopetPlugin>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <YopetPluginsOutputDir>$(MSBuildThisFileDirectory)..\yopet\bin\$(Configuration)\net10.0\plugins</YopetPluginsOutputDir>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\yopet.Sdk\yopet.Sdk.csproj" />
+  </ItemGroup>
 </Project>

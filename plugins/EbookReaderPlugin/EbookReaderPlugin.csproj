@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\..\yopet.Sdk\yopet.Sdk.csproj" />
     <!-- 共用宿主的 ArcDialogCard 弹窗外壳（标题行、右上角操作区、关闭按钮对齐都在里面） -->
     <ProjectReference Include="..\..\yopet.UI\yopet.UI.csproj" />
     <!-- 插件内嵌编译型 XAML 必须显式引用 Avalonia（版本与主程序一致） -->
