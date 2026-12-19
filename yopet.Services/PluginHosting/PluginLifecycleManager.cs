@@ -101,10 +101,26 @@ public sealed class PluginLifecycleManager
                     ? PluginPermissions.None
                     : PluginPermissionAudit.Detect(dllPath);
 
+                var loadedInAssembly = 0;
+
                 foreach (var type in assembly.GetTypes())
                 {
                     if (!typeof(IPlugin).IsAssignableFrom(type) || type.IsAbstract || !type.IsClass)
                         continue;
+
+                    // 平台准入：声明不支持当前运行平台的插件不实例化、不加载
+                    var pluginAttribute = type.GetCustomAttribute<PluginAttribute>();
+                    var supportedPlatforms = pluginAttribute?.SupportedPlatforms ?? PluginPlatforms.All;
+                    if (!supportedPlatforms.SupportsCurrent())
+                    {
+                        var displayName = pluginAttribute?.Name ?? type.Name;
+                        var platformReason =
+                            $"不支持当前平台（声明: {supportedPlatforms.ToDisplayString()}，当前: {PluginPlatformsExtensions.Current.ToDisplayString()}）";
+                        _logger?.Warn($"跳过插件 [{displayName}]：{platformReason}");
+                        lock (_lock)
+                            _rejected.Add((displayName, Path.GetFileName(dllPath), platformReason));
+                        continue;
+                    }
 
                     PluginServiceProvider? pluginServices = null;
                     try
@@ -133,8 +149,7 @@ public sealed class PluginLifecycleManager
                         if (_localizer is { } localizer && plugin is IPluginLocalizerAware localizerAware)
                             localizerAware.SetLocalizer(localizer);
 
-                        var declared = plugin.GetType()
-                            .GetCustomAttribute<PluginAttribute>()?.Permissions ?? PluginPermissions.None;
+                        var declared = pluginAttribute?.Permissions ?? PluginPermissions.None;
 
                         // 元数据核验：读 dll 引用到的外部能力（不进沙箱，但能把「偷偷用」变成可判定的事）
                         var undeclared = PluginPermissionPolicy.Off == PermissionPolicy
@@ -153,7 +168,6 @@ public sealed class PluginLifecycleManager
 
                             pluginServices.Dispose();
                             pluginServices = null;
-                            context.Unload();
                             continue;
                         }
 
@@ -164,6 +178,7 @@ public sealed class PluginLifecycleManager
                                 LoadMs = loadWatch.Elapsed.TotalMilliseconds,
                                 UndeclaredPermissions = undeclared,
                             });
+                            loadedInAssembly++;
                         }
 
                         // 所有权已转移给 LoadedPlugin，避免 finally 重复释放
@@ -190,6 +205,10 @@ public sealed class PluginLifecycleManager
                         pluginServices?.Dispose();
                     }
                 }
+
+                // 整个 dll 没有任何插件被接受（平台不匹配 / 权限拒绝 / 构造失败）时回收 ALC
+                if (loadedInAssembly == 0)
+                    context.Unload();
             }
             catch (Exception ex)
             {

@@ -10,6 +10,7 @@ namespace FocusGardenPlugin;
 /// </summary>
 [Plugin("专注花园", Version = "1.0.0",
     Description = "让桌宠陪你专注：每完成一次专注，花园里就长出一棵树",
+    SupportedPlatforms = PluginPlatforms.All,
     Permissions = PluginPermissions.Ui)]
 public sealed class FocusGardenPlugin : PluginBase
 {

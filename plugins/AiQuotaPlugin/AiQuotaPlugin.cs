@@ -1,4 +1,4 @@
-﻿using AiQuotaPlugin.Ai;
+using AiQuotaPlugin.Ai;
 using AiQuotaPlugin.Providers;
 using AiQuotaPlugin.Views;
 using yopet.Core.Models;
@@ -16,6 +16,7 @@ namespace AiQuotaPlugin;
 /// </summary>
 [Plugin("额度查询", Version = "3.1.0",
     Description = "查询 DeepSeek 余额与 OpenCode Go 订阅用量，并向其它插件提供 AI 对话能力",
+    SupportedPlatforms = PluginPlatforms.All,
     Permissions = PluginPermissions.Network | PluginPermissions.Filesystem | PluginPermissions.Ui | PluginPermissions.Scheduler | PluginPermissions.Process)]
 public class AiQuotaPlugin : PluginBase
 {

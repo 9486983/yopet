@@ -1,4 +1,4 @@
-﻿using yopet.Sdk;
+using yopet.Sdk;
 
 namespace SystemUsagePlugin;
 
@@ -14,6 +14,7 @@ namespace SystemUsagePlugin;
 /// </summary>
 [Plugin("系统资源监控", Version = "1.0.0",
     Description = "鼠标悬浮在宠物上时展示 CPU 与内存占用（跨平台，无需配置）",
+    SupportedPlatforms = PluginPlatforms.All,
     Permissions = PluginPermissions.Filesystem | PluginPermissions.Ui | PluginPermissions.Scheduler)]
 public class SystemUsagePlugin : PluginBase
 {

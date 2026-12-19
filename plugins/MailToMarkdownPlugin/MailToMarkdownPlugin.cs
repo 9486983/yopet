@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using MailToMarkdownPlugin.Mail;
 using yopet.Core.Models;
 using yopet.Sdk;
@@ -6,6 +6,7 @@ using yopet.Sdk;
 namespace MailToMarkdownPlugin;
 
 [Plugin("邮件转 Markdown", Version = "1.0.0", Description = "将 EML / MSG 邮件转换为 Markdown 文档",
+    SupportedPlatforms = PluginPlatforms.All,
     Permissions = PluginPermissions.Filesystem | PluginPermissions.Ui)]
 public class MailToMarkdownPlugin : PluginBase
 {

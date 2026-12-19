@@ -1,4 +1,4 @@
-﻿using yopet.Core.Models;
+using yopet.Core.Models;
 using yopet.Sdk;
 
 namespace AgentHooksPlugin;
@@ -9,6 +9,7 @@ namespace AgentHooksPlugin;
 /// </summary>
 [Plugin("Agent 钩子", Version = "1.2.0",
     Description = "统一管理所有 AI 助手的活动监测：Reasonix、Claude Code、opencode、Alma 桌面助手",
+    SupportedPlatforms = PluginPlatforms.Windows,
     Permissions = PluginPermissions.Filesystem | PluginPermissions.Ui)]
 public class AgentHooksPlugin : PluginBase
 {

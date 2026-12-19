@@ -14,5 +14,11 @@ public class PluginAttribute : Attribute
     /// </summary>
     public PluginPermissions Permissions { get; set; } = PluginPermissions.None;
 
+    /// <summary>
+    /// 插件支持的操作系统平台。宿主启动加载前会与当前运行平台比对，不匹配则不载入。
+    /// 默认 <see cref="PluginPlatforms.All"/> 兼容未声明的旧插件；新插件请结合业务代码显式声明。
+    /// </summary>
+    public PluginPlatforms SupportedPlatforms { get; set; } = PluginPlatforms.All;
+
     public PluginAttribute(string name) => Name = name;
 }

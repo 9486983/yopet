@@ -1,4 +1,4 @@
-﻿using Automation.Programs;
+using Automation.Programs;
 using Automation.Scripts;
 using Automation.Views;
 using yopet.Core.Models;
@@ -17,6 +17,7 @@ namespace Automation;
 /// </summary>
 [Plugin("自动化", Version = "1.0.0",
     Description = "定时启停程序、按计划或宠物点击运行脚本",
+    SupportedPlatforms = PluginPlatforms.Windows,
     Permissions = PluginPermissions.Process | PluginPermissions.Filesystem | PluginPermissions.Ui | PluginPermissions.Scheduler)]
 public sealed class AutomationPlugin : PluginBase
 {

@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using Avalonia.Media;
 using yopet.Core.Models;
 using yopet.Sdk;
@@ -8,6 +8,7 @@ namespace SettingPlugin;
 
 [Plugin("设置", Version = "1.0.0",
     Description = "开机自启、动画速度、字体、主题与插件列表管理",
+    SupportedPlatforms = PluginPlatforms.All,
     Permissions = PluginPermissions.Filesystem | PluginPermissions.Process | PluginPermissions.Ui)]
 public class SettingPlugin : PluginBase
 {

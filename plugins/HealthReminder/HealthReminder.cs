@@ -1,9 +1,10 @@
-﻿using yopet.Core.Models;
+using yopet.Core.Models;
 using yopet.Sdk;
 
 namespace HealthReminder;
 
 [Plugin("健康提醒", Version = "1.0.0", Description = "久坐/用眼/喝水定时提醒，配置请在右键菜单中打开",
+    SupportedPlatforms = PluginPlatforms.All,
     Permissions = PluginPermissions.Scheduler | PluginPermissions.Ui)]
 public class HealthReminderPlugin : PluginBase
 {

@@ -1,10 +1,11 @@
-﻿using System.Threading.Channels;
+using System.Threading.Channels;
 using yopet.Core.Models;
 using yopet.Sdk;
 
 namespace ImagePickerPlugin;
 
 [Plugin("文件流转", Version = "1.0.0",
+    SupportedPlatforms = PluginPlatforms.All,
     Permissions = PluginPermissions.Filesystem | PluginPermissions.Ui)]
 public class ImagePickerPlugin : PluginBase
 {
