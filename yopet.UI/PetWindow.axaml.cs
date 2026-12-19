@@ -350,8 +350,24 @@ public partial class PetWindow : Window
     private static readonly double OrbitPlaneCos = Math.Cos(OrbitPlaneRad);
     private static readonly double OrbitPlaneSin = Math.Sin(OrbitPlaneRad);
 
-    // 变换对象一次创建、逐帧复用：每帧只写 5 个数值，不新建对象、不触发布局
-    private readonly RotateTransform _orbitTilt = new(-18);
+    // 星星自转：每次启动时在区间内随机一个角速度（度/秒），慢悠悠地转，不会快到晃眼
+    private const double OrbitSpinMinDegreesPerSecond = 80;
+    private const double OrbitSpinMaxDegreesPerSecond = 180;
+    private double _orbitSpinDegreesPerOrbit;
+    private double _orbitSpinAngle;
+    private double _lastOrbitPhase;
+
+    // 最近点（phase 0.25）和最远点（phase 0.75）都高亮闪一下：整颗星叠白色脉冲。
+    // 最远点本来压到 OrbitFarOpacity（0.35），先临时把星星透明度抬回来，闪起来才看得见。
+    private const double OrbitNearPhase = 0.25;
+    private const double OrbitFarPhase = 0.75;
+    private const double OrbitGlintWindow = 0.085;   // 高亮衰减窗口（公转相位），约 0.24 秒
+    private const double OrbitGlintMaxOpacity = 0.8; // 峰值时白色叠加层的透明度：星星明显提亮但仍是星形
+    private const double OrbitFarFlashBoost = 0.55;  // 最远点闪烁时额外抬高的透明度（叠加在 0.35 上）
+
+    // 变换对象一次创建、逐帧复用：每帧只写几个数值，不新建对象、不触发布局
+    // 星星保持正着自转（不做平面压扁 / 倾斜，保证星形始终清晰）
+    private readonly RotateTransform _orbitSpin = new();
     private readonly RotateTransform _orbitTrackTilt = new(OrbitPlaneDegrees);
     private readonly ScaleTransform _orbitScale = new(1, 1);
     private readonly TranslateTransform _orbitMove = new();
@@ -360,17 +376,32 @@ public partial class PetWindow : Window
     private void StartRingAnimation()
     {
         StopRingAnimation();
+        // 自转速率随机：度/秒 → 每次公转（OrbitPeriod）转过的角度
+        var spinDegreesPerSecond = OrbitSpinMinDegreesPerSecond
+            + Random.Shared.NextDouble() * (OrbitSpinMaxDegreesPerSecond - OrbitSpinMinDegreesPerSecond);
+        _orbitSpinDegreesPerOrbit = spinDegreesPerSecond * OrbitPeriod.TotalSeconds;
+        _orbitSpinAngle = 0;
+        _lastOrbitPhase = 0;
+        _orbitSpin.Angle = 0;
+
         // 轴心显式设为相对中心（XAML 里 0.5,0.5 会被当成绝对坐标）
         var center = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
-        OrbitStar.RenderTransformOrigin = center;
+        OrbitStarHost.RenderTransformOrigin = center;
         OrbitTrack.RenderTransformOrigin = center;
         OrbitTrack.RenderTransform = _orbitTrackTilt;
-        _orbitTransform ??= new TransformGroup { Children = new Transforms { _orbitTilt, _orbitScale, _orbitMove } };
-        OrbitStar.RenderTransform = _orbitTransform;
-        _orbitTimeline = MotionKit.StartClock(OrbitStar, OrbitPeriod, StepOrbit);
+        // 变换顺序（从先到后）：自转 → 近大远小 → 位移（星星不倾斜）
+        _orbitTransform ??= new TransformGroup
+        {
+            Children = new Transforms { _orbitSpin, _orbitScale, _orbitMove },
+        };
+        OrbitStarHost.RenderTransform = _orbitTransform;
+        _orbitTimeline = MotionKit.StartClock(OrbitStarHost, OrbitPeriod, StepOrbit);
     }
 
-    /// <summary>公转一帧：phase 0..1 → 椭圆轨道位置（整体倾斜 OrbitPlaneDegrees） + 近大远小（深度 = sin 相位）。</summary>
+    /// <summary>
+    /// 公转一帧：phase 0..1 → 椭圆轨道位置（整体倾斜 OrbitPlaneDegrees） + 近大远小（深度 = sin 相位）
+    /// + 自转（按推进的公转相位换算时间增量累加角度）+ 最近 / 最远点高亮。
+    /// </summary>
     private void StepOrbit(double phase)
     {
         var angle = phase * 2 * Math.PI;
@@ -384,7 +415,31 @@ public partial class PetWindow : Window
         var scale = OrbitFarScale + (OrbitNearScale - OrbitFarScale) * near;
         _orbitScale.ScaleX = scale;
         _orbitScale.ScaleY = scale;
-        OrbitStar.Opacity = OrbitFarOpacity + (OrbitNearOpacity - OrbitFarOpacity) * near;
+
+        // 自转：公转一圈 phase 从 1 回到 0，这里按相位差换算出本帧推进的时间比例
+        var phaseDelta = phase - _lastOrbitPhase;
+        if (phaseDelta < 0) phaseDelta += 1;
+        _lastOrbitPhase = phase;
+        _orbitSpinAngle += phaseDelta * _orbitSpinDegreesPerOrbit;
+        _orbitSpin.Angle = _orbitSpinAngle % 360;
+
+        // 最近 / 最远点高亮：smoothstep 淡入淡出，整颗星星提亮一下。
+        // 最远点基础透明度很低（0.35），闪烁时把它抬起来，否则白色叠加层也跟着变淡看不见。
+        var nearPulse = GlintPulse(phase, OrbitNearPhase);
+        var farPulse = GlintPulse(phase, OrbitFarPhase);
+        var baseOpacity = OrbitFarOpacity + (OrbitNearOpacity - OrbitFarOpacity) * near;
+        OrbitStarHost.Opacity = Math.Min(1.0, baseOpacity + farPulse * OrbitFarFlashBoost);
+        OrbitStarGlint.Opacity = Math.Max(nearPulse, farPulse) * OrbitGlintMaxOpacity;
+    }
+
+    /// <summary>相位脉冲：离 center 越近越亮（0..1，smoothstep），窗口外为 0；相位是环形的。</summary>
+    private static double GlintPulse(double phase, double center)
+    {
+        var distance = Math.Abs(phase - center);
+        if (distance > 0.5) distance = 1 - distance;
+        if (distance >= OrbitGlintWindow) return 0;
+        var t = 1 - distance / OrbitGlintWindow;
+        return t * t * (3 - 2 * t);
     }
 
     private void StopRingAnimation()
@@ -394,7 +449,9 @@ public partial class PetWindow : Window
         _orbitTimeline = null;
         _orbitMove.X = 0;
         _orbitMove.Y = 0;
-        OrbitStar.Opacity = 1;
+        _orbitSpin.Angle = 0;
+        OrbitStarHost.Opacity = 1;
+        OrbitStarGlint.Opacity = 0;
     }
 
     private void OnCancelTaskPointerPressed(object? sender, PointerPressedEventArgs e)

@@ -143,14 +143,27 @@
                Width="18" Height="4.8"
                HorizontalAlignment="Center" VerticalAlignment="Center"
                IsHitTestVisible="False" />
-      <!-- 公转的五角星（不拦截点击）：每帧只改 RenderTransform 数值，不触发布局、不新建对象 -->
-      <Path x:Name="OrbitStar"
+      <!-- 公转的五角星容器（不拦截点击）：每帧只改 RenderTransform 数值，不触发布局、不新建对象。
+           星星保持正立自转：自转 → 近大远小 → 位移（不做倾斜/压扁，保证星形清晰）。 -->
+      <Grid x:Name="OrbitStarHost"
             Width="12" Height="12"
-            Data="M 6,0 L 7.528,3.897 L 11.706,4.146 L 8.473,6.803 L 9.527,10.854 L 6,8.6 L 2.473,10.854 L 3.527,6.803 L 0.294,4.146 L 4.472,3.897 Z"
-            Fill="{arc:ArcDesignTokenResource Accent}"
-            Stretch="None"
             HorizontalAlignment="Center" VerticalAlignment="Center"
-            IsHitTestVisible="False" />
+            IsHitTestVisible="False">
+        <Path x:Name="OrbitStar"
+              Width="12" Height="12"
+              Data="M 6,0 L 7.528,3.897 L 11.706,4.146 L 8.473,6.803 L 9.527,10.854 L 6,8.6 L 2.473,10.854 L 3.527,6.803 L 0.294,4.146 L 4.472,3.897 Z"
+              Fill="{arc:ArcDesignTokenResource Accent}"
+              Stretch="None" />
+        <!-- 公转到最近 / 最远位置时整颗星星高亮闪一下：与星星同形状的白色叠加层，随透明度脉冲淡入淡出 -->
+        <Path x:Name="OrbitStarGlint"
+              Width="12" Height="12"
+              Data="M 6,0 L 7.528,3.897 L 11.706,4.146 L 8.473,6.803 L 9.527,10.854 L 6,8.6 L 2.473,10.854 L 3.527,6.803 L 0.294,4.146 L 4.472,3.897 Z"
+              Fill="#FFFFFFFF"
+              Stretch="None"
+              HorizontalAlignment="Left" VerticalAlignment="Top"
+              Opacity="0"
+              IsHitTestVisible="False" />
+      </Grid>
     </Grid>
 
     <!-- 宠物主体 -->
@@ -158,6 +171,7 @@
             Width="100" Height="100"
             CornerRadius="50"
             Background="Transparent"
+            Cursor="Hand"
             PointerPressed="OnPetPointerPressed"
             ContextRequested="OnPetContextRequested">
       <controls:SpritesheetView x:Name="PetSprite"
@@ -168,7 +182,8 @@
                                 Columns="{Binding AnimColumns}"
                                 Width="80" Height="80"
                                 HorizontalAlignment="Center"
-                                VerticalAlignment="Center" />
+                                VerticalAlignment="Center"
+                                Cursor="Hand" />
     </Border>
 
   </Grid>
