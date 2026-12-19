@@ -879,6 +879,29 @@
       "InfoLastEvent": "Last event",
       "NoBaselineShort": "Not captured",
       "StatusWaitingVpnIp": "Waiting for the VPN interface IP..."
+    },
+    "FocusGardenPlugin": {
+      "Name": "Focus Garden",
+      "MinutesLabel": "Focus length (minutes)",
+      "MinutesDesc": "Every completed focus session plants one tree in your garden (5–90 minutes)",
+      "Group": "Focus Garden",
+      "ActionName": "Start focusing",
+      "ActionDesc": "Let your pet focus with you, then plant a tree in the garden",
+      "GardenActionName": "Visit my garden",
+      "GardenActionDesc": "See planted trees and total focus minutes",
+      "BusyTitle": "🌱 Focusing",
+      "BusyMsg": "A focus session is already running — finish it first~",
+      "StartTitle": "🌱 Focus started",
+      "StartMsg": "I'll stay quietly with you for {0} minutes. Finish and I'll plant a tree!",
+      "DoneTitle": "🌳 Focus complete",
+      "DoneMsg": "Awesome! Your garden now has {0} trees~",
+      "MilestoneTitle": "🎉 Garden milestone",
+      "MilestoneMsg": "{0} trees planted — this little one is practically living in a forest!",
+      "CancelledTitle": "🍃 Focus stopped",
+      "CancelledMsg": "That's okay, take a rest and try again later~",
+      "GardenTitle": "🌳 My focus garden",
+      "GardenEmpty": "The garden is still empty — start a focus session!",
+      "GardenStats": "{0} trees total | {1} today | {2} focus minutes"
     }
   }
 }

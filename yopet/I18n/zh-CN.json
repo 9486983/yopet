@@ -879,6 +879,29 @@
       "InfoLastEvent": "最近事件",
       "NoBaselineShort": "尚未记录",
       "StatusWaitingVpnIp": "等待连接VPN获取IP..."
+    },
+    "FocusGardenPlugin": {
+      "Name": "专注花园",
+      "MinutesLabel": "专注时长（分钟）",
+      "MinutesDesc": "每完成一次专注，宠物会在花园里为你种下一棵树（5–90 分钟）",
+      "Group": "专注花园",
+      "ActionName": "开始专注",
+      "ActionDesc": "让宠物陪你专注一段时间，结束后花园长出一棵树",
+      "GardenActionName": "看看我的花园",
+      "GardenActionDesc": "查看已经种下的树和累计专注时长",
+      "BusyTitle": "🌱 正在专注中",
+      "BusyMsg": "上一次专注还没结束呢，先专心把手头的事做完吧～",
+      "StartTitle": "🌱 专注开始",
+      "StartMsg": "接下来 {0} 分钟我会安静陪着你，专注完成就种一棵树！",
+      "DoneTitle": "🌳 专注完成",
+      "DoneMsg": "太棒啦！花园里现在一共有 {0} 棵树～",
+      "MilestoneTitle": "🎉 花园里程碑",
+      "MilestoneMsg": "已经种下 {0} 棵树啦，小家伙都快住进森林里了！",
+      "CancelledTitle": "🍃 专注中断",
+      "CancelledMsg": "没关系，休息一下，下次再一起加油～",
+      "GardenTitle": "🌳 我的专注花园",
+      "GardenEmpty": "花园还是空地呢，开始一次专注吧！",
+      "GardenStats": "累计 {0} 棵树｜今天 {1} 棵｜专注 {2} 分钟"
     }
   }
 }
