@@ -11,6 +11,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using EbookReaderPlugin.Core;
@@ -28,7 +29,6 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
     private const string FontFamilyKey = "ebook.font_family";
     private const string FontSizeKey = "ebook.font_size";
     private const string LineSpacingKey = "ebook.line_spacing";
-    private const string ThemeKey = "ebook.theme";
     private const string ShelfModeKey = "ebook.shelf_mode";
     private const string PageOpacityKey = "ebook.page_opacity";
     private const string CloseOnOutsideClickKey = "ebook.close_on_outside_click";
@@ -107,7 +107,6 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
     private bool _suppressImageMenu;
     private bool _suppressImageSettings;
     private string? _fontFamilyName;
-    private int _themeIndex;
     private int _shelfMode;
     private bool _busy;
     private bool _paginating;
@@ -222,6 +221,7 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         LoadSettings();
         ApplyLocalization();
         ApplyTheme();
+        ActualThemeVariantChanged += OnActualThemeVariantChanged;
 
         _host.LanguageChanged += OnLanguageChanged;
     }
@@ -329,10 +329,6 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         var family = _host.GetConfig(FontFamilyKey);
         if (!string.IsNullOrWhiteSpace(family))
             _fontFamilyName = family.Trim();
-
-        var theme = _host.GetConfig(ThemeKey);
-        if (int.TryParse(theme, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedTheme))
-            _themeIndex = Math.Clamp(parsedTheme, 0, 2);
 
         var opacity = _host.GetConfig(PageOpacityKey);
         if (double.TryParse(opacity, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedOpacity))
@@ -471,7 +467,6 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         FontLabelText.Text = L("FontLabel", "字体");
         FontSizeLabelText.Text = L("FontSizeLabel", "字号");
         LineSpacingLabelText.Text = L("LineSpacingLabel", "行距");
-        ThemeLabelText.Text = L("ThemeLabel", "主题");
         ShowImagesLabel.Text = L("ShowImagesLabel", "展示图片");
         GrayscaleImagesLabel.Text = L("GrayscaleImagesLabel", "默认黑白");
         UpdateCloseOnOutsideButton();
@@ -548,13 +543,6 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
                 _ => "1.7",
             };
 
-            ThemeSelect.ItemsSource = new[]
-            {
-                new SelectOption(0, L("ThemePaper", "纸黄")),
-                new SelectOption(1, L("ThemeWhite", "白纸")),
-                new SelectOption(2, L("ThemeNight", "夜间")),
-            };
-            ThemeSelect.SelectedValue = _themeIndex;
             UpdateImageSettingsButtons();
         }
         finally
@@ -621,32 +609,46 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
 
     private void ApplyTheme()
     {
-        var (background, foreground) = _themeIndex switch
-        {
-            1 => ("#FFFFFF", "#23252A"),
-            2 => ("#1B1D22", "#D6D0C4"),
-            _ => ("#FFFDF8", "#2B2620"),
-        };
+        // 不设插件自己的主题：正文背景 / 文字颜色直接跟 Settings 页同一个主题表面（YopetSurface 用的
+        // SurfaceRaised），外壳与正文同色，不会有色差；切换 App 主题时 ActualThemeVariantChanged 刷新。
+        var isDark = ActualThemeVariant == ThemeVariant.Dark;
+        var pageColor = GetArcThemeColor(ArcDesignTokenKind.SurfaceRaised, isDark ? "#1F2025" : "#FFFFFF");
+        var foregroundColor = GetArcThemeColor(ArcDesignTokenKind.Foreground, isDark ? "#F5F5F5" : "#23252A");
+        var zoneBrush = new SolidColorBrush(
+            GetArcThemeColor(ArcDesignTokenKind.TextSecondary, isDark ? "#8A8F9A" : "#8B6B3E"));
 
-        var pageColor = Color.Parse(background);
-        var foregroundColor = Color.Parse(foreground);
         var foregroundBrush = new SolidColorBrush(foregroundColor);
         var alpha = (byte)Math.Round(Math.Clamp(_pageOpacity, 0.1, 1.0) * 255);
-        // 纸张色只涂「阅读页」，**绝不涂外壳**：外壳的背景由 Arc token 决定（深色主题就应该是深的）。
-        // 之前把纸张色刷到 Card 上，退出阅读后整个书架变成纸白色，和 App 主题脱节。
         PageFrame.Background = _document is null
             ? Brushes.Transparent
             : new SolidColorBrush(Color.FromArgb(alpha, pageColor.R, pageColor.G, pageColor.B));
         PageFrame.BorderThickness = new Thickness(0);
         PageFrame.CornerRadius = new CornerRadius(0);
         PageText.Foreground = foregroundBrush;
+        PageChapterHeading.Foreground = foregroundBrush;
         PageText.SelectionBrush = CreateSelectionBrush();
 
-        var zoneBrush = Brush.Parse(_themeIndex == 2 ? "#8A8F9A" : "#8B6B3E");
         LeftZoneHint.Foreground = zoneBrush;
         RightZoneHint.Foreground = zoneBrush;
         UpdateOpacityText();
     }
+
+    private Color GetArcThemeColor(ArcDesignTokenKind kind, string fallback)
+    {
+        try
+        {
+            var color = ArcTokens.GetColor(this, kind);
+            if (color.A > 0)
+                return color;
+        }
+        catch
+        {
+        }
+
+        return Color.Parse(fallback);
+    }
+
+    private void OnActualThemeVariantChanged(object? sender, EventArgs e) => ApplyTheme();
 
     private IBrush CreateSelectionBrush()
     {
@@ -1681,27 +1683,6 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         _lineSpacing = Math.Clamp(spacing, 1.4, 2.0);
         SaveSetting(LineSpacingKey, _lineSpacing.ToString(CultureInfo.InvariantCulture));
         ApplyTypographyAndRepaginate();
-    }
-
-    private void OnThemeChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (_suppressSettings)
-            return;
-
-        var value = ThemeSelect.SelectedValue;
-        if (value is null)
-            return;
-
-        var index = value switch
-        {
-            int intValue => intValue,
-            _ when int.TryParse(value.ToString(), out var parsed) => parsed,
-            _ => 0,
-        };
-
-        _themeIndex = Math.Clamp(index, 0, 2);
-        SaveSetting(ThemeKey, _themeIndex.ToString(CultureInfo.InvariantCulture));
-        ApplyTheme();
     }
 
     private void OnRootKeyDown(object? sender, KeyEventArgs e)

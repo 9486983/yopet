@@ -304,19 +304,6 @@
                           SelectionChanged="OnLineSpacingChanged" />
             </Grid>
 
-            <Grid ColumnDefinitions="56,*">
-              <TextBlock x:Name="ThemeLabelText"
-                         Text="主题"
-                         FontSize="{arc:ArcDesignTokenResource TypeXS}"
-                         Foreground="{arc:ArcDesignTokenResource TextSecondary}"
-                         VerticalAlignment="Center" />
-              <arc:Select x:Name="ThemeSelect"
-                          Grid.Column="1"
-                          HorizontalAlignment="Stretch"
-                          Size="Small"
-                          SelectionChanged="OnThemeChanged" />
-            </Grid>
-
             <TextBlock x:Name="PageOpacityText"
                        Text="窗体透明度 90% · Ctrl + 滚轮调整"
                        FontSize="{arc:ArcDesignTokenResource TypeXS}"
