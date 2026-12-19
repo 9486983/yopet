@@ -1,5 +1,6 @@
 using yopet.Platform;
 using yopet.Composition;
+using yopet.Services.Configuration;
 using yopet.Services.PluginHosting;
 using yopet.Services.Scheduling;
 using Avalonia;
@@ -101,7 +102,7 @@ public partial class App : Application
             // 权限准入：Block 策略下，声明之外还引用进程/文件/网络的插件不会被加载
             pluginLoader.PermissionPolicy = yopet.Services.PluginHosting.PluginPermissionPolicyExtensions.Parse(
                 pluginHost.GetConfig("st_permission_policy") ?? config.PluginPermissionPolicy);
-            pluginLoader.LoadFromDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "plugins"));
+            pluginLoader.LoadFromDirectory(AppPaths.PluginDirectory);
             var pluginInitTask = pluginLoader.InitializeAllAsync(pluginHost);
 
             // ── 启动全局定时任务调度器（主程序与所有插件共用，Quartz.NET） ──
@@ -140,10 +141,8 @@ public partial class App : Application
                 $"冷启动完成：{startupMs:F0} ms（插件 {pluginHost.LoadedPlugins.Count} 个，动作 {pluginHost.PluginActions.Count} 个）");
             try
             {
-                var dir = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "yopet");
-                Directory.CreateDirectory(dir);
-                File.AppendAllText(Path.Combine(dir, "startup.log"),
+                Directory.CreateDirectory(AppPaths.UserDataDirectory);
+                File.AppendAllText(AppPaths.StartupLogFile,
                     $"{DateTime.Now:O}\t{startupMs:F0}ms\tplugins={pluginHost.LoadedPlugins.Count}" +
                     $"\tactions={pluginHost.PluginActions.Count}{Environment.NewLine}");
             }

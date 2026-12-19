@@ -1,6 +1,7 @@
 using yopet.Services.DependencyInjection;
 using yopet.Core.Interfaces;
 using yopet.Core.Models;
+using yopet.Services.Configuration;
 
 namespace yopet.Services.Petdex;
 
@@ -12,8 +13,8 @@ public class PetdexService : IPetdexService
 {
     private static readonly string[] Roots =
     [
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex", "pets"),
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".petdex", "pets"),
+        Path.Combine(AppPaths.HomeDirectory, ".codex", "pets"),
+        Path.Combine(AppPaths.HomeDirectory, ".petdex", "pets"),
     ];
 
     /// <summary>获取本地已安装的所有宠物 ID（去重）</summary>

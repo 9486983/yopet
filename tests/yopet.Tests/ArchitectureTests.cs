@@ -121,6 +121,33 @@ public class ArchitectureTests
     }
 
     [Fact]
+    public void Host_paths_are_centralized_in_AppPaths()
+    {
+        Assert.EndsWith(Path.Combine("yopet", "config.json"), AppPaths.ConfigFile);
+        Assert.EndsWith(Path.Combine("yopet", "logs"), AppPaths.LogsDirectory);
+        Assert.EndsWith("plugins", AppPaths.PluginDirectory);
+
+        var hostRoots = new[]
+        {
+            Path.Combine(RepoRoot, "yopet"),
+            Path.Combine(RepoRoot, "yopet.Services"),
+        };
+        var appPathsFile = Path.Combine(RepoRoot, "yopet.Services", "Configuration", "AppPaths.cs");
+
+        foreach (var file in hostRoots
+                     .SelectMany(root => Directory.GetFiles(root, "*.cs", SearchOption.AllDirectories))
+                     .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
+                                    && !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
+                                    && !string.Equals(path, appPathsFile, StringComparison.OrdinalIgnoreCase)))
+        {
+            var text = File.ReadAllText(file);
+            Assert.DoesNotContain("SpecialFolder.LocalApplicationData", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("SpecialFolder.ApplicationData", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("SpecialFolder.UserProfile", text, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void App_platform_adapters_live_under_platform_folder()
     {
         var appDir = Path.Combine(RepoRoot, "yopet");

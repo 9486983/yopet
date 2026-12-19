@@ -21,11 +21,8 @@ namespace yopet.Services.Configuration;
 [AutoRegister]
 public sealed class ConfigService : IConfigService, IDisposable
 {
-    private static readonly string ConfigDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "yopet");
-
-    private static readonly string ConfigPath = Path.Combine(ConfigDir, "config.json");
+    private static readonly string ConfigDir = AppPaths.ConfigDirectory;
+    private static readonly string ConfigPath = AppPaths.ConfigFile;
 
     /// <summary>合并写入的等待窗口（毫秒）。</summary>
     private const int FlushDelayMs = 250;

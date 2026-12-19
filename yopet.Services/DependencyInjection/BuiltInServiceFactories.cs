@@ -1,4 +1,5 @@
 using yopet.Sdk;
+using yopet.Services.Configuration;
 using yopet.Services.Localization;
 using yopet.Services.Logging;
 
@@ -13,9 +14,7 @@ internal static class BuiltInServiceFactories
     /// </summary>
     [AutoRegisterFactory(typeof(IPluginLogger))]
     public static IPluginLogger CreateHostLogger() => new PluginLogger(
-        new LoggerService(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "yopet", "logs")),
+        new LoggerService(AppPaths.LogsDirectory),
         "Host");
 
     [AutoRegisterFactory(typeof(ILocalizer))]

@@ -1,15 +1,14 @@
 ﻿using Avalonia;
 using System;
 using System.IO;
+using yopet.Services.Configuration;
 using yopet.UI;
 
 namespace yopet;
 
 class Program
 {
-    private static readonly string CrashLogPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-        ".petdex", "crash.log");
+    private static readonly string CrashLogPath = AppPaths.CrashLogFile;
 
     /// <summary>
     /// 进程启动时刻（用于记录冷启动到首窗口的耗时）。
