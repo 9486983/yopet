@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -95,28 +95,12 @@ public sealed class UnifiedSettingsView : YopetPageView
     private void ReloadSections(bool preserveSelection = false)
     {
         var selectedKey = preserveSelection ? _currentItem?.Section.Key : null;
+        var ordered = SettingsSectionPlanner.Order(_host.PluginConfigSections);
         _sections.Clear();
+        _sections.AddRange(ordered.Select(section => new SectionItem(section)));
 
-        foreach (var section in _host.PluginConfigSections.Where(s => !s.HideFromSettings))
-            _sections.Add(new SectionItem(section));
-
-        var ordered = _sections
-            .OrderByDescending(item => item.Section.Key == "setting")
-            .ThenBy(item => item.Section.PluginName ?? "", StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(item => item.Section.Title, StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
-
-        _sections.Clear();
-        _sections.AddRange(ordered);
-
-        var defaultIndex = _sections.FindIndex(item => item.Section.Key == "setting");
-        if (defaultIndex < 0 && _sections.Count > 0) defaultIndex = 0;
-
-        var selectedIndex = string.IsNullOrEmpty(selectedKey)
-            ? defaultIndex
-            : _sections.FindIndex(item =>
-                string.Equals(item.Section.Key, selectedKey, StringComparison.OrdinalIgnoreCase));
-        if (selectedIndex < 0) selectedIndex = defaultIndex;
+        var selectedIndex = SettingsSectionPlanner.ResolveSelection(
+            _sections.Select(item => item.Section).ToList(), selectedKey);
 
         _selector.IsEnabled = _sections.Count > 0;
         _suppressSelection = true;
@@ -398,7 +382,7 @@ public sealed class UnifiedSettingsView : YopetPageView
                     Label = field.Label, Description = description,
                     Placeholder = field.Placeholder ?? "*/10 * * * *",
                     Text = currentValue,
-                    Presets = (field.CronPresets ?? DefaultCronPresets())
+                    Presets = (field.CronPresets ?? SettingsSectionPlanner.DefaultCronPresets())
                         .Select(option => new SelectOption(option.Value, option.Label))
                         .ToArray(),
                 };
@@ -482,14 +466,6 @@ public sealed class UnifiedSettingsView : YopetPageView
         return true;
     }
 
-    private static List<PluginConfigOption> DefaultCronPresets() =>
-    [
-        new() { Label = "Every 5 minutes", Value = "*/5 * * * *" },
-        new() { Label = "Every 10 minutes", Value = "*/10 * * * *" },
-        new() { Label = "Every hour", Value = "0 * * * *" },
-        new() { Label = "Every day at 9", Value = "0 9 * * *" },
-        new() { Label = "Every Monday at 9", Value = "0 9 * * 1" },
-    ];
 
     private sealed record SectionItem(PluginConfigSection Section)
     {
