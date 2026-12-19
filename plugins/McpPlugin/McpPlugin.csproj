@@ -1,20 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
-  </PropertyGroup>
-
   <ItemGroup>
     <ProjectReference Include="..\..\yopet.Sdk\yopet.Sdk.csproj" />
   </ItemGroup>
-
-  <Target Name="CopyToPlugins" AfterTargets="Build">
-    <MakeDir Directories="..\..\yopet\bin\$(Configuration)\net10.0\plugins" />
-    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
-          DestinationFolder="..\..\yopet\bin\$(Configuration)\net10.0\plugins" />
-  </Target>
 
 </Project>

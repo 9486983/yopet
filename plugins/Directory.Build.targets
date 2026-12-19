@@ -1,0 +1,9 @@
+<Project>
+  <!-- 所有插件共享的构建产物复制管线：新增插件无需再复制 CopyToPlugins Target -->
+  <Target Name="CopyToPlugins" AfterTargets="Build"
+          Condition="'$(IsYopetPlugin)' == 'true' and '$(SkipPluginCopy)' != 'true'">
+    <MakeDir Directories="$(YopetPluginsOutputDir)" />
+    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
+          DestinationFolder="$(YopetPluginsOutputDir)" />
+  </Target>
+</Project>

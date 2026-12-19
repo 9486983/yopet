@@ -1,19 +1,16 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="12.1.4" />
-    <PackageReference Include="Lang.Avalonia" Version="12.1.1.2" />
-    <PackageReference Include="SkiaSharp" Version="3.119.4" />
-    <PackageReference Include="TKCode.Arc" Version="0.4.0-preview.1" />
-    <PackageReference Include="TKCode.Arc.Fonts" Version="0.4.0-preview.1" />
-    <PackageReference Include="TKCode.Arc.Icons.Lucide" Version="0.4.0-preview.1" />
-    <PackageReference Include="TKCode.Arc.Special" Version="0.4.0-preview.1" />
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Lang.Avalonia" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="TKCode.Arc" />
+    <PackageReference Include="TKCode.Arc.Fonts" />
+    <PackageReference Include="TKCode.Arc.Icons.Lucide" />
+    <PackageReference Include="TKCode.Arc.Special" />
   </ItemGroup>
 
   <ItemGroup>

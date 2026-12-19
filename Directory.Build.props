@@ -1,5 +1,11 @@
-﻿<Project>
+<Project>
+  <!-- 解决方案级通用构建属性：所有工程共享同一目标框架/语言/可空性配置 -->
   <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
     <NuGetAudit>false</NuGetAudit>
+    <Deterministic>true</Deterministic>
   </PropertyGroup>
 </Project>

@@ -1,17 +1,11 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\yopet.Core\yopet.Core.csproj" />
     <ProjectReference Include="..\yopet.Sdk\yopet.Sdk.csproj" />
-    <PackageReference Include="Lang.Avalonia" Version="12.1.1.2" />
+    <PackageReference Include="Lang.Avalonia" />
     <!-- 插件容器需要 ActivatorUtilities；此前是经 Quartz 传递引用的，移除 Quartz 后必须显式声明 -->
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
   </ItemGroup>
-
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-  </PropertyGroup>
 
 </Project>
