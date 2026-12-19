@@ -1,3 +1,4 @@
+using yopet.Services.DependencyInjection;
 using Avalonia.Controls;
 using yopet.Core.Interfaces;
 using yopet.Core.Models;
@@ -10,6 +11,7 @@ namespace yopet.Services;
 /// 插件宿主实现 —— 插件通过此对象与主程序交互。
 /// 本类只做门面与 UI 回调接线，状态/队列/会话/设置分别由 <see cref="PluginHosting"/> 下的协作者承载。
 /// </summary>
+[AutoRegister]
 public class PluginHostImpl : IPluginHost,
     IPluginServices, IPluginActionRegistry, IPluginConfigHost,
     IPetSurface, IPluginDialogHost, IPluginSessionHost, IHostSettings,

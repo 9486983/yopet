@@ -1,9 +1,11 @@
+using yopet.Services.DependencyInjection;
 using Avalonia.Threading;
 using yopet.Core.Interfaces;
 
 namespace yopet.Services;
 
 /// <summary>Avalonia 调度器实现 —— UI 线程调度的唯一入口，接口语义见 <see cref="IDispatcherService"/>。</summary>
+[AutoRegister]
 public class AvaloniaDispatcherService : IDispatcherService
 {
     public bool CheckAccess() => Dispatcher.UIThread.CheckAccess();

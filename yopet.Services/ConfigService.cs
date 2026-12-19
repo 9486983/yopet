@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+using yopet.Services.DependencyInjection;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using yopet.Core.Interfaces;
 using yopet.Core.Models;
@@ -17,6 +18,7 @@ namespace yopet.Services;
 ///   - <see cref="Save"/> 仍然同步立即落盘，供设置页/宿主显式保存使用；
 ///   - 插件值读写与序列化共用一把锁，插件热重载在后台线程初始化期间也能安全读写。
 /// </summary>
+[AutoRegister]
 public sealed class ConfigService : IConfigService, IDisposable
 {
     private static readonly string ConfigDir = Path.Combine(

@@ -1,3 +1,4 @@
+using yopet.Services.DependencyInjection;
 using yopet.Core.Interfaces;
 using yopet.Core.Models;
 
@@ -6,6 +7,7 @@ namespace yopet.Services;
 /// <summary>
 /// Petdex 宠物加载器 —— 扫描本地 ~/.codex/pets/ 和 ~/.petdex/pets/
 /// </summary>
+[AutoRegister]
 public class PetdexService : IPetdexService
 {
     private static readonly string[] Roots =

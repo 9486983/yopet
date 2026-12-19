@@ -12,6 +12,7 @@ using System.Runtime.CompilerServices;
 using yopet.Core.Interfaces;
 using yopet.Sdk;
 using yopet.Services;
+using yopet.Services.DependencyInjection;
 using yopet.ViewModels;
 using yopet.UI;
 
@@ -37,27 +38,9 @@ public partial class App : Application
             // ── 构建 DI 容器 ──
             var services = new ServiceCollection();
 
-            // 基础设施（Singleton）
-            services.AddSingleton<IConfigService, ConfigService>();
-            services.AddSingleton<IDispatcherService, AvaloniaDispatcherService>();
-            services.AddSingleton<IPetdexService, PetdexService>();
-            // 日志写到用户数据目录：安装目录（Program Files）通常不可写，
-            // 之前写 plugins/logs 会导致装到 Program Files 后日志静默失效。
-            services.AddSingleton<IPluginLogger>(_ => new PluginLogger(
-                new LoggerService(Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "yopet", "logs")),
-                "Host"));
-            services.AddSingleton<ILocalizer>(_ => new Localizer());
-            services.AddSingleton<ISchedulerService, SchedulerService>();
-            services.AddSingleton<IPluginScheduler, PluginScheduler>();
-            services.AddSingleton<PluginEventBus>();
-            services.AddSingleton<IEventBus>(sp => sp.GetRequiredService<PluginEventBus>());
-            services.AddSingleton<PluginHostImpl>();
-            services.AddSingleton<IPluginHost>(sp => sp.GetRequiredService<PluginHostImpl>());
-            services.AddSingleton<PluginLoader>();
+            // 基础设施与宿主服务统一走 Attribute 自动注册（见 yopet.Services.DependencyInjection）
+            services.AddAutoRegistered(typeof(PluginHostImpl).Assembly, typeof(App).Assembly);
 
-            // ViewModels（Singleton）
             _serviceProvider = services.BuildServiceProvider();
 
             // ── 从容器解析服务 ──

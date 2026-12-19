@@ -1,3 +1,4 @@
+using yopet.Services.DependencyInjection;
 using yopet.Sdk;
 using yopet.Services.Scheduling;
 
@@ -15,6 +16,7 @@ namespace yopet.Services;
 ///
 /// 空载时调度器只挂起在一个 <c>await</c> 上：0 CPU、0 分配。
 /// </summary>
+[AutoRegister]
 public sealed class SchedulerService : ISchedulerService, IDisposable
 {
     private readonly IPluginLogger? _logger;

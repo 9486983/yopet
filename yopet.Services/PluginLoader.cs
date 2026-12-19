@@ -1,4 +1,5 @@
-﻿using yopet.Sdk;
+using yopet.Services.DependencyInjection;
+using yopet.Sdk;
 using yopet.Services.PluginHosting;
 
 namespace yopet.Services;
@@ -7,6 +8,7 @@ namespace yopet.Services;
 /// 插件加载器 —— 对外门面，委托 <see cref="PluginLifecycleManager"/> 管理插件生命周期。
 /// 提供加载/初始化/清理，以及热重载（ReloadAllAsync）入口。
 /// </summary>
+[AutoRegister]
 public class PluginLoader
 {
     private readonly PluginLifecycleManager _manager;

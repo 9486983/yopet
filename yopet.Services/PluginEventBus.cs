@@ -1,4 +1,5 @@
-﻿using yopet.Sdk;
+using yopet.Services.DependencyInjection;
+using yopet.Sdk;
 
 namespace yopet.Services;
 
@@ -10,6 +11,7 @@ namespace yopet.Services;
 ///   - 发布时先取快照再在锁外调用处理器，处理器异常只记日志，不影响发布方与其它订阅者；
 ///   - 没有装箱：<c>Publish&lt;T&gt;</c> 用强类型委托直接调用。
 /// </summary>
+[AutoRegister]
 public sealed class PluginEventBus : IEventBus
 {
     private readonly Lock _gate = new();

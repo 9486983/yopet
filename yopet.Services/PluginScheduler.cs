@@ -1,8 +1,10 @@
+using yopet.Services.DependencyInjection;
 using yopet.Sdk;
 
 namespace yopet.Services;
 
 /// <summary>插件定时任务实现 —— 包装全局唯一的 Quartz.NET 调度器。</summary>
+[AutoRegister]
 public class PluginScheduler : IPluginScheduler
 {
     private readonly ISchedulerService _inner;
