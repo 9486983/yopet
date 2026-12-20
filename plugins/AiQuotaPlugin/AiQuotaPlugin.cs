@@ -31,6 +31,7 @@ public class AiQuotaPlugin : PluginBase
     private const string KeyTimeoutSeconds = "quota_timeout_seconds";
 
     private const string AutoQueryJobId = "quota_auto_query";
+    private const string DashboardRefreshJobId = "quota_dashboard_refresh";
     private const int DefaultTimeoutSeconds = 20;
 
     private static readonly HttpClient Http = CreateHttpClient();
@@ -103,6 +104,7 @@ public class AiQuotaPlugin : PluginBase
         if (_host != null)
         {
             Scheduler.Unregister(AutoQueryJobId);
+            Scheduler.Unregister(DashboardRefreshJobId);
             _host.ConfigValueChanged -= OnConfigChanged;
             _host.Services.Unregister<IAiChatService>(Name);
         }
@@ -352,12 +354,32 @@ public class AiQuotaPlugin : PluginBase
     /// <summary>看板：卡片式展示，打开后自动查询，支持刷新与跳转设置。</summary>
     private async Task ShowDashboardAsync(IPluginHost host)
     {
-        var view = new QuotaDashboardView(
+        QuotaDashboardView? view = null;
+        view = new QuotaDashboardView(
             LoadCardsAsync,
             openSettings: () => host.ShowConfigDialog("deepseek"),
-            localize: T);
+            localize: T,
+            onInitialLoadCompleted: () =>
+            {
+                // 首次加载完成后再开始 15s 静默刷新：统一走插件调度器，不另建 Timer
+                Scheduler.RegisterInterval(
+                    DashboardRefreshJobId,
+                    TimeSpan.FromSeconds(15),
+                    () => Dispatcher.InvokeAsync(
+                        () => view is null ? Task.CompletedTask : view.AutoRefreshAsync()),
+                    T("DashboardAutoRefreshDesc"),
+                    runImmediately: false);
+            });
 
-        await host.ShowCustomViewAsync(view, T("DashboardTitle"));
+        try
+        {
+            await host.ShowCustomViewAsync(view, T("DashboardTitle"));
+        }
+        finally
+        {
+            // 看板关闭后停止轮询
+            Scheduler.Unregister(DashboardRefreshJobId);
+        }
     }
 
     /// <summary>把来源结果整理成看板卡片；未配置的来源直接跳过。</summary>

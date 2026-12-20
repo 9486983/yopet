@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
@@ -21,19 +21,24 @@ public sealed class QuotaDashboardView : YopetPageView
 {
     private readonly Func<Task<IReadOnlyList<QuotaCardData>>> _load;
     private readonly Func<string, string> _t;
+    private readonly Action? _onInitialLoadCompleted;
 
     private readonly YopetDialogCard _card;
     private readonly StackPanel _body;
     private readonly TKCode.Arc.Button _refresh;
+    private bool _attached;
+    private bool _initialLoadCompleted;
     private bool _loading;
 
     public QuotaDashboardView(
         Func<Task<IReadOnlyList<QuotaCardData>>> load,
         Action openSettings,
-        Func<string, string> localize)
+        Func<string, string> localize,
+        Action? onInitialLoadCompleted = null)
     {
         _load = load ?? throw new ArgumentNullException(nameof(load));
         _t = localize ?? throw new ArgumentNullException(nameof(localize));
+        _onInitialLoadCompleted = onInitialLoadCompleted;
 
         _body = new StackPanel { Spacing = SectionSpacing };
 
@@ -46,7 +51,7 @@ public sealed class QuotaDashboardView : YopetPageView
         };
 
         _refresh = CreateIconButton(LucideIconKind.RefreshCw, _t("Refresh"));
-        _refresh.Click += async (_, _) => await RefreshAsync();
+        _refresh.Click += async (_, _) => await RefreshAsync(showSkeleton: true);
 
         var settings = CreateIconButton(LucideIconKind.Settings, _t("OpenSettings"));
         settings.Click += (_, _) => openSettings();
@@ -66,67 +71,96 @@ public sealed class QuotaDashboardView : YopetPageView
         };
 
         Content = _card;
-        AttachedToVisualTree += async (_, _) => await RefreshAsync();
+
+        AttachedToVisualTree += async (_, _) =>
+        {
+            _attached = true;
+            await RefreshAsync(showSkeleton: true);
+
+            // 首次数据加载完成后通知插件注册定时刷新（统一走 IPluginScheduler）
+            if (_attached && !_initialLoadCompleted)
+            {
+                _initialLoadCompleted = true;
+                _onInitialLoadCompleted?.Invoke();
+            }
+        };
+        DetachedFromVisualTree += (_, _) => _attached = false;
     }
 
     // ──────────────────────────────────────────────
     //  数据加载
     // ──────────────────────────────────────────────
 
-    private async Task RefreshAsync()
+    /// <summary>定时刷新入口（由插件 Scheduler 经 Dispatcher 回到 UI 线程调用）：静默更新不闪骨架。</summary>
+    public Task AutoRefreshAsync() =>
+        _attached ? RefreshAsync(showSkeleton: false) : Task.CompletedTask;
+
+    private async Task RefreshAsync(bool showSkeleton)
     {
         if (_loading) return;
         _loading = true;
         _refresh.IsEnabled = false;
-        _card.Description = _t("Refreshing");
 
-        // 刷新时用「同高骨架」替换现有卡片：骨架看得见，页面高度又不变
-        var heights = _body.Children.OfType<Control>()
-            .Select(c => c.Bounds.Height > 1 ? c.Bounds.Height : 0)
-            .Where(h => h > 0)
-            .ToArray();
-
-        _body.Children.Clear();
-        _body.Children.Add(heights.Length > 0
-            ? SkeletonPlaceholder.Cards(heights)
-            : SkeletonPlaceholder.Cards(86, 136));
-
-        IReadOnlyList<QuotaCardData> cards;
         try
         {
-            cards = await _load();
+            if (showSkeleton)
+            {
+                _card.Description = _t("Refreshing");
+
+                // 刷新时用「同高骨架」替换现有卡片：骨架看得见，页面高度又不变
+                var heights = _body.Children.OfType<Control>()
+                    .Select(c => c.Bounds.Height > 1 ? c.Bounds.Height : 0)
+                    .Where(h => h > 0)
+                    .ToArray();
+
+                _body.Children.Clear();
+                _body.Children.Add(heights.Length > 0
+                    ? SkeletonPlaceholder.Cards(heights)
+                    : SkeletonPlaceholder.Cards(86, 136));
+            }
+
+            IReadOnlyList<QuotaCardData> cards;
+            try
+            {
+                cards = await _load();
+            }
+            catch (Exception ex)
+            {
+                cards =
+                [
+                    new QuotaCardData(
+                        _t("DashboardTitle"), "⚠️", _t("StatusError"), QuotaHealth.Critical,
+                        "—", "", null, Array.Empty<QuotaMetric>(), "—", ex.Message),
+                ];
+            }
+
+            // 页面已关闭时不再更新已释放的可视树
+            if (!_attached) return;
+
+            _body.Children.Clear();
+
+            if (cards.Count == 0)
+            {
+                _body.Children.Add(new TKCode.Arc.EmptyState { Title = _t("EmptyTitle") });
+                var hint = Muted(_t("EmptyHint"), 10);
+                hint.HorizontalAlignment = HorizontalAlignment.Center;
+                hint.Margin = new Thickness(0, -6, 0, 6);
+                _body.Children.Add(hint);
+            }
+            else
+            {
+                foreach (var card in cards)
+                    _body.Children.Add(BuildCard(card));
+            }
+
+            _card.Description = string.Format(_t("UpdatedAt"), DateTime.Now.ToString("HH:mm"));
+            MotionKit.Reveal(_body, 8, 0);
         }
-        catch (Exception ex)
+        finally
         {
-            cards =
-            [
-                new QuotaCardData(
-                    _t("DashboardTitle"), "⚠️", _t("StatusError"), QuotaHealth.Critical,
-                    "—", "", null, Array.Empty<QuotaMetric>(), "—", ex.Message),
-            ];
+            _refresh.IsEnabled = true;
+            _loading = false;
         }
-
-        _body.Children.Clear();
-
-        if (cards.Count == 0)
-        {
-            _body.Children.Add(new TKCode.Arc.EmptyState { Title = _t("EmptyTitle") });
-            var hint = Muted(_t("EmptyHint"), 10);
-            hint.HorizontalAlignment = HorizontalAlignment.Center;
-            hint.Margin = new Thickness(0, -6, 0, 6);
-            _body.Children.Add(hint);
-        }
-        else
-        {
-            foreach (var card in cards)
-                _body.Children.Add(BuildCard(card));
-        }
-
-        _card.Description = string.Format(_t("UpdatedAt"), DateTime.Now.ToString("HH:mm"));
-        MotionKit.Reveal(_body, 8, 0);
-
-        _refresh.IsEnabled = true;
-        _loading = false;
     }
 
     // ──────────────────────────────────────────────

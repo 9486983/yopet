@@ -404,6 +404,7 @@
       "DashboardAction": "额度看板",
       "DashboardDesc": "卡片式查看各服务余额、用量与重置时间",
       "DashboardTitle": "额度看板",
+      "DashboardAutoRefreshDesc": "额度看板每 15 秒自动刷新",
       "UpdatedAt": "更新于 {0}",
       "Refreshing": "查询中…",
       "Refresh": "刷新",

@@ -404,6 +404,7 @@
       "DashboardAction": "Quota Board",
       "DashboardDesc": "Card view of balance, usage and reset time per service",
       "DashboardTitle": "Quota Board",
+      "DashboardAutoRefreshDesc": "Auto refresh quota board every 15 seconds",
       "UpdatedAt": "Updated {0}",
       "Refreshing": "Querying…",
       "Refresh": "Refresh",
