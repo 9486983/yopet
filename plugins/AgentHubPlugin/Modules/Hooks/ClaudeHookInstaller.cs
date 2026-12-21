@@ -53,6 +53,25 @@ internal static class ClaudeHookInstaller
 
     private static string? EnsureScript(string scriptDir, string logFile, Action<string>? log)
     {
+        // 优先用 node：启动约 60ms，PowerShell 冷启动要 2~4 秒，挂在每个 hook 事件上会明显拖慢
+        // Claude Code（SessionEnd 等收尾事件还容易被取消）。没有 node 时 Windows 退回 PowerShell。
+        if (AgentHubPlugin.Modules.CliLocator.CommandExists("node"))
+        {
+            var mjsPath = Path.Combine(scriptDir, NodeScriptName);
+            var nodeScript = NodeScript
+                .Replace("{{LOG_FILE_JSON}}", JsonSerializer.Serialize(logFile))
+                .Replace("\r\n", "\n");
+            WriteIfChanged(mjsPath, nodeScript);
+
+            // 清掉切换前留下的另一种脚本，避免混淆
+            var stalePs = Path.Combine(scriptDir, PsScriptName);
+            if (File.Exists(stalePs))
+            {
+                try { File.Delete(stalePs); } catch { }
+            }
+            return mjsPath;
+        }
+
         if (OperatingSystem.IsWindows())
         {
             var path = Path.Combine(scriptDir, PsScriptName);
@@ -61,17 +80,8 @@ internal static class ClaudeHookInstaller
             return path;
         }
 
-        // 非 Windows：Claude Code 走 npm 安装时必然带 node，用 node 脚本最通用
-        if (!AgentHubPlugin.Modules.CliLocator.CommandExists("node"))
-        {
-            log?.Invoke("未找到 node，跳过 Claude hooks 安装");
-            return null;
-        }
-
-        var mjsPath = Path.Combine(scriptDir, NodeScriptName);
-        var nodeScript = NodeScript.Replace("{{LOG_FILE_JSON}}", JsonSerializer.Serialize(logFile));
-        WriteIfChanged(mjsPath, nodeScript);
-        return mjsPath;
+        log?.Invoke("未找到 node，跳过 Claude hooks 安装");
+        return null;
     }
 
     private static void WriteIfChanged(string path, string content)
@@ -89,6 +99,9 @@ internal static class ClaudeHookInstaller
 
     private static string BuildCommand(string scriptPath, string eventArg)
     {
+        if (scriptPath.EndsWith(".mjs", StringComparison.OrdinalIgnoreCase))
+            return $"node \"{scriptPath}\" {eventArg}";
+
         if (OperatingSystem.IsWindows())
         {
             var powershell = Path.Combine(
@@ -98,7 +111,7 @@ internal static class ClaudeHookInstaller
             return $"\"{powershell}\" -NoProfile -ExecutionPolicy Bypass -File \"{scriptPath}\" {eventArg}";
         }
 
-        return $"/bin/sh -c 'node \"{scriptPath.Replace("'", "'\\''")}\" {eventArg}'";
+        return "";
     }
 
     private static bool EnsureSettings(
@@ -319,6 +332,10 @@ $line = "$timestamp`t$Event`t$proj`t$extra" + "`r`n"
 // yopet hooks — auto-installed by yopet (AgentHub). Do not edit: yopet overwrites this file.
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, basename } from 'node:path'
+
+// 钩子绝不能因为自身异常让宿主弹错误：任何未捕获异常都静默以 0 退出
+process.on('uncaughtException', () => process.exit(0))
+process.on('unhandledRejection', () => process.exit(0))
 
 const event0 = process.argv[2] ?? ''
 let raw = ''
