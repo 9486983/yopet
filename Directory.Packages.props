@@ -15,7 +15,6 @@
     <PackageVersion Include="TKCode.Arc" Version="0.4.0-preview.1" />
     <PackageVersion Include="TKCode.Arc.Fonts" Version="0.4.0-preview.1" />
     <PackageVersion Include="TKCode.Arc.Icons.Lucide" Version="0.4.0-preview.1" />
-    <PackageVersion Include="TKCode.Arc.Special" Version="0.4.0-preview.1" />
     <PackageVersion Include="Lang.Avalonia" Version="12.1.1.2" />
     <PackageVersion Include="Lang.Avalonia.Json" Version="12.1.1.2" />
 

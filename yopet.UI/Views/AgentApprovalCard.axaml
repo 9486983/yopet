@@ -1,0 +1,52 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:yopet.UI.Components"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             x:Class="yopet.Views.AgentApprovalCard"
+             x:CompileBindings="False"
+             Width="448">
+
+  <!-- 审批确认卡片：Agent 名称 + 请求标题 + 操作详情 + 拒绝/总是允许/允许一次 -->
+  <ui:YopetSurface Padding="14" Width="448">
+    <StackPanel Spacing="10">
+
+      <Grid ColumnDefinitions="Auto,*">
+        <Border Width="36" Height="36" CornerRadius="10" VerticalAlignment="Center"
+                Background="{arc:ArcDesignTokenResource AccentSubtle}">
+          <lucide:LucideIcon Kind="ShieldAlert" Size="18"
+                             Foreground="{arc:ArcDesignTokenResource Accent}"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+
+        <StackPanel Grid.Column="1" Spacing="1" Margin="10,0,0,0" VerticalAlignment="Center">
+          <TextBlock Name="AgentText"
+                     TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                     FontSize="{arc:ArcDesignTokenResource TypeXS}"
+                     Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+          <TextBlock Name="TitleText"
+                     FontWeight="SemiBold"
+                     TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                     FontSize="{arc:ArcDesignTokenResource TypeBase}"
+                     Foreground="{arc:ArcDesignTokenResource Foreground}" />
+        </StackPanel>
+      </Grid>
+
+      <Border Name="DetailBox" Padding="10,8" BorderThickness="1"
+              Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+              BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}">
+        <TextBlock Name="DetailText"
+                   TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
+                   LineHeight="18"
+                   FontSize="{arc:ArcDesignTokenResource TypeSM}"
+                   Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+      </Border>
+
+      <StackPanel Name="ActionsPanel"
+                  Orientation="Horizontal" Spacing="8"
+                  HorizontalAlignment="Right" />
+
+    </StackPanel>
+  </ui:YopetSurface>
+
+</UserControl>
