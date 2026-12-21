@@ -38,8 +38,8 @@ public partial class AgentApprovalCard : UserControl
             ToolTip.SetTip(DetailBox, detail);
         }
 
-        ActionsPanel.Children.Add(deny);
         ActionsPanel.Children.Add(always);
+        ActionsPanel.Children.Add(deny);
         ActionsPanel.Children.Add(approve);
     }
 }

@@ -51,13 +51,21 @@ public partial class PetViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAnyBubbleVisible))]
+    [NotifyPropertyChangedFor(nameof(IsShowingTextBubble))]
     private bool _isReacting;
 
     // ── Agent 对话监测气泡 ──
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAnyBubbleVisible))]
+    [NotifyPropertyChangedFor(nameof(IsShowingTextBubble))]
     private bool _isShowingThought;
+
+    /// <summary>气泡里正在展示自定义内容（例如插件审批卡片）；此时隐藏文本气泡、由内容顶替。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsAnyBubbleVisible))]
+    [NotifyPropertyChangedFor(nameof(IsShowingTextBubble))]
+    private bool _isBubbleContentActive;
 
     [ObservableProperty]
     private string _thoughtText = "";
@@ -73,12 +81,17 @@ public partial class PetViewModel : ObservableObject
     /// <summary>去掉插件图标后的气泡标题文字。</summary>
     public string ThoughtTitleText => SplitBubbleTitle(ThoughtAssistant).Text;
 
+    /// <summary>文本气泡是否显示 —— 自定义内容占用气泡时让位。</summary>
+    public bool IsShowingTextBubble => (IsReacting || IsShowingThought) && !IsBubbleContentActive;
+
     /// <summary>
     /// 任一气泡可见（统一外部 Popup 绑定）。
-    /// 前台有全屏应用（游戏）时不弹：窗口一出现会把它的独占全屏踢掉，游戏就最小化回桌面了。
+    /// 前台有全屏应用（游戏）时普通文本气泡不弹：窗口一出现会把它的独占全屏踢掉，游戏就最小化回桌面了；
+    /// 但自定义内容（需要用户操作的审批等）不能丢，所以不受全屏守卫影响。
     /// </summary>
     public bool IsAnyBubbleVisible =>
-        (IsReacting || IsShowingThought) && !yopet.Core.Platform.FullscreenGuard.IsForegroundFullscreen;
+        IsBubbleContentActive ||
+        ((IsReacting || IsShowingThought) && !yopet.Core.Platform.FullscreenGuard.IsForegroundFullscreen);
 
     /// <summary>全屏状态变了之后，让气泡重新判断一次要不要显示。</summary>
     public void RefreshBubbleVisibility() => OnPropertyChanged(nameof(IsAnyBubbleVisible));

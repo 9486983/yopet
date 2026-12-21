@@ -731,10 +731,10 @@ public interface IDialogView<T> : IDialogView
 {
     Task<T?> Result { get; }
 }
-public sealed class DialogViewOptions { public bool ShowClose { get; init; } = true; public Func<double>? BottomInset { get; init; } }
+public sealed class DialogViewOptions { public bool ShowClose { get; init; } = true; public Func<double>? BottomInset { get; init; } public bool InBubble { get; init; } }
 ```
 
-`DialogChrome` 提供附加属性（`Inset`、`HostDragBar`、`CloseTop`、`ButtonInset`），用于自定义视图标题行与宿主关闭按钮对齐。`AgentApprovalConfig` 是权限审批弹窗配置模型；宿主不提供固定审批视图，由插件自行实现 `IDialogView<string?>` 呈现（参考 `plugins/AgentHubPlugin/Modules/Hooks/Views/AgentApprovalView.cs` 的 XAML 卡片）。
+`DialogChrome` 提供附加属性（`Inset`、`HostDragBar`、`CloseTop`、`ButtonInset`），用于自定义视图标题行与宿主关闭按钮对齐。`DialogViewOptions.InBubble = true` 时不另开窗口，把 `IDialogView.View` 直接嵌进宠物气泡（气泡此时是通用内容宿主，可放任意控件，会为内容让位并放宽；`ShowClose`/`BottomInset` 不生效）。`AgentApprovalConfig` 是权限审批弹窗配置模型；宿主不提供固定审批视图，由插件自行实现 `IDialogView<string?>` 呈现（参考 `plugins/AgentHubPlugin/Modules/Hooks/Views/AgentApprovalView.cs` 的 XAML 卡片，走气泡内显示）。
 
 ---
 

@@ -48,7 +48,7 @@ public partial class PetWindow : Window
         {
             if (IsVisible) Topmost = true;
             // 游戏退出全屏后，把被压住的气泡补上
-            if (_vm is { } vm && (vm.IsReacting || vm.IsShowingThought))
+            if (_vm is { } vm && (vm.IsReacting || vm.IsShowingThought || vm.IsBubbleContentActive))
                 vm.RefreshBubbleVisibility();
         };
         t.Start();
@@ -61,6 +61,37 @@ public partial class PetWindow : Window
         var useStraight = width > 0 && width < 92;
         CurvedTail.IsVisible = !useStraight;
         StraightTail.IsVisible = useStraight;
+    }
+
+    private const double BubbleTextMaxWidth = 220;
+    private static readonly Thickness BubbleTextPadding = new(14, 8);
+    private static readonly Thickness BubbleContentPadding = new(12, 10);
+
+    /// <summary>
+    /// 在宠物气泡里展示任意自定义控件（审批卡片等）—— 气泡除了文本也能容纳插件内容。
+    /// 气泡保持原来的宽度（220），内容自行适配；返回的 Action 用于清空内容并恢复文本气泡样式。必须在 UI 线程调用。
+    /// </summary>
+    public Action ShowBubbleContent(Control content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+
+        BubbleContentHost.Content = content;
+        BubbleSurface.Padding = BubbleContentPadding;
+        if (_vm is { } vm) vm.IsBubbleContentActive = true;
+        UpdateBubbleTail();
+
+        return () => ClearBubbleContent(content);
+    }
+
+    private void ClearBubbleContent(Control content)
+    {
+        if (!ReferenceEquals(BubbleContentHost.Content, content)) return;
+
+        BubbleContentHost.Content = null;
+        BubbleSurface.Padding = BubbleTextPadding;
+        BubbleSurface.MaxWidth = BubbleTextMaxWidth;
+        if (_vm is { } vm) vm.IsBubbleContentActive = false;
+        UpdateBubbleTail();
     }
 
     /// <summary>气泡定位目标（供弹窗 Popup 定位用）</summary>
