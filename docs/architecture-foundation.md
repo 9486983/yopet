@@ -39,7 +39,7 @@ plugins/*  ──> yopet.Sdk（+ 可选 yopet.UI），禁止引用 Services / Vi
 | `yopet.Services/DependencyInjection` | `[AutoRegister]` / `[AutoRegisterFactory]` + Attribute 扫描器 |
 | `yopet/Composition` | `PluginHostUiBridge`（插件 UI 桥接）、`PluginReloadCoordinator`（互斥热重载） |
 | `yopet/Platform` | `AvaloniaDispatcherService`、`ScrollFadeBehavior` |
-| `plugins/McpPlugin` | `Transport/`（TcpListener HTTP）、`Protocol/`（JSON-RPC MCP）、`Tools/`（插件目录工具） |
+| `plugins/AgentHubPlugin/Modules/Gateway` | 原 `McpPlugin`（已并入 Agent 中心）：`Transport/`（TcpListener HTTP）、`Protocol/`（JSON-RPC MCP）、`Tools/`（插件目录工具 + `get_quota` / `get_agent_status`） |
 
 ## 3. 构建基础
 
@@ -62,7 +62,7 @@ plugins/*  ──> yopet.Sdk（+ 可选 yopet.UI），禁止引用 Services / Vi
 ### 动作与 MCP 网关
 - 插件动作统一注册到 `HostActionStore` / `HostPluginCatalog`：菜单、径向文件动作、`ActionTarget.Api` 动作。
 - 标注 `[McpAction("key", Name=..., Description=...)]` 的插件方法由 `AttributedActionScanner` 在初始化时自动生成 Action（参数 schema 根据方法签名推导），无需手写注册代码；`[McpParameter]` 补充参数说明。
-- `McpPlugin` 启动本地 MCP Streamable HTTP（`http://127.0.0.1:5188/mcp`），工具 `list_plugins` / `list_actions` / `invoke_action` 经 `IPluginCatalog` 访问全部插件与全部 Action。
+- `AgentHubPlugin`（Agent 中心）内的 MCP 模块启动本地 MCP Streamable HTTP（`http://127.0.0.1:5188/mcp`），工具 `list_plugins` / `list_actions` / `invoke_action` / `get_quota` / `get_agent_status` 经 `IPluginCatalog` 与 Agent 中心状态访问全部插件与全部 Action；它同时承载活动监测（原 `AgentHooksPlugin`）与订阅额度（原 `AiQuotaPlugin`）两个模块。
 
 ## 5. 架构护栏（测试）
 

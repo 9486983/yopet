@@ -48,8 +48,7 @@ Hot-loadable plugin system with a rich SDK. Plugins are loaded from `plugins/` d
 | Plugin | Description |
 |--------|-------------|
 | 📌 **PinTopPlugin** | Ctrl+Alt+T to toggle window always-on-top with customizable overlay borders |
-| 👾 **AgentHooksPlugin** | Unified monitoring for AI assistants (Reasonix, Claude Code, opencode) — tracks responses, commands, file changes |
-| 🔑 **AiQuotaPlugin** | Quota dashboard: DeepSeek balance + OpenCode Go subscription usage (rolling/weekly/monthly), plus an AI chat capability for other plugins (capabilities only, never keys) |
+| 🤖 **AgentHubPlugin** | Agent Hub — one entry for three modules: activity hooks for local AI agents (Reasonix, Claude Code, opencode, Alma), the subscription quota dashboard (DeepSeek balance + OpenCode Go usage) with the shared AI chat capability, and the local MCP gateway (`http://127.0.0.1:5188/mcp`, tools `list_plugins` / `list_actions` / `invoke_action` / `get_quota` / `get_agent_status`) |
 | 📋 **TodoPlugin** | Personal todos: extract action items from a signed-in Outlook Web inbox + sent items, list/edit/complete/delete, export a Markdown digest; calls AI through the host capability and never stores keys |
 | 🧘 **HealthReminder** | Sitting/eye/drink reminders with configurable intervals (now implemented as a plugin) |
 | 🤖 **AutomationPlugin** | Automation: start/stop external programs on a daily window, plus drag-and-drop `.py/.bat/.cmd/.ps1/.sh/.js/.vbs` scripts with run/edit/delete, cron scheduling and pet-click binding |
@@ -90,7 +89,7 @@ Built on **Lang.Avalonia** (MIT). All UI text lives in the key store under `yope
 
 - **Switch language**: right-click pet → ⚙️ Settings → Language dropdown (applies immediately; menu/actions refresh in place)
 - Keys follow `Localization.<Module>.<Name>` (e.g. `Localization.PetWindow.MenuPetdex`); missing keys fall back to the raw key string for easy detection
-- **Plugin texts share the unified key store** — plugin entries are added to the same `I18n/*.json` files (see `skills/yopet-sdk.md` §8)
+- **Plugin texts share the unified key store** — plugin entries are added to the same `I18n/*.json` files (see `skills/yopet-sdk.md` §9)
 
 ---
 
@@ -101,15 +100,17 @@ yopet.sln
 ├── yopet.Core/           Domain models + interfaces (zero UI dependency)
 │   ├── Models/           PetDefinition, AppConfig, events
 │   └── Interfaces/       IConfigService, IPetdexService, etc.
-├── yopet.Sdk/            Plugin SDK (namespace stays `yopet.Sdk`)
-│   ├── Interfaces/       IPlugin, IPluginHost, logger/localizer/scheduler/config/events
-│   ├── Hosting/          PluginBase, PluginContext, PluginAttribute
+├── yopet.Sdk/            Plugin SDK (namespace stays `yopet.Sdk`; full guide in `skills/yopet-sdk.md`)
+│   ├── Interfaces/       IPlugin, IPluginHost, IPluginCatalog, logger/localizer/scheduler/config/events
+│   ├── Hosting/          PluginBase, PluginContext, PluginAttribute, PluginPermissions, PluginPlatforms
 │   ├── Configuration/    PluginConfig* models + config fallbacks
-│   ├── Events/           Event pool, plugin-scoped events
+│   ├── Events/           Event pool, plugin-scoped events, IEventBus
+│   ├── Files/            IFileDropHandler, FileDropContext
+│   ├── Ai/               IAiChatService contract (capability shared between plugins)
 │   ├── Scheduling/       Scheduler fallbacks
 │   ├── Logging/          Logger fallbacks
 │   ├── Localization/     Localizer + fallbacks
-│   └── UI/               Actions, bubble/list models, animation, dispatcher fallback
+│   └── UI/               Actions, [McpAction], bubble/list models, animation, dispatcher fallback
 ├── yopet.Services/       Service implementations
 │   ├── ConfigService.cs          JSON config persistence
 │   ├── PetdexService.cs          Petdex scanning/loading

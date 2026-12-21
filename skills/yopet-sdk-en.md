@@ -10,6 +10,8 @@ A plugin is an independent .NET 10 class library that references `yopet.Sdk` and
   - `docs/` — design docs (`product-principles.md`, `plugin-custom-ui-guideline.md`, etc.)
   - `yopet/I18n/zh-CN.json`, `en-US.json` — unified localization key store
 
+> **Doc snapshot: 2026-12-21**. Covers `IPluginCatalog`, `[McpAction]` / `[McpParameter]`, `ActionTarget.Api`, `PluginPlatforms`, `PluginBase.InvokeAsync`, and the MCP gateway (now inside `plugins/AgentHubPlugin`'s Gateway module). When the SDK changes, the source in `yopet.Sdk/` wins — update this doc in the same change.
+
 > ## ⚠️ Cross-Platform Requirement (Mandatory)
 >
 > 1. **No bare platform-specific API calls**: never directly use the Windows Registry, P/Invoke into `user32.dll` / `gdi32.dll`, or Windows-only commands such as `powershell`, `cmd.exe`, `explorer.exe`, `notepad.exe`, `shutdown` / `powercfg`, or hard-coded Windows paths.
@@ -24,31 +26,40 @@ A plugin is an independent .NET 10 class library that references `yopet.Sdk` and
 
 ```
 yopet.Sdk/
-├── Hosting/        PluginBase, PluginContext, PluginAttribute, PluginPermissions
+├── Hosting/        PluginBase, PluginContext, PluginAttribute, PluginPermissions, PluginPlatforms
 ├── Interfaces/     IPlugin, IPluginHost, IPluginLogger, ILocalizer, IPluginScheduler,
-│                   IPluginConfig, IPluginEvents, ISession
-│   └── Host/       capability view interfaces: IPluginServices, IPluginActionRegistry,
+│                   IPluginConfig, IPluginEvents, ISession, IPluginCatalog
+│   └── Host/       narrow capability views: IPluginServices, IPluginActionRegistry,
 │                   IPluginConfigHost, IPetSurface, IPluginDialogHost,
-│                   IPluginSessionHost, IHostSettings
+│                   IPluginSessionHost, IHostSettings, IPluginServiceRegistry
 ├── Configuration/  PluginConfigSection / Field / FieldType / Group / Option
 ├── Events/         PluginEventPool, EventNames, PluginEventScope, IEventBus, NullPluginEvents
 ├── Files/          IFileDropHandler, FileDropContext
 ├── Ai/             AiProviderInfo, AiChatMessage, AiChatRequest, AiChatResult, IAiChatService
-├── UI/             PluginAction, PetAnimation, ThoughtMessage, PromptDialogConfig,
+├── UI/             PluginAction, PluginActionParameter, McpActionAttribute / McpParameterAttribute,
+│                   PetAnimation, ThoughtMessage, PromptDialogConfig, AgentApprovalConfig,
 │                   ListDialogConfig / ListColumn / ListRowAction / ListToolbarAction,
-│                   IDialogView, DialogViewOptions, DialogChrome, AgentApprovalConfig
+│                   IDialogView, DialogViewOptions, DialogChrome, NullDispatcherService
 ├── Scheduling/     NullPluginScheduler
 ├── Logging/        NullPluginLogger
-└── Localization/   Localization
+└── Localization/   Localization, NullLocalizer
 ```
+
+Every interface ships with a null implementation (`NullPluginLogger` / `NullLocalizer` / `NullPluginScheduler` / `NullPluginConfig` / `NullPluginEvents` / `NullDispatcherService`): when the host isn't wired yet, in unit tests, or with a parameterless `PluginBase`, they are used instead of throwing null references.
 
 **Dependency chain**: plugin → `yopet.Sdk` → `yopet.Core` (`ItemType`, `LocalizedDisplay`, `PluginInfo`, etc.) + `Lang.Avalonia`.
 
 **Loading mechanism**:
-- The host scans every `*.dll` in `plugins/`; each DLL is loaded into its own collectible `AssemblyLoadContext(isCollectible: true)` (enables hot reload);
-- Every non-abstract class implementing `IPlugin` in the assembly is constructed via `ActivatorUtilities` (can inject `PluginContext` and other host services) and initialized with `InitializeAsync(host)`;
-- One plugin failing to initialize only affects itself (recorded in `PluginInfo.Error`);
-- Plugins run in-process: **an uncaught exception can take the whole app down — always try/catch in your callbacks**.
+1. The host scans every `*.dll` in `plugins/`; each DLL is loaded into its own collectible `AssemblyLoadContext(isCollectible: true)` (enables hot reload);
+2. Every non-abstract class implementing `IPlugin` goes through two admission gates **before** instantiation:
+   - **Platform check**: `[Plugin(SupportedPlatforms = ...)]` does not include the current platform → the type is skipped (not instantiated) and recorded as rejected;
+   - **Permission audit**: the DLL's reference metadata (no code execution) is compared with `[Plugin(Permissions = ...)]`; policy `Block` rejects a plugin with undeclared permissions, `Warn` (default) only logs a warning;
+3. The instance is created with `ActivatorUtilities` (constructor parameters may inject `PluginContext`, the narrow SDK interfaces, and host DI services such as `IPluginCatalog`);
+4. Methods marked **`[McpAction]`** on the instance are scanned and wrapped as `PluginAction(Target = Api)` registered into the unified catalog (before `InitializeAsync`);
+5. `InitializeAsync(host)` is called;
+6. If no type in a DLL passes admission (platform mismatch / permission rejection / construction failure), its ALC is unloaded; such plugins show up in `IPluginCatalog.GetPlugins()` as `rejected:<name>` with `IsHealthy=false`.
+
+One plugin failing to initialize only affects itself (recorded in `PluginInfo.Error`). Plugins run in-process: **an uncaught exception can take the whole app down — always try/catch in your callbacks**.
 
 ---
 
@@ -56,34 +67,36 @@ yopet.Sdk/
 
 ### 2.1 Project File
 
+In-repo plugins (`plugins/<XxxPlugin>/`) are covered by the **centralized build pipeline** — the csproj only lists extra references:
+
 ```xml
 <!-- plugins/MyPlugin/MyPlugin.csproj -->
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
-  </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\yopet.Sdk\yopet.Sdk.csproj" />
-    <!-- Required when writing compiled XAML / custom pages in the plugin; match the host version (12.1.4) -->
-    <PackageReference Include="Avalonia" Version="12.1.4" />
-    <!-- Optional: Arc control library (used by several built-in plugins) -->
-    <PackageReference Include="TKCode.Arc" Version="0.4.0-preview.1" />
+    <!-- Only needed for custom pages / compiled XAML; versions come from Directory.Packages.props (never write Version) -->
+    <PackageReference Include="Avalonia" />
+    <!-- Optional: Arc control library / host UI base classes (YopetPageView lives in yopet.UI) -->
+    <PackageReference Include="TKCode.Arc" />
+    <ProjectReference Include="..\..\yopet.UI\yopet.UI.csproj" />
   </ItemGroup>
-  <!-- Copy the DLL to the host's plugins/ directory after build -->
-  <Target Name="CopyToPlugins" AfterTargets="Build">
-    <MakeDir Directories="..\..\yopet\bin\$(Configuration)\net10.0\plugins" />
-    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
-          DestinationFolder="..\..\yopet\bin\$(Configuration)\net10.0\plugins" />
-  </Target>
 </Project>
 ```
 
+Provided automatically by repo-level config — **do not repeat per plugin**:
+
+| Convention | Source | Notes |
+|------------|--------|-------|
+| `TargetFramework=net10.0`, `ImplicitUsings`, `Nullable`, `LangVersion=latest`, `Deterministic` | root `Directory.Build.props` | shared by the whole solution |
+| Package versions (Avalonia 12.1.4, TKCode.Arc 0.4.0-preview.1, …) | root `Directory.Packages.props` | central package management; csproj writes `PackageReference` without `Version` |
+| `yopet.Sdk` project reference, `CopyLocalLockFileAssemblies=true`, `IsYopetPlugin=true`, `YopetPluginsOutputDir` | `plugins/Directory.Build.props` | applies to everything under `plugins/` |
+| Copy `$(OutputPath)$(AssemblyName).dll` to `yopet/bin/$(Configuration)/net10.0/plugins/` after build | `plugins/Directory.Build.targets` | set `SkipPluginCopy=true` to opt out |
+
 Notes:
 - The host targets `net10.0` and Avalonia **12.1.4**;
-- SDK-only plugins (bubbles, actions, config, scheduling, dialogs) do not need an Avalonia reference; writing `.axaml` or `Control`-based custom pages requires an explicit `Avalonia` reference (Lang.Avalonia excludes build targets, otherwise you get `No precompiled XAML found`).
+- SDK-only plugins (bubbles, actions, config, scheduling, dialogs) do not need an Avalonia reference; writing `.axaml` or `Control`-based custom pages requires an explicit `Avalonia` reference (Lang.Avalonia excludes build targets, otherwise you get `No precompiled XAML found`);
+- **Assembly name = plugin ID**: `IPluginCatalog`'s `PluginId`, the default localization prefix `Localization.<Assembly>.` and the scheduler jobId scope are all derived from it (folder name matches assembly name by default) — renaming means changing the ID and the i18n prefix;
+- Add new plugins to the `Plugins` solution folder in `yopet.sln` so they build with the solution;
+- Out-of-repo plugins must spell everything out themselves: `TargetFramework=net10.0`, `ProjectReference yopet.Sdk`, `Avalonia 12.1.4` (if XAML), and their own copy step.
 
 ### 2.2 Minimal Plugin
 
@@ -159,15 +172,28 @@ Convenience members on `PluginBase` (protected):
 | `T(string key)` | Reads localized text, auto-prefixes `Localization.<prefix>.` |
 | `GetConfig(key)` / `SetConfig(key, value)` / `SaveConfigValues(kv)` | Config access |
 | `Post(Action)` | Marshal to UI thread |
+| `InvokeAsync(Action)` / `InvokeAsync<T>(Func<T>)` / `InvokeAsync(Func<Task>)` / `InvokeAsync<T>(Func<Task<T>>)` | Run on the UI thread and await (the awaitable twin of `Post`, forwards to `Dispatcher.InvokeAsync`) |
 
 `IPlugin` interface (for non-`PluginBase` implementations): `Name`, `Version`, `Description`, `InitializeAsync(IPluginHost)`, `CleanupAsync()`.
 
+> Scope details: the scheduler's jobId isolation prefix uses the **plugin type name** (`{TypeName}:jobId`), the localization prefix uses the **assembly name**, and the event scope (`Events`) is owned by the plugin type name. The host cleans up those `Events` / `Scheduler` registrations on unload.
+
 ### Injecting other host services
 
-Append extra parameters to the constructor; the host resolves them through `ActivatorUtilities`:
+Append extra parameters to the constructor; the host resolves them through `ActivatorUtilities`. `PluginServiceProvider` returns plugin-scoped instances for the types below and **falls through to the root container for everything else** (e.g. `IPluginCatalog`):
+
+| Constructor parameter type | Instance |
+|----------------------------|----------|
+| `PluginContext` | Aggregated context (Logger / Localizer / Scheduler / Config / Dispatcher / Events / Host) |
+| `IPluginLogger` / `ILocalizer` / `IPluginScheduler` / `IPluginConfig` / `IDispatcherService` / `IPluginEvents` / `IEventBus` | Plugin-scoped (prefixed jobIds, subscriptions detach on unload) |
+| `IPluginHost` | Host facade (`PluginHostImpl`, also implements `IPluginCatalog` and the capability views) |
+| `IPluginCatalog` and other root-container services | Host singletons (see §5.13) |
 
 ```csharp
 public MyPlugin(PluginContext context, IPetdexService petdex) : base(context) { }
+
+// When you need the unified plugin catalog (e.g. Agent Hub's MCP module):
+public AgentHubPlugin(PluginContext context, IPluginCatalog catalog) : base(context) { }
 ```
 
 ---
@@ -176,11 +202,25 @@ public MyPlugin(PluginContext context, IPetdexService petdex) : base(context) { 
 
 ```csharp
 [Plugin("Display Name", Version = "1.0.0", Description = "What it does",
-    Permissions = PluginPermissions.Filesystem | PluginPermissions.Network | PluginPermissions.Ui)]
+    Permissions = PluginPermissions.Filesystem | PluginPermissions.Network | PluginPermissions.Ui,
+    SupportedPlatforms = PluginPlatforms.Windows | PluginPlatforms.MacOS)]
 public class MyPlugin : PluginBase { }
 ```
 
 `Version` defaults to `"1.0.0"`; `Description` is optional and read automatically by `PluginBase.Description`.
+
+### SupportedPlatforms (`[Flags]`, declares supported OS platforms)
+
+| Value | Meaning |
+|-------|---------|
+| `Windows` / `MacOS` / `Linux` | The matching platform (combinable) |
+| `All` | All three (**default**, keeps legacy plugins without a declaration loading) |
+| `None` | No platform at all (never loads) |
+
+- The host checks `SupportedPlatforms.SupportsCurrent()` **before** instantiating; if the current platform is not in the set the type is skipped and recorded as rejected (with the reason visible through `IPluginCatalog`);
+- Declare it **explicitly** for new plugins: use `PluginPlatforms.Windows` etc. when the plugin genuinely depends on platform-only paths/commands; use `All` only for portable code (`AgentHubPlugin` is `All`; its Reasonix hook installer is PowerShell-only and is guarded at runtime with `OperatingSystem.IsWindows()`);
+- Helpers: `PluginPlatformsExtensions.Current`, `declared.Supports(platform)`, `declared.SupportsCurrent()`, `ToDisplayString()`;
+- Relation to the cross-platform rule: if you can guard with `OperatingSystem.IsXxx()` and degrade, keep `All`; narrow the declaration only when the **whole plugin** cannot live without a platform.
 
 ### PluginPermissions (`[Flags]`, declares resources outside the host)
 
@@ -211,17 +251,21 @@ The host performs **static metadata auditing** on the plugin DLL (reads referenc
 ```csharp
 host.RegisterAction(new PluginAction
 {
+    Key = "query_balance",               // stable action ID (for Agent / MCP); falls back to Name when empty
     Name = "Query balance",
     Emoji = "💰",
     Description = "Query API balance",
     Group = "🔑 My Service",              // actions with the same Group fold together in the context menu
-    Target = ActionTarget.ContextMenu,    // ContextMenu / RadialMenu
+    Target = ActionTarget.ContextMenu,    // ContextMenu / RadialMenu / Api
     Callback = async () => { /* ... */ },
     // FileCallback = async paths => { /* RadialMenu */ },
     // AcceptType = ItemType.Both,         // File / Folder / Both
     // FileExtensions = new[] { ".txt", ".md" },
     // CanActivate = true,                 // allow becoming the default drop action
     // Display = LocalizedDisplay.Of(...)  // dynamic name/group/description (refreshes on language switch)
+    // PluginId = "MyPlugin",              // owning plugin ID; usually left empty (inferred from the callback's assembly)
+    // Parameters = new[] { new PluginActionParameter("account", "string", "Account name", Required: false) },
+    // InvokeCallback = async args => { /* invoked with arguments via IPluginCatalog */ return "Balance 12.3"; },
 });
 
 host.UpdateActionName("old name", "new name");  // dynamically update a registered action's display name
@@ -231,8 +275,14 @@ host.UpdateActionName("old name", "new name");  // dynamically update a register
 |--------|------------------|----------|
 | `ActionTarget.ContextMenu` | Right-click menu on the pet | `Callback: Func<Task>` |
 | `ActionTarget.RadialMenu` | Radial menu when files are dropped | `FileCallback: Func<string[], Task>` |
+| `ActionTarget.Api` | **Not in any menu** — only in the unified catalog for Agent / MCP / other plugins via `IPluginCatalog` | `InvokeCallback: Func<IReadOnlyDictionary<string, string?>, Task<string?>>` |
 
-`PluginAction` properties: `Name`, `Emoji`, `Description`, `Group`, `Display` (`LocalizedDisplay?`), `Target`, `FileExtensions`, `AcceptType`, `Callback`, `FileCallback`, `CanActivate`.
+`PluginAction` properties: `Key`, `PluginId`, `Name`, `Emoji`, `Description`, `Group`, `Display` (`LocalizedDisplay?`), `Target`, `FileExtensions`, `AcceptType`, `Callback`, `FileCallback`, `Parameters` (`IReadOnlyList<PluginActionParameter>?`), `InvokeCallback`, `CanActivate`.
+
+- `PluginActionParameter(Name, Type = "string", Description = "", Required = false, DefaultValue = null)` feeds the Agent / MCP argument schema;
+- `InvokeCallback` returns readable result text (empty = success with no extra info); throw on failure and the host turns it into `PluginActionResult(Ok=false, Message=exception message)`;
+- Invocation fallback order through `IPluginCatalog`: `InvokeCallback` → (`RadialMenu`) `FileCallback` → `Callback`;
+- To expose a method to the Agent with zero registration code, use `[McpAction]` (see §5.12) instead of hand-writing `RegisterAction`.
 
 ### 5.2 Bubble Messages
 
@@ -377,21 +427,30 @@ IReadOnlyList<PluginConfigSection> sections = host.PluginConfigSections;
 ### 5.9 Event Pool (interaction events) & Event Bus (domain events)
 
 ```csharp
-// Event pool: host-defined interaction events, registered by name (same plugin re-registering replaces the old handler;
-// multiple plugins coexisting raise a conflict hint)
-host.Events.Register(EventNames.PetClicked, new Action(() => { /* single click on the pet */ }));
-host.Events.Register(EventNames.PetDoubleClicked, new Action(() => { }));
-host.Events.Register(EventNames.PetHoverEntered, new Action(() => { }));
-host.Events.Register(EventNames.PetHoverExited, new Action(() => { }));
-host.Events.Unregister(EventNames.PetClicked);
-host.Events.UnregisterAll();
+// Option A (recommended): PluginBase.Events, type IPluginEvents — already bound to the plugin name, auto-unregistered on unload
+Events.Register(EventNames.PetClicked, new Action(() => { /* single click on the pet */ }));
+Events.Register(EventNames.PetDoubleClicked, new Action(() => { }));
+Events.Register(EventNames.PetHoverEntered, new Action(() => { }));
+Events.Register(EventNames.PetHoverExited, new Action(() => { }));
+Events.Unregister(EventNames.PetClicked);
+Events.UnregisterAll();
 
-// Strongly typed event bus: domain events with payloads, compile-time typed; subscriptions detach on unload
-using var sub = host.Bus.Subscribe<PetClickedEvent>(e => { /* e.At */ });
+// Option B: talk to the pool directly via host.Events (type PluginEventPool) — you must pass the plugin name explicitly
+host.Events.Register(Name, EventNames.PetHoverEntered, new Action(() => { }));
+host.Events.Unregister(Name, EventNames.PetHoverEntered);
+IReadOnlyList<(string PluginName, Delegate Handler)> handlers = host.Events.GetHandlers(EventNames.PetClicked);
+host.Events.Publish(EventNames.PetClicked);                // calls every Action subscriber in order
+string merged = host.Events.InvokeCombinedText(EventNames.PetHoverEntered);  // joins every Func<string> result
+host.Events.ConflictDetected += (_, e) => { /* duplicate registration / multi-plugin coexistence, e.PluginName / e.Message */ };
+
+// Strongly typed event bus: domain events with payloads, compile-time typed
+using var sub = host.Bus.Subscribe<PetClickedEvent>(e => { /* e.At */ });   // host.Bus is the root bus — dispose it yourself
 host.Bus.Publish(new PluginWorkDoneEvent("MyPlugin", "done"));
 ```
 
-`EventNames`: `PetHoverEntered` = `"pet.hover.entered"`, `PetHoverExited` = `"pet.hover.exited"`, `PetClicked` = `"pet.clicked"`, `PetDoubleClicked` = `"pet.doubleclicked"` (handler type `Action`).
+> Scope reminder: the constructor-injected `IEventBus` is **plugin-scoped** (subscriptions are owned by this plugin and removed on unload) — prefer it; `host.Bus` is the root bus (subscriptions are not owned), so hold the `IDisposable` in a `using`.
+
+`EventNames`: `PetHoverEntered` = `"pet.hover.entered"`, `PetHoverExited` = `"pet.hover.exited"`, `PetClicked` = `"pet.clicked"`, `PetDoubleClicked` = `"pet.doubleclicked"` (handler type `Action`). Pool rules: the same plugin re-registering the same event replaces the old handler and raises `ConflictDetected`; multiple plugins registering the same event are combined in registration order with a notice.
 
 Built-in bus payloads: `PetClickedEvent(DateTimeOffset At)`, `PetDoubleClickedEvent(DateTimeOffset At)`, `FilesDroppedEvent(IReadOnlyList<string> Paths, bool Handled)`, `PluginWorkDoneEvent(string PluginName, string Summary)`; plugins may define their own event record types.
 
@@ -399,15 +458,17 @@ Built-in bus payloads: `PetClickedEvent(DateTimeOffset At)`, `PetDoubleClickedEv
 
 ```csharp
 // Provider: register / unregister (unregister your own capability in Cleanup)
-host.Services.Register<IAiChatService>(_aiChatService, Name);
-host.Services.Unregister<IAiChatService>(Name);
+// Use a STABLE owner string (assembly-name constant), never a localized Name — otherwise a language switch leaks the registration
+const string Owner = "MyPlugin";
+host.Services.Register<IAiChatService>(_aiChatService, Owner);
+host.Services.Unregister<IAiChatService>(Owner);   // only unregisters if the current implementation is still owned by Owner
 
 // Consumer: resolve by interface; returns null when unregistered — must degrade
 var ai = host.Services.Get<IAiChatService>();
 bool available = host.Services.IsRegistered<IAiChatService>();
 ```
 
-**AI capability contract** (`yopet.Sdk.Ai`, implemented and registered by AiQuotaPlugin / Quota Board):
+**AI capability contract** (`yopet.Sdk.Ai`, implemented and registered by AgentHubPlugin — Agent Hub's quota module, formerly AiQuotaPlugin):
 
 ```csharp
 public enum AiProviderKind { Chat, Agent }
@@ -426,6 +487,8 @@ public interface IAiChatService
 ```
 
 Security contract: callers never see API keys; users can turn off "allow other plugins to call AI" in Quota Board; error messages must be sanitized; call logs must not contain message bodies or credentials; `ChatAsync` returns `Success=false` on failure rather than throwing credential exceptions. When `IAiChatService` is unavailable, degrade (offline templates / cache / read-only view).
+
+Providers are **data-driven** (Agent Hub · quota module): `%APPDATA%\yopet\ai-providers.json` (a commented template is generated on first launch) can add / field-override / `disabled`-disable AI providers — `kind=http` runs through the generic `HttpChatProvider` (OpenAI-compatible client), `kind=agent` through the generic `CliChatProvider` (local CLI subprocess). Credentials support `config:key` / `env:VAR` / `auth:file#a.b` / a literal key. Built-ins keep only `opencode-go` / `deepseek` / `agent` plus auto-detected entries for `claude` / `codex` / `gemini` / `opencode` (`detect: command:xxx` / `path:~/xxx`) — adding a provider needs no code change.
 
 ### 5.11 File Drop Pipeline
 
@@ -450,6 +513,88 @@ public sealed class MyDropHandler : IFileDropHandler
 ```
 
 `FileDropContext`: `Paths`, `ItemType`, `Extensions` (lowercase with dot), `State` (`IDictionary<string, object>`), `Handled`, `Result`. Unlike `PluginAction(RadialMenu)`, the pipeline is automatic/chained while the radial menu is user-selected.
+
+### 5.12 Declarative Agent / MCP Actions (`[McpAction]`)
+
+Put it on a plugin method and the host scans it before `InitializeAsync`, registering it as a `PluginAction(Target = Api)` in `IPluginCatalog` for Agent / MCP calls. It never appears in the right-click or radial menu and needs **no manual `RegisterAction`**.
+
+```csharp
+using yopet.Sdk;
+
+public class MyPlugin : PluginBase
+{
+    public MyPlugin(PluginContext context) : base(context) { }
+
+    [McpAction("set_shutdown", Name = "Schedule shutdown", Description = "Shut the computer down after N minutes", Emoji = "⏻")]
+    public async Task<string> SetShutdownAsync(
+        [McpParameter("Delay in minutes")] int minutes,
+        [McpParameter("Optional reason")] string? reason = null,
+        CancellationToken cancellationToken = default)
+    {
+        // ... do the work
+        return $"Shutdown scheduled in {minutes} minute(s)";
+    }
+}
+```
+
+| Rule | Details |
+|------|---------|
+| Method | Instance or static, public or non-public; sync or async |
+| Return value | `void` / `Task` (no extra info), `string` / `Task<string?>` / `ValueTask<string?>` (returned as the result text); other values are returned via `ToString()` |
+| Argument binding | By parameter name from the `arguments` dictionary (case-insensitive); missing + default → default; nullable/reference → null; otherwise throws "missing required argument" |
+| Parameter types | `string` / `bool` (also accepts `1`/`0`) / integers & floats / enums (case-insensitive) / `Guid` / `string[]` (JSON array, or newline / semicolon / pipe separated) / nullable wrappers |
+| `CancellationToken` | Injected as `CancellationToken.None`; not in the schema, never required |
+| `[McpAction(key)]` | Stable action ID, defaults to the method name; `Name` falls back to `Key`; `Description` is what the Agent reads to pick the tool; `Emoji` optional |
+| `[McpParameter("description")]` | Argument description, goes into the schema to help the Agent fill it correctly |
+| Generated descriptor | `Target = ActionTarget.Api`, `PluginId = assembly name`, `Parameters = inferred PluginActionParameter[]` (types `boolean` / `integer` / `number` / `array` / `string`, `Required` and `DefaultValue` filled in) |
+| Calling thread | `Api` actions invoked via `IPluginCatalog` run **on the caller's thread** (not marshalled to UI); use `Dispatcher.InvokeAsync` yourself if you touch UI |
+| Failure | Exception → `PluginActionResult(Ok=false, Message=exception message)`; never escapes |
+| Lifecycle | Rescanned on every initialization (including hot reload); no need to unregister in `CleanupAsync` |
+
+> Do not put both `[McpAction]` and a manual `RegisterAction` on the same action (duplicate actions make invocation fail with "matched multiple implementations").
+
+### 5.13 Unified Plugin Catalog (`IPluginCatalog`)
+
+A read-only plugin directory + action invocation service provided by the host (`PluginHostImpl` / `HostPluginCatalog`, root-container singleton). Inject it via the constructor:
+
+```csharp
+public class MyPlugin : PluginBase
+{
+    private readonly IPluginCatalog _catalog;
+    public MyPlugin(PluginContext context, IPluginCatalog catalog) : base(context) => _catalog = catalog;
+}
+```
+
+```csharp
+// Record types
+public sealed record PluginDescriptor(string Id, string Name, string Version, string Description,
+    bool IsHealthy, string? Error, int ActionCount);
+public sealed record PluginActionDescriptor(string PluginId, string PluginName, string Id, string Name,
+    string Description, string Target, string Group, string Emoji, bool AcceptsArguments,
+    IReadOnlyList<PluginActionParameter> Parameters);
+public sealed record PluginActionResult(bool Ok, string Message);
+
+public interface IPluginCatalog
+{
+    IReadOnlyList<PluginDescriptor> GetPlugins();
+    IReadOnlyList<PluginActionDescriptor> GetActions(string? plugin = null);
+    Task<PluginActionResult> InvokeActionAsync(string action, string? plugin = null,
+        IReadOnlyDictionary<string, string?>? arguments = null, CancellationToken cancellationToken = default);
+}
+```
+
+Semantics:
+
+- `GetPlugins()`: loaded plugins plus rejected ones (`Id = "rejected:<name>"`, `IsHealthy = false`, `Error` holds the reason); `ActionCount` counts by the **owning assembly name**;
+- `GetActions(plugin)`: `plugin` accepts a plugin ID (assembly name) or display name, case-insensitive; empty/null returns everything. `Target` is serialized as `context_menu` / `radial_menu` / `api`; `Id` = `PluginAction.Key ?? Name`; radial actions without a `files` parameter get a required `files` appended (newline/semicolon/pipe separated, or a JSON string array); `AcceptsArguments` = has `InvokeCallback` or any parameters;
+- `InvokeActionAsync(action, plugin, arguments, ct)`: filter by plugin first (ID or name), then match the action by `Key ?? Name` or `Name`, case-insensitive:
+  - plugin not found → returns the available plugin list; action not found → returns the available action list; ambiguous action → asks for `plugin`;
+  - `InvokeCallback` first, then the radial `FileCallback` (via `files`), then the parameterless `Callback`;
+  - `Target = Api` runs on the calling thread; every other target is marshalled to the UI thread through the host `IDispatcherService`;
+  - every error collapses into `PluginActionResult(false, message)`, never thrown;
+- Other plugins can call it directly (no MCP needed); Agent Hub's MCP module is its first consumer.
+
+**MCP gateway (`plugins/AgentHubPlugin/Modules/Gateway`, formerly `McpPlugin`)**: wraps `IPluginCatalog` as MCP tools — the generic trio `list_plugins`, `list_actions {plugin?}`, `invoke_action {plugin?, action, arguments?}` plus Agent Hub's own `get_quota` (subscription summary) and `get_agent_status` (whether each agent is enabled / running / working) — over local HTTP Streamable JSON-RPC (`POST http://127.0.0.1:<port>/mcp`, `GET /health` for health checks; port defaults to `5188`, overridable via env `YOPET_MCP_PORT` or config key `mcp_port`; config key `hub_mcp_enabled=false`, or the legacy `mcp_enabled=false`, turns the whole service off). The protocol layer supports `initialize`, `ping`, `tools/list`, `tools/call` and notifications (no id → HTTP 202).
 
 ---
 
@@ -599,8 +744,10 @@ public sealed class DialogViewOptions { public bool ShowClose { get; init; } = t
 - Key naming: `Localization.<PluginName>.<Category>.<Name>`, e.g. `Localization.SettingPlugin.AutoStart.Label`;
 - **Never** create separate language files inside a plugin: Lang.Avalonia merges by `cultureName` with overwrite semantics;
 - `PluginBase.T("Name")` auto-prefixes `Localization.<Assembly>.`; outside `PluginBase` use the injected `ILocalizer.Get("Localization....")`; static/UI classes may use the process-level `Localization.T(key)`;
+- When one assembly hosts several modules (or keeps a legacy key prefix), take a sub-localizer with `ILocalizer.For("Localization.OldPrefix")` instead of relying on the default prefix;
 - Do not access static `I18nManager` directly;
-- For action names that must refresh on language switch, use `PluginAction.Display = LocalizedDisplay.Of(name: () => T("..."), group: ..., description: ...)` (evaluated per render, falls back to the static strings when null).
+- For action names that must refresh on language switch, use `PluginAction.Display = LocalizedDisplay.Of(name: () => T("..."), group: ..., description: ...)` (evaluated per render, falls back to the static strings when null);
+- The Agent / MCP sees `PluginAction.Key` (not the localized name) — keep `Key` stable English; the `Name` / `Description` of `[McpAction]` are read by the Agent directly, so write short meaningful phrases (or `T(...)` for the current language).
 
 ---
 
@@ -609,13 +756,17 @@ public sealed class DialogViewOptions { public bool ShowClose { get; init; } = t
 | Plugin | Highlights |
 |--------|------------|
 | `TodoPlugin/` | Custom pages via `ShowCustomViewAsync`, `host.Services.Get<IAiChatService>()`, config, complex lists |
-| `AiQuotaPlugin/` | Quota board, `IAiChatService` provider (`Services.Register`), scheduling, network |
 | `AutomationPlugin/` | Multi-module plugin, list dialog with dropdown actions, config groups, jobs, process/script execution |
-| `AgentHooksPlugin/` | `ShowDialogAsync` + `IDialogView<T>`, `ShowCustomViewAsync`, list refresh |
+| `AgentHubPlugin/` | Agent Hub (former `AgentHooksPlugin` + `AiQuotaPlugin` + `McpPlugin` merged): three-tab `ShowCustomViewAsync` page, `ShowPromptDialog` (permission / questions), `ConfigValueChanged` provider toggles, `IAiChatService` provider (`Services.Register` with a stable constant owner), scheduling, `SupportedPlatforms = All` (agent detection via the cross-platform `CliLocator`; only the Reasonix hook script is still Windows-only), data-driven agent hooks (`%APPDATA%\yopet\agent-hooks.json`: built-in defaults + user overrides/additions/disable by id; identity/detection/source/hook wiring events & paths all come from the catalog, code keeps only `hooks.kind` adapters: claude-settings / alma-hooks / dsh-cordis / opencode-plugin / reasonix-windows), five agents (Reasonix / Claude Code / opencode / Alma / DeepSeek Harness), hooks wired automatically on detection, constructor-injected `IPluginCatalog`, local HTTP JSON-RPC MCP gateway (`McpPlugin.Protocol` / `Tools` / `Transport`, unit-testable), `[McpAction]`-exposed `get_quota` / `get_agent_status`, module switches `hub_hooks_enabled` / `hub_quota_enabled` / `hub_mcp_enabled` |
 | `EbookReaderPlugin/` | Custom pages, file reading |
+| `ImagePickerPlugin/` | Multi-step sessions via `StartSession` (file routing) |
+| `PinTopPlugin/` | `ShowListDialog`, platform guards (Windows) |
+| `MailToMarkdownPlugin/` | File conversion |
 | `HealthReminder/` | Scheduler, config change listener, simplest plugin structure |
 | `SettingPlugin/` | Unified settings page (`ShowCustomViewAsync`), host appearance APIs |
 | `SystemUsagePlugin/` | Event pool `Events.Register(EventNames.PetHoverEntered, ...)`, hover display |
+
+> Folders such as `ApiUsagePlugin/`, `DeepSeekPlugin/`, `ProgramSchedulerPlugin/`, `ScriptManagerPlugin/`, `XamlDemoPlugin/` are leftovers: not in `yopet.sln`, not built, no `[Plugin]` class — do not use them as references.
 
 ---
 
@@ -630,8 +781,11 @@ public sealed class DialogViewOptions { public bool ShowClose { get; init; } = t
 6. **Register config with a stable `Key`** and use it for `ShowConfigDialog`;
 7. **Always use `Scheduler`** for timed work (never create Timers);
 8. **Share capabilities, not credentials** (`host.Services`); degrade when unavailable;
-9. **`Events` / `Bus` subscriptions** detach automatically on unload; release other resources in `CleanupAsync`;
-10. **Always try/catch callbacks** — plugins run in-process and an exception can crash the app.
+9. **`Events` and the injected `IEventBus`** detach automatically on unload; `host.Bus` is the root bus and must be disposed by you; release other unmanaged resources in `CleanupAsync`;
+10. **Always try/catch callbacks** — plugins run in-process and an exception can crash the app;
+11. **Actions for the Agent**: prefer `[McpAction]` over manual `RegisterAction`; keep `Key` stable English and write a clear `Description` ("what it does, when to use it") plus `[McpParameter]` descriptions — the Agent picks tools from those alone;
+12. **Declare `SupportedPlatforms`** so a Windows-only plugin doesn't load on other systems as "loaded but does nothing";
+13. **Don't rename the assembly casually**: it is the `IPluginCatalog` plugin ID, the default localization prefix, and the key in rejected-plugin records.
 
 **Product principles** (`docs/product-principles.md`, acceptance requirements)
 - Visible settings fields ≤ 5; the rest use defaults; plain language; empty states tell users the next step;
@@ -642,5 +796,6 @@ public sealed class DialogViewOptions { public bool ShowClose { get; init; } = t
 
 **Compatibility pitfalls**
 - New `IPluginHost` members must be declared on the interface itself; never move old members to a base interface (breaks compiled plugins with `Method not found`);
-- Match the host's Avalonia / Arc versions (currently Avalonia 12.1.4, Arc 0.4.0-preview.1);
-- Plugin DLLs go into `yopet/bin/<Config>/net10.0/plugins/`; every `IPlugin` class in a DLL is loaded.
+- Match the host's Avalonia / Arc versions (currently Avalonia 12.1.4, Arc 0.4.0-preview.1); versions come from central package management — never write `Version` in a plugin csproj;
+- Plugin DLLs go into `yopet/bin/<Config>/net10.0/plugins/`; every `IPlugin` class in a DLL is loaded;
+- Public surface added in this snapshot: `IPluginCatalog` (`PluginDescriptor` / `PluginActionDescriptor` / `PluginActionResult` / `PluginActionParameter`), `[McpAction]` / `[McpParameter]`, `ActionTarget.Api`, `PluginAction.Key` / `PluginId` / `Parameters` / `InvokeCallback`, `PluginPlatforms` + `[Plugin(SupportedPlatforms = ...)]`, `PluginBase.InvokeAsync(...)`, `IDispatcherService.CheckAccess()`, font get/set on `IHostSettings`. Existing plugins are unaffected — just rebuild.

@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-
-  <ItemGroup>
-    <PackageReference Include="Avalonia" />
-    <ProjectReference Include="..\..\yopet.UI\yopet.UI.csproj" />
-  </ItemGroup>
-
-</Project>

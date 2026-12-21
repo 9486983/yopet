@@ -106,7 +106,7 @@ Views/       TodoBoardView（小看板）、TodoWorkspaceView（大页面）、
 
 ## AI 能力：由 Quota Board 统一提供
 
-本插件**不保存、不读取任何 API Key**。它通过宿主能力注册表取用 `IAiChatService`，由 Quota Board（AiQuotaPlugin）在内部解析凭据并完成调用：
+本插件**不保存、不读取任何 API Key**。它通过宿主能力注册表取用 `IAiChatService`，由 Agent 中心（AgentHubPlugin，原 AiQuotaPlugin 订阅额度模块）在内部解析凭据并完成调用：
 
 ```text
 TodoPlugin ──IAiChatService──> Quota Board

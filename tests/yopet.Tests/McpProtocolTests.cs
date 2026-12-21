@@ -165,4 +165,45 @@ public class McpProtocolTests
         var error = JsonNode.Parse(invalid!)?["error"]?["code"]?.GetValue<int>();
         Assert.Equal(-32700, error);
     }
+
+    [Fact]
+    public async Task Hub_tools_expose_quota_and_agent_status_without_arguments()
+    {
+        var dispatcher = new McpRpcDispatcher(
+            HubTools.Create(
+                () => Task.FromResult("{\"ok\":true,\"providers\":[]}"),
+                () => "{\"ok\":true,\"agents\":[]}"),
+            NullPluginLogger.Instance);
+
+        var list = await Rpc(dispatcher, "tools/list", new { });
+        var names = list?["result"]?["tools"]?.AsArray()
+            .Select(tool => tool?["name"]?.GetValue<string>() ?? "").ToArray() ?? [];
+        Assert.Equal(["get_quota", "get_agent_status"], names);
+
+        var quota = await Rpc(dispatcher, "tools/call", new { name = "get_quota", arguments = new { } });
+        Assert.False(quota?["result"]?["isError"]?.GetValue<bool>() ?? true);
+        Assert.Equal("{\"ok\":true,\"providers\":[]}",
+            quota?["result"]?["content"]?[0]?["text"]?.GetValue<string>());
+
+        var status = await Rpc(dispatcher, "tools/call", new { name = "get_agent_status", arguments = new { } });
+        Assert.False(status?["result"]?["isError"]?.GetValue<bool>() ?? true);
+        Assert.Equal("{\"ok\":true,\"agents\":[]}",
+            status?["result"]?["content"]?[0]?["text"]?.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Hub_tools_mark_ok_false_payloads_as_tool_errors()
+    {
+        var dispatcher = new McpRpcDispatcher(
+            HubTools.Create(
+                () => Task.FromResult("{\"ok\":false,\"error\":\"off\"}"),
+                () => "{\"ok\":false,\"error\":\"off\"}"),
+            NullPluginLogger.Instance);
+
+        var quota = await Rpc(dispatcher, "tools/call", new { name = "get_quota", arguments = new { } });
+        Assert.True(quota?["result"]?["isError"]?.GetValue<bool>());
+
+        var status = await Rpc(dispatcher, "tools/call", new { name = "get_agent_status", arguments = new { } });
+        Assert.True(status?["result"]?["isError"]?.GetValue<bool>());
+    }
 }

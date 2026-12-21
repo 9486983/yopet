@@ -48,8 +48,7 @@
 | 插件 | 说明 |
 |------|------|
 | 📌 **PinTopPlugin** | Ctrl+Alt+T 置顶/取消置顶窗口，带可定制的半透明边框指示 |
-| 👾 **AgentHooksPlugin** | 统一管理 AI 助手监测（Reasonix、Claude Code、opencode 等），追踪响应/命令/文件变更 |
-| 🔑 **AiQuotaPlugin** | 额度看板：DeepSeek 余额 + OpenCode Go 订阅用量（滚动/本周/本月），并向其它插件提供 AI 对话能力（只传能力，不传 Key） |
+| 🤖 **AgentHubPlugin** | Agent 中心 —— 一个入口整合三块能力：本机 AI 助手活动监测（Reasonix、Claude Code、opencode、Alma）、订阅额度看板（DeepSeek 余额 + OpenCode Go 订阅用量，并向其它插件提供 AI 对话能力），以及本机 MCP 网关（`http://127.0.0.1:5188/mcp`，工具 `list_plugins` / `list_actions` / `invoke_action` / `get_quota` / `get_agent_status`） |
 | 📋 **TodoPlugin** | 个人待办：从已登录 Outlook Web（收件箱 + 已发送）提取待办，支持列表展示、编辑描述、完成/删除、导出 Markdown 日报；通过宿主 AI 能力调用模型，自身不保存密钥 |
 | 🧘 **HealthReminder** | 久坐/用眼/喝水定时提醒（现已实现为插件） |
 | 🤖 **AutomationPlugin** | 自动化：固定时段启停外部程序 + 拖入 .py/.bat/.cmd/.ps1/.sh/.js/.vbs 脚本挂载，支持运行/编辑/删除/Cron 定时执行，并可绑定宠物单击/双击事件 |
@@ -90,7 +89,7 @@
 
 - **切换语言**：右键宠物 → ⚙️ 设置 → 语言下拉（即时生效，菜单/动作就地刷新）
 - key 遵循 `Localization.<模块>.<名称>`（如 `Localization.PetWindow.MenuPetdex`）；key 缺失时回退显示原始 key 便于发现
-- **插件文本共用统一词条库**——插件词条并入同一 `I18n/*.json`（见 `skills/yopet-sdk.md` 第 8 章）
+- **插件文本共用统一词条库**——插件词条并入同一 `I18n/*.json`（见 `skills/yopet-sdk.md` 第 9 章）
 
 ---
 
@@ -101,15 +100,17 @@ yopet.sln
 ├── yopet.Core/           纯领域模型 + 接口（无 UI 依赖）
 │   ├── Models/           PetDefinition、AppConfig、事件模型
 │   └── Interfaces/       IConfigService、IPetdexService 等
-├── yopet.Sdk/            插件 SDK（命名空间统一为 `yopet.Sdk`）
-│   ├── Interfaces/       IPlugin、IPluginHost、日志/本地化/调度/配置/事件接口
-│   ├── Hosting/          PluginBase、PluginContext、PluginAttribute
+├── yopet.Sdk/            插件 SDK（命名空间统一为 `yopet.Sdk`；完整开发指南见 `skills/yopet-sdk.md`）
+│   ├── Interfaces/       IPlugin、IPluginHost、IPluginCatalog、日志/本地化/调度/配置/事件接口
+│   ├── Hosting/          PluginBase、PluginContext、PluginAttribute、PluginPermissions、PluginPlatforms
 │   ├── Configuration/    PluginConfig* 配置模型与回退实现
-│   ├── Events/           事件池与插件级事件作用域
+│   ├── Events/           事件池、插件级事件作用域、IEventBus
+│   ├── Files/            IFileDropHandler、FileDropContext
+│   ├── Ai/               IAiChatService 契约（插件间共享的 AI 能力）
 │   ├── Scheduling/       调度器回退实现
 │   ├── Logging/          日志回退实现
 │   ├── Localization/     本地化与回退实现
-│   └── UI/               动作、气泡/列表模型、动画、UI 调度回退
+│   └── UI/               动作、[McpAction]、气泡/列表模型、动画、UI 调度回退
 ├── yopet.Services/       服务实现层
 │   ├── ConfigService.cs          JSON 配置持久化
 │   ├── PetdexService.cs          Petdex 宠物扫描/加载

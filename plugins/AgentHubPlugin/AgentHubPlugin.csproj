@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="TKCode.Arc" />
+    <ProjectReference Include="..\..\yopet.UI\yopet.UI.csproj" />
+  </ItemGroup>
+
+  <!-- 合并前的老 dll 若残留在输出目录会被重复加载（抢 5188 端口、双份定时刷新、重复装钩子脚本），构建时顺手清掉 -->
+  <Target Name="CleanLegacyAssembly" BeforeTargets="Build">
+    <Delete Files="..\..\yopet\bin\$(Configuration)\net10.0\plugins\AgentHooksPlugin.dll;..\..\yopet\bin\$(Configuration)\net10.0\plugins\AiQuotaPlugin.dll;..\..\yopet\bin\$(Configuration)\net10.0\plugins\McpPlugin.dll" ContinueOnError="true" />
+  </Target>
+
+</Project>

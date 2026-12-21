@@ -1,7 +1,8 @@
 # 插件自定义 UI（dll 内嵌 XAML）开发指南
 
-> 状态：可行性已验证（spike 通过）· 更新时间：2026-08-17 · 适用 Avalonia **12.0.3**
-> 相关文档：`docs/hover-radial-menu.md`、`docs/avalonia-animation-libs.md`
+> 状态：已落地（§一–§六为 2026-08 spike 记录；SDK 侧能力已在 `yopet.Sdk` 实现，页面规范见 §七）· 更新：2026-12-21 · 适用 Avalonia **12.1.4**
+> 相关文档：`docs/hover-radial-menu.md`、`docs/avalonia-animation-libs.md`、`skills/yopet-sdk.md`（§8 插件自定义页面）
+> 版本说明（2026-12-21）：主程序与插件已统一到 Avalonia **12.1.4**（`Directory.Packages.props` 中央包管理），`EbookReaderPlugin` 的编译型 `.axaml` 页面在 12.1.4 下构建、加载正常；下文 12.0.3 的历史限制不再适用。
 
 ## 一、结论与验证依据
 
@@ -15,7 +16,7 @@
 | 工厂方法把页面实例交给宿主 | ✅ |
 | 页面引用释放后 ALC 完整卸载（热重载可行） | ✅ |
 
-**关键前提**：插件必须显式引用 `Avalonia 12.0.3`（见 §四.1）。
+**关键前提**：插件必须显式引用 `Avalonia`（与主程序同版本，当前 **12.1.4**；见 §四.1）。
 
 ## 二、架构总览
 
@@ -52,7 +53,8 @@
 Task ShowCustomViewAsync(Control view, string? title = null);
 ```
 
-- `Control` 类型来自 Avalonia——`yopet.Sdk` 经 `Lang.Avalonia` 传递引用 Avalonia 12.0.3，**SDK csproj 无需新增包引用**。
+- `Control` 类型来自 Avalonia——`yopet.Sdk` 经 `Lang.Avalonia` 传递引用 Avalonia（当前 12.1.4），**SDK csproj 无需新增包引用**。
+- 本节写于 2026-08，现已全部落地；`PluginHostImpl` 等文件已归档到 `yopet.Services/PluginHosting/`，以当前源码和 `skills/yopet-sdk.md` §8 为准。
 - 返回值 `Task`：约定"页面被关闭后完成"，便于插件等待用户操作结果；当前实现可先 `Task.CompletedTask`。
 
 ### 2. `yopet.Services/PluginHostImpl.cs` — 实现
@@ -86,24 +88,23 @@ pluginHost.OnShowCustomView = (view, title) =>
 
 ## 四、插件开发者使用步骤
 
-### 1. 插件 csproj：必须显式引用 Avalonia 12.0.3
+### 1. 插件 csproj：必须显式引用 Avalonia（12.1.4）
+
+仓库内插件（`plugins/` 下）的目标框架、`yopet.Sdk` 引用、复制到输出目录都已由 `plugins/Directory.Build.props` / `Directory.Build.targets` 统一接管，csproj 只需补自己额外的引用；版本来自 `Directory.Packages.props`（中央包管理），**不要写 `Version`**：
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
-  </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\yopet.Sdk\yopet.Sdk.csproj" />
     <!-- 关键：显式引用 Avalonia（Lang.Avalonia 传递的 Avalonia exclude 了 Build 目标，
-         .axaml 的 XamlIl 编译需要本包提供的 MSBuild 目标；版本必须与主程序一致 12.0.3） -->
-    <PackageReference Include="Avalonia" Version="12.0.3" />
+         .axaml 的 XamlIl 编译需要本包提供的 MSBuild 目标；版本由 Directory.Packages.props 统一为 12.1.4） -->
+    <PackageReference Include="Avalonia" />
+    <!-- 页面基类 YopetPageView / YopetDialogCard 所在工程（见 §七） -->
+    <ProjectReference Include="..\..\yopet.UI\yopet.UI.csproj" />
   </ItemGroup>
 </Project>
 ```
+
+仓库外的独立插件：`<TargetFramework>net10.0</TargetFramework>`、`ProjectReference` 指向 `yopet.Sdk`、`<PackageReference Include="Avalonia" Version="12.1.4" />`，并自己加复制到宿主 `plugins/` 的构建目标。
 
 > ⚠️ **不要**只靠 `yopet.Sdk` 传递的 Avalonia——`Lang.Avalonia` 的依赖声明 `exclude="Build,Analyzers"`，XAML 编译目标不会传递，`.axaml` 不会编译成资源，实例化会报 `No precompiled XAML found`。
 
@@ -180,8 +181,8 @@ public override Task InitializeAsync(IPluginHost host)
 
 | 约束 | 说明 |
 |---|---|
-| **Avalonia 版本锁 12.0.3** | 12.1.x 的 XAML 编译/加载有回归（spike 实证：默认 ALC 也报 `No precompiled XAML found`）。**勿升级** |
-| **插件与主程序 Avalonia 版本一致** | 插件 dll 引用 12.0.3，否则程序集绑定冲突（`Could not load Avalonia.Controls, Version=...`） |
+| **Avalonia 版本统一 12.1.4** | 12.1.x 早期的 XAML 编译回归已解除：当前 `EbookReaderPlugin/Views/EbookPanel.axaml` 在 12.1.4 下构建、加载正常（2026-12-21 验证）。版本走 `Directory.Packages.props`，插件 csproj 不写 `Version` |
+| **插件与主程序 Avalonia 版本一致** | 插件与主程序同为 12.1.4；不一致会程序集绑定冲突（`Could not load Avalonia.Controls, Version=...`） |
 | **页面由插件实例化** | 宿主**不要**按 `avares://插件程序集/...` Uri 加载（`AssetLoader` 无 collectible ALC 感知，`Assembly.Load` 全局找不到插件程序集）；插件代码内 `Load(object)` 机制天然可用 |
 | **字符串 XAML 不可用** | Avalonia 12.x 无 `AvaloniaXamlLoader.Parse(string)` 公共 API |
 | **热重载卸载** | 页面实例释放引用后 ALC 可卸载（spike ⑦ 通过）；宿主弹窗关闭时必须释放 `view` 引用，否则 `UnloadAndWait` 超时告警 |
@@ -215,19 +216,19 @@ public override Task InitializeAsync(IPluginHost host)
 
 ### 1. 新增一个额度来源
 
-1. 在 `plugins/AiQuotaPlugin/Providers/` 新建类，继承 `QuotaProviderBase`
+1. 在 `plugins/AgentHubPlugin/Modules/Quota/Providers/` 新建类，继承 `QuotaProviderBase`
 2. 实现：`Id`、`DisplayName`、`Emoji`、`Order`、`ConfigFields`、`QueryAsync`
 3. 必须提供 `public XxxProvider(QuotaProviderContext context)` 构造函数 —— `DiscoverProviders()` 靠反射 + 这个构造函数自动加载
-4. 注册后会**自动**出现在：额度看板（一张卡）、设置中心（一个分组）、`QueryAllAsync` 汇总气泡
+4. 注册后会**自动**出现在：Agent 中心 → 订阅（一张卡 + 概览摘要）、设置中心（一个分组）、`QueryAllAsync` 汇总气泡、MCP 工具 `get_quota`
 
 不用改插件主体、不用改设置页。
 
 ### 2. 新增一个 Agent 钩子来源
 
-1. 在 `plugins/AgentHooksPlugin/` 新建类，继承 `HookProviderBase`（JSONL 事件流可直接用 `JsonlHookProviderBase`）
+1. 在 `plugins/AgentHubPlugin/Modules/Hooks/` 新建类，继承 `HookProviderBase`（JSONL 事件流可直接用 `JsonlHookProviderBase`）
 2. 实现 `Id` / `Name` / `Emoji` / `Description` / `ConfigPrefix` / `ConfigSection`，重写 `Start` / `Stop`
-3. 在 `AgentHooksPlugin.InitializeAsync` 里加一行 `RegisterProvider(new XxxHookProvider());`
-4. 之后会自动出现在钩子看板卡片列表 + 设置中心对应分组
+3. 在 `AgentHooksModule.Initialize` 里加一行 `RegisterProvider(new XxxHookProvider(), ownerName);`
+4. 之后会自动出现在 Agent 中心概览的 Agent 列表 + 设置中心对应分组 + MCP 工具 `get_agent_status`
 
 ### 3. 新增一个插件页面
 

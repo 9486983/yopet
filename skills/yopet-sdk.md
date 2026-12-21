@@ -10,6 +10,8 @@ yopet（前身 MyPersonalTool）是一个基于 **Avalonia 12** 的跨平台桌�
   - `docs/` — 设计文档（`product-principles.md`、`plugin-custom-ui-guideline.md` 等）
   - `yopet/I18n/zh-CN.json`、`en-US.json` — 统一词条库
 
+> **文档快照：2026-12-21**。覆盖到 `IPluginCatalog`、`[McpAction]` / `[McpParameter]`、`ActionTarget.Api`、`PluginPlatforms`、`PluginBase.InvokeAsync`、MCP 网关（现并入 `plugins/AgentHubPlugin` 的 Gateway 模块）。SDK 有变动时以 `yopet.Sdk/` 源码为准并回写本文档。
+
 > ## ⚠️ 跨平台约束（强制要求）
 >
 > 1. **禁止裸调用平台专属 API**：不得直接使用注册表、`user32.dll` / `gdi32.dll` P/Invoke、`powershell`、`cmd.exe`、`explorer.exe`、`notepad.exe`、`shutdown` / `powercfg` 等 Windows 专属命令或路径。
@@ -24,30 +26,40 @@ yopet（前身 MyPersonalTool）是一个基于 **Avalonia 12** 的跨平台桌�
 
 ```
 yopet.Sdk/
-├── Hosting/        PluginBase、PluginContext、PluginAttribute、PluginPermissions
+├── Hosting/        PluginBase、PluginContext、PluginAttribute、PluginPermissions、PluginPlatforms
 ├── Interfaces/     IPlugin、IPluginHost、IPluginLogger、ILocalizer、IPluginScheduler、
-│                   IPluginConfig、IPluginEvents、ISession
-│   └── Host/       能力视图接口：IPluginServices、IPluginActionRegistry、IPluginConfigHost、
-│                   IPetSurface、IPluginDialogHost、IPluginSessionHost、IHostSettings
+│                   IPluginConfig、IPluginEvents、ISession、IPluginCatalog
+│   └── Host/       窄能力视图接口：IPluginServices、IPluginActionRegistry、IPluginConfigHost、
+│                   IPetSurface、IPluginDialogHost、IPluginSessionHost、IHostSettings、
+│                   IPluginServiceRegistry
 ├── Configuration/  PluginConfigSection / Field / FieldType / Group / Option
 ├── Events/         PluginEventPool、EventNames、PluginEventScope、IEventBus、NullPluginEvents
 ├── Files/          IFileDropHandler、FileDropContext
 ├── Ai/             AiProviderInfo、AiChatMessage、AiChatRequest、AiChatResult、IAiChatService
-├── UI/             PluginAction、PetAnimation、ThoughtMessage、PromptDialogConfig、
+├── UI/             PluginAction、PluginActionParameter、McpActionAttribute / McpParameterAttribute、
+│                   PetAnimation、ThoughtMessage、PromptDialogConfig、AgentApprovalConfig、
 │                   ListDialogConfig / ListColumn / ListRowAction / ListToolbarAction、
-│                   IDialogView、DialogViewOptions、DialogChrome、AgentApprovalConfig
+│                   IDialogView、DialogViewOptions、DialogChrome、NullDispatcherService
 ├── Scheduling/     NullPluginScheduler
 ├── Logging/        NullPluginLogger
-└── Localization/   Localization
+└── Localization/   Localization、NullLocalizer
 ```
+
+每个接口都配了空实现（`NullPluginLogger` / `NullLocalizer` / `NullPluginScheduler` / `NullPluginConfig` / `NullPluginEvents` / `NullDispatcherService`）：宿主未就绪、单元测试或 `PluginBase` 无参构造时回退到它们，不会抛空引用。
 
 **依赖链**：插件 → `yopet.Sdk` → `yopet.Core`（`ItemType`、`LocalizedDisplay`、`PluginInfo` 等模型）+ `Lang.Avalonia`。
 
 **加载机制**：
-- 宿主扫描 `plugins/` 目录下每个 `*.dll`，每个 DLL 在独立的可卸载 `AssemblyLoadContext(isCollectible: true)` 中加载（支持热重载）；
-- 扫描程序集中所有非抽象、实现了 `IPlugin` 的类，用 `ActivatorUtilities` 构造（可 DI 注入 `PluginContext` 及宿主服务）并调用 `InitializeAsync(host)`；
-- 单个插件初始化失败只影响它自己（宿主记录 `PluginInfo.Error`）；
-- 插件运行在主进程内，**异常会拖垮整个应用 —— 回调里务必自行 try/catch**。
+1. 宿主扫描 `plugins/` 目录下每个 `*.dll`，每个 DLL 在独立的可卸载 `AssemblyLoadContext(isCollectible: true)` 中加载（支持热重载）；
+2. 扫描程序集中所有非抽象、实现了 `IPlugin` 的类，**加载前**依次做两道准入：
+   - **平台校验**：`[Plugin(SupportedPlatforms = ...)]` 不含当前平台 → 跳过该类型（不实例化），记为 rejected；
+   - **权限审计**：读 DLL 的引用元数据（不执行代码）与 `[Plugin(Permissions = ...)]` 比对；策略为 `Block` 且存在未声明权限 → 拒绝加载，`Warn`（默认）只告警并继续；
+3. 用 `ActivatorUtilities` 构造实例（构造参数可注入 `PluginContext`、SDK 里的窄接口和宿主 DI 服务，例如 `IPluginCatalog`）；
+4. 扫描实例上的 **`[McpAction]` 方法**，自动包装成 `PluginAction(Target = Api)` 注册进统一目录（在 `InitializeAsync` 之前）；
+5. 调用 `InitializeAsync(host)`；
+6. 整个 DLL 里没有任何类型通过准入（平台不符 / 权限拒绝 / 构造失败）时回收 ALC；该类插件会在 `IPluginCatalog.GetPlugins()` 里以 `rejected:<名称>` + `IsHealthy=false` 出现。
+
+单个插件初始化失败只影响它自己（宿主记录 `PluginInfo.Error`）；插件运行在主进程内，**异常会拖垮整个应用 —— 回调里务必自行 try/catch**。
 
 ---
 
@@ -55,34 +67,36 @@ yopet.Sdk/
 
 ### 2.1 项目文件
 
+仓库内的插件（`plugins/<XxxPlugin>/`）已经被**集中构建管线**接管，csproj 只剩「额外引用了什么」：
+
 ```xml
 <!-- plugins/MyPlugin/MyPlugin.csproj -->
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
-  </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\yopet.Sdk\yopet.Sdk.csproj" />
-    <!-- 需要在插件里写编译型 XAML / 自定义页面时：显式引用 Avalonia，版本与主程序一致（12.1.4） -->
-    <PackageReference Include="Avalonia" Version="12.1.4" />
-    <!-- 可选：Arc 控件库（已有插件在用） -->
-    <PackageReference Include="TKCode.Arc" Version="0.4.0-preview.1" />
+    <!-- 需要自定义页面 / 编译型 XAML 时才写；版本由 Directory.Packages.props 统一管理，不写 Version -->
+    <PackageReference Include="Avalonia" />
+    <!-- 可选：Arc 控件库 / 宿主 UI 基类（YopetPageView 等在 yopet.UI） -->
+    <PackageReference Include="TKCode.Arc" />
+    <ProjectReference Include="..\..\yopet.UI\yopet.UI.csproj" />
   </ItemGroup>
-  <!-- 构建后复制 DLL 到主程序 plugins/ 目录 -->
-  <Target Name="CopyToPlugins" AfterTargets="Build">
-    <MakeDir Directories="..\..\yopet\bin\$(Configuration)\net10.0\plugins" />
-    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
-          DestinationFolder="..\..\yopet\bin\$(Configuration)\net10.0\plugins" />
-  </Target>
 </Project>
 ```
 
+自动来自仓库级配置、**不需要每个插件重复写**的东西：
+
+| 约定 | 来源 | 说明 |
+|------|------|------|
+| `TargetFramework=net10.0`、`ImplicitUsings`、`Nullable`、`LangVersion=latest`、`Deterministic` | 根 `Directory.Build.props` | 全解决方案共享 |
+| 包版本（Avalonia 12.1.4、TKCode.Arc 0.4.0-preview.1 等） | 根 `Directory.Packages.props` | 中央包管理，csproj 里只写 `PackageReference` 不写 `Version` |
+| `yopet.Sdk` 工程引用、`CopyLocalLockFileAssemblies=true`、`IsYopetPlugin=true`、输出目录 `YopetPluginsOutputDir` | `plugins/Directory.Build.props` | 位于 `plugins/` 下的插件自动生效 |
+| 构建后把 `$(AssemblyName).dll` 复制到 `yopet/bin/$(Configuration)/net10.0/plugins/` | `plugins/Directory.Build.targets` | 设置 `SkipPluginCopy=true` 可关掉 |
+
 注意：
-- 主程序实际目标框架是 `net10.0`，Avalonia 版本 **12.1.4**；
-- 只用 SDK（气泡、动作、配置、调度、弹窗）时不需要引用 Avalonia；写 `.axaml` 或 `Control` 自定义页面时必须显式引用 `Avalonia`（`Lang.Avalonia` 的依赖把 Build 目标 exclude 掉了，不显式引用会导致 `No precompiled XAML found`）。
+- 主程序目标框架 `net10.0`，Avalonia **12.1.4**；
+- 只用 SDK（气泡、动作、配置、调度、弹窗）时不需要引用 Avalonia；写 `.axaml` 或 `Control` 自定义页面时必须显式引用 `Avalonia`（`Lang.Avalonia` 的依赖把 Build 目标 exclude 掉了，不显式引用会导致 `No precompiled XAML found`）；
+- **程序集名 = 插件 ID**：`IPluginCatalog` 里的 `PluginId`、本地化默认前缀 `Localization.<程序集名>.`、调度 jobId 作用域都取自它（文件夹名与程序集名默认一致），改名等于换 ID，要同步改词条前缀；
+- 新插件建议同时挂进 `yopet.sln` 的 `Plugins` 解决方案文件夹，随整个解决方案一起构建；
+- 仓库外的独立插件要自己写全：`TargetFramework=net10.0`、`ProjectReference yopet.Sdk`、`Avalonia 12.1.4`（写 XAML 时）以及自己的复制步骤。
 
 ### 2.2 最小插件
 
@@ -158,15 +172,28 @@ public class MyPlugin : PluginBase
 | `T(string key)` | 读取本地化文本，自动补 `Localization.<前缀>.` |
 | `GetConfig(key)` / `SetConfig(key, value)` / `SaveConfigValues(kv)` | 配置读写 |
 | `Post(Action)` | 投递到 UI 线程 |
+| `InvokeAsync(Action)` / `InvokeAsync<T>(Func<T>)` / `InvokeAsync(Func<Task>)` / `InvokeAsync<T>(Func<Task<T>>)` | 在 UI 线程执行并等待（`Post` 的等待版，转发到 `Dispatcher.InvokeAsync`） |
 
 `IPlugin` 接口（非 PluginBase 实现者需要自己实现）：`Name`、`Version`、`Description`、`InitializeAsync(IPluginHost)`、`CleanupAsync()`。
 
+> 作用域细节：调度器 jobId 的隔离前缀取**插件类型名**（`{TypeName}:jobId`），本地化前缀取**程序集名**，事件作用域（`Events`）按插件类型名归属。卸载时这一份 `Events` / `Scheduler` 的注册由宿主统一清理。
+
 ### 配置注入的其它宿主服务
 
-需要宿主其它服务（如 `IPetdexService`）时直接在构造函数里追加参数，宿主会通过 `ActivatorUtilities` 注入：
+需要宿主其它服务时直接在构造函数里追加参数，宿主会通过 `ActivatorUtilities` 解析。`PluginServiceProvider` 对以下类型返回插件专属作用域的实例，**其余类型走根容器**（例如 `IPluginCatalog`）：
+
+| 构造函数参数类型 | 拿到的实例 |
+|------------------|-----------|
+| `PluginContext` | 聚合上下文（Logger / Localizer / Scheduler / Config / Dispatcher / Events / Host） |
+| `IPluginLogger` / `ILocalizer` / `IPluginScheduler` / `IPluginConfig` / `IDispatcherService` / `IPluginEvents` / `IEventBus` | 插件专属作用域（jobId 带前缀、事件/总线订阅随卸载解除） |
+| `IPluginHost` | 宿主门面（`PluginHostImpl`，同时实现 `IPluginCatalog`、各能力视图接口） |
+| `IPluginCatalog` 等根容器里注册的服务 | 宿主单例（见 §5.13） |
 
 ```csharp
 public MyPlugin(PluginContext context, IPetdexService petdex) : base(context) { }
+
+// 需要统一插件目录（如 Agent 中心的 MCP 模块）时：
+public AgentHubPlugin(PluginContext context, IPluginCatalog catalog) : base(context) { }
 ```
 
 ---
@@ -175,11 +202,25 @@ public MyPlugin(PluginContext context, IPetdexService petdex) : base(context) { 
 
 ```csharp
 [Plugin("插件显示名", Version = "1.0.0", Description = "功能描述",
-    Permissions = PluginPermissions.Filesystem | PluginPermissions.Network | PluginPermissions.Ui)]
+    Permissions = PluginPermissions.Filesystem | PluginPermissions.Network | PluginPermissions.Ui,
+    SupportedPlatforms = PluginPlatforms.Windows | PluginPlatforms.MacOS)]
 public class MyPlugin : PluginBase { }
 ```
 
 `Version` 默认 `"1.0.0"`，`Description` 可选，会被 `PluginBase.Description` 自动读取。
+
+### SupportedPlatforms（`[Flags]`，声明支持的运行平台）
+
+| 值 | 含义 |
+|----|------|
+| `Windows` / `MacOS` / `Linux` | 对应平台（可组合） |
+| `All` | 三者都支持（**默认值**，兼容未声明的旧插件） |
+| `None` | 不支持任何平台（等价于永远不加载） |
+
+- 宿主在**实例化之前**校验 `SupportedPlatforms.SupportsCurrent()`，当前平台不在集合里就跳过并记入 rejected（`IPluginCatalog` 里能看到原因）；
+- 新插件请结合业务代码**显式声明**：涉及平台专属路径/命令却只能在某个系统跑时，写 `PluginPlatforms.Windows` 等；纯跨平台代码才写 `All`。例如 `PinTopPlugin` 声明为 `Windows`（`AgentHubPlugin` 是 `All`，但其中 Reasonix 钩子的 PowerShell 安装脚本仍按 `OperatingSystem.IsWindows()` 做了运行期守卫）；
+- 辅助方法：`PluginPlatformsExtensions.Current`、`declared.Supports(platform)`、`declared.SupportsCurrent()`、`ToDisplayString()`。
+- 和跨平台约束的关系：能用 `OperatingSystem.IsXxx()` 守卫并降级的，仍应写 `All`；只有**整个插件**都离不开某个平台时才收窄声明。
 
 ### PluginPermissions（`[Flags]`，声明插件用到的宿主之外资源）
 
@@ -210,17 +251,21 @@ public class MyPlugin : PluginBase { }
 ```csharp
 host.RegisterAction(new PluginAction
 {
+    Key = "query_balance",               // 稳定动作 ID（Agent / MCP 用）；为空回退到 Name
     Name = "查询余额",
     Emoji = "💰",
     Description = "查询 API 余额",
     Group = "🔑 我的服务",              // 同 Group 在右键菜单中折叠
-    Target = ActionTarget.ContextMenu,   // ContextMenu / RadialMenu
+    Target = ActionTarget.ContextMenu,   // ContextMenu / RadialMenu / Api
     Callback = async () => { /* ... */ },
     // FileCallback = async paths => { /* RadialMenu 用 */ },
     // AcceptType = ItemType.Both,       // File / Folder / Both
     // FileExtensions = new[] { ".txt", ".md" },
     // CanActivate = true,               // 允许设为默认拖放操作
     // Display = LocalizedDisplay.Of(...) // 动态名称/分组/描述（切语言即时刷新）
+    // PluginId = "MyPlugin",            // 归属插件 ID，通常留空由宿主按回调所在程序集推断
+    // Parameters = new[] { new PluginActionParameter("account", "string", "账户名", Required: false) },
+    // InvokeCallback = async args => { /* 经 IPluginCatalog 带参调用 */ return "余额 12.3"; },
 });
 
 host.UpdateActionName("旧名称", "新名称");  // 动态更新已注册动作的显示名称
@@ -230,8 +275,14 @@ host.UpdateActionName("旧名称", "新名称");  // 动态更新已注册动作
 |--------|---------|------|
 | `ActionTarget.ContextMenu` | 右键宠物菜单 | `Callback: Func<Task>` |
 | `ActionTarget.RadialMenu` | 拖放文件弹出的径向菜单 | `FileCallback: Func<string[], Task>` |
+| `ActionTarget.Api` | **不显示**在任何菜单，只进统一目录供 Agent / MCP / 其它插件经 `IPluginCatalog` 调用 | `InvokeCallback: Func<IReadOnlyDictionary<string, string?>, Task<string?>>` |
 
-`PluginAction` 关键属性：`Name`、`Emoji`、`Description`、`Group`、`Display`（`LocalizedDisplay?`）、`Target`、`FileExtensions`、`AcceptType`、`Callback`、`FileCallback`、`CanActivate`。
+`PluginAction` 关键属性：`Key`、`PluginId`、`Name`、`Emoji`、`Description`、`Group`、`Display`（`LocalizedDisplay?`）、`Target`、`FileExtensions`、`AcceptType`、`Callback`、`FileCallback`、`Parameters`（`IReadOnlyList<PluginActionParameter>?`）、`InvokeCallback`、`CanActivate`。
+
+- `PluginActionParameter(Name, Type = "string", Description = "", Required = false, DefaultValue = null)` 用来生成 Agent / MCP 的参数 schema；
+- `InvokeCallback` 返回可读结果文本（空 = 成功无附加信息），失败请抛异常，宿主会转成 `PluginActionResult(Ok=false, Message=异常消息)`；
+- 经 `IPluginCatalog` 调用时的回落顺序：`InvokeCallback` →（`RadialMenu`）`FileCallback` → `Callback`；
+- 想让 Agent 用一个方法搞定注册，直接写 `[McpAction]`（见 §5.12），不用手写 `RegisterAction`。
 
 ### 5.2 气泡消息
 
@@ -376,20 +427,30 @@ IReadOnlyList<PluginConfigSection> sections = host.PluginConfigSections;
 ### 5.9 事件池（交互事件）与事件总线（领域事件）
 
 ```csharp
-// 事件池：宿主定义的交互事件，按事件名注册（同一插件重复注册会覆盖旧处理器；多插件共存会提示）
-host.Events.Register(EventNames.PetClicked, new Action(() => { /* 单击宠物 */ }));
-host.Events.Register(EventNames.PetDoubleClicked, new Action(() => { }));
-host.Events.Register(EventNames.PetHoverEntered, new Action(() => { }));
-host.Events.Register(EventNames.PetHoverExited, new Action(() => { }));
-host.Events.Unregister(EventNames.PetClicked);
-host.Events.UnregisterAll();
+// 方式 A（推荐）：PluginBase.Events，类型 IPluginEvents —— 已自动绑定插件名，卸载时自动反注册
+Events.Register(EventNames.PetClicked, new Action(() => { /* 单击宠物 */ }));
+Events.Register(EventNames.PetDoubleClicked, new Action(() => { }));
+Events.Register(EventNames.PetHoverEntered, new Action(() => { }));
+Events.Register(EventNames.PetHoverExited, new Action(() => { }));
+Events.Unregister(EventNames.PetClicked);
+Events.UnregisterAll();
 
-// 强类型事件总线：有载荷的领域事件，编译期有类型，订阅随插件卸载自动解除
-using var sub = host.Bus.Subscribe<PetClickedEvent>(e => { /* e.At */ });
+// 方式 B：直接操作事件池 host.Events（类型 PluginEventPool）—— 必须显式传插件名
+host.Events.Register(Name, EventNames.PetHoverEntered, new Action(() => { }));
+host.Events.Unregister(Name, EventNames.PetHoverEntered);
+IReadOnlyList<(string PluginName, Delegate Handler)> handlers = host.Events.GetHandlers(EventNames.PetClicked);
+host.Events.Publish(EventNames.PetClicked);                // 依次调用所有 Action 订阅者
+string merged = host.Events.InvokeCombinedText(EventNames.PetHoverEntered);  // 合并所有 Func<string>
+host.Events.ConflictDetected += (_, e) => { /* 重复注册 / 多插件共存提示，e.PluginName / e.Message */ };
+
+// 强类型事件总线：有载荷的领域事件，编译期有类型
+using var sub = host.Bus.Subscribe<PetClickedEvent>(e => { /* e.At */ });   // host.Bus 是根总线，自己 Dispose
 host.Bus.Publish(new PluginWorkDoneEvent("MyPlugin", "done"));
 ```
 
-`EventNames`：`PetHoverEntered` = `"pet.hover.entered"`、`PetHoverExited` = `"pet.hover.exited"`、`PetClicked` = `"pet.clicked"`、`PetDoubleClicked` = `"pet.doubleclicked"`（处理器类型 `Action`）。
+> 作用域提醒：构造函数注入的 `IEventBus` 是**插件专属作用域**（订阅归属本插件，卸载时统一解除），优先用它；`host.Bus` 是根总线（订阅不归属插件），`IDisposable` 请用 `using` 持有。
+
+`EventNames`：`PetHoverEntered` = `"pet.hover.entered"`、`PetHoverExited` = `"pet.hover.exited"`、`PetClicked` = `"pet.clicked"`、`PetDoubleClicked` = `"pet.doubleclicked"`（处理器类型 `Action`）。事件池规则：同一插件重复注册同名事件 → 覆盖旧处理器并触发 `ConflictDetected`；多插件注册同一事件 → 按注册顺序合并生效并提示。
 
 事件总线内置载荷：`PetClickedEvent(DateTimeOffset At)`、`PetDoubleClickedEvent(DateTimeOffset At)`、`FilesDroppedEvent(IReadOnlyList<string> Paths, bool Handled)`、`PluginWorkDoneEvent(string PluginName, string Summary)`；插件也可以自定义事件 record 类型。
 
@@ -397,15 +458,17 @@ host.Bus.Publish(new PluginWorkDoneEvent("MyPlugin", "done"));
 
 ```csharp
 // 提供方：注册 / 注销（在 Cleanup 中注销自己的能力）
-host.Services.Register<IAiChatService>(_aiChatService, Name);
-host.Services.Unregister<IAiChatService>(Name);
+// owner 用「稳定」字符串（程序集名常量），不要用会随界面语言变化的 Name，否则切语言后注销不掉
+const string Owner = "MyPlugin";
+host.Services.Register<IAiChatService>(_aiChatService, Owner);
+host.Services.Unregister<IAiChatService>(Owner);   // 只有当前实现仍归 Owner 所有才注销，避免误删后来者
 
 // 使用方：按接口取用，未注册返回 null —— 必须做降级
 var ai = host.Services.Get<IAiChatService>();
 bool available = host.Services.IsRegistered<IAiChatService>();
 ```
 
-**AI 能力契约**（`yopet.Sdk.Ai`，由 AiQuotaPlugin / Quota Board 注册实现）：
+**AI 能力契约**（`yopet.Sdk.Ai`，由 AgentHubPlugin（Agent 中心 · 订阅额度模块，原 AiQuotaPlugin）注册实现）：
 
 ```csharp
 public enum AiProviderKind { Chat, Agent }
@@ -424,6 +487,8 @@ public interface IAiChatService
 ```
 
 安全约定：调用方永远拿不到 API Key；用户可在 Quota Board 关闭「允许其它插件调用」；错误信息必须脱敏；调用记录不写消息正文或凭据；`ChatAsync` 失败返回 `Success=false`，不要抛凭据异常。取不到 `IAiChatService` 时要降级（离线模板 / 缓存 / 只读展示）。
+
+来源是**数据驱动**的（Agent 中心 · 订阅额度模块）：`%APPDATA%\yopet\ai-providers.json`（首次启动自动生成带注释模板）可新增 / 逐字段覆盖 / `disabled` 停用 AI 来源 —— `kind=http` 由通用 `HttpChatProvider`（OpenAI 兼容 client）执行，`kind=agent` 由通用 `CliChatProvider`（本机 CLI 子进程）执行；凭据支持 `config:键名` / `env:变量` / `auth:文件#a.b` / 字面量。内置只保留 `opencode-go` / `deepseek` / `agent` 与 `claude` / `codex` / `gemini` / `opencode` 的自动探测条目（`detect: command:xxx` / `path:~/xxx`），新增来源不需要改代码。
 
 ### 5.11 文件拖放管线
 
@@ -448,6 +513,88 @@ public sealed class MyDropHandler : IFileDropHandler
 ```
 
 `FileDropContext`：`Paths`、`ItemType`、`Extensions`（小写带点）、`State`（`IDictionary<string, object>`）、`Handled`、`Result`。与 `PluginAction(RadialMenu)` 的区别：管线是自动串联的，径向菜单是用户点选。
+
+### 5.12 声明式 Agent / MCP 动作（`[McpAction]`）
+
+标在插件方法上，宿主在 `InitializeAsync` 之前自动扫描并注册成 `PluginAction(Target = Api)` —— 进 `IPluginCatalog` 给 Agent / MCP 调用，不出现在右键或径向菜单，**不用手写 `RegisterAction`**。
+
+```csharp
+using yopet.Sdk;
+
+public class MyPlugin : PluginBase
+{
+    public MyPlugin(PluginContext context) : base(context) { }
+
+    [McpAction("set_shutdown", Name = "定时关机", Description = "设置 N 分钟后自动关闭电脑", Emoji = "⏻")]
+    public async Task<string> SetShutdownAsync(
+        [McpParameter("多少分钟后关机")] int minutes,
+        [McpParameter("关机原因（可选）")] string? reason = null,
+        CancellationToken cancellationToken = default)
+    {
+        // ... 真正执行
+        return $"已设置定时关机：{minutes} 分钟后";
+    }
+}
+```
+
+| 规则 | 说明 |
+|------|------|
+| 方法 | 实例 / 静态、public / non-public 都行；`async` 或同步都行 |
+| 返回值 | `void` / `Task`（无附加信息）、`string` / `Task<string?>` / `ValueTask<string?>`（作为调用结果文本）；其它值 `ToString()` 后返回 |
+| 参数绑定 | 按参数名从 `arguments` 字典取值（大小写不敏感）；不传且有默认值用默认值，可空/引用类型缺省为 null，否则抛「缺少必填参数」 |
+| 参数类型 | `string` / `bool`（也认 `1`/`0`）/ 整型与浮点 / 枚举（忽略大小写）/ `Guid` / `string[]`（JSON 数组，或换行 / 分号 / 竖线分隔）/ 可空包装 |
+| `CancellationToken` | 自动注入 `CancellationToken.None`，不进 schema、不算必填 |
+| `[McpAction(key)]` | 稳定动作 ID，为空取方法名；`Name` 为空回退 `Key`，`Description` 给 Agent 看（决定它会不会选这个动作），`Emoji` 可选 |
+| `[McpParameter("描述")]` | 参数描述，进 schema 帮 Agent 填对参数 |
+| 自动生成的描述符 | `Target = ActionTarget.Api`、`PluginId = 程序集名`、`Parameters = 自动推断的 PluginActionParameter`（类型：`boolean` / `integer` / `number` / `array` / `string`，`Required` 与 `DefaultValue` 自动填） |
+| 调用线程 | `Api` 动作经 `IPluginCatalog` 调用时**在调用方线程直接执行**（不强制切 UI 线程）；要碰 UI 请自己 `Dispatcher.InvokeAsync` |
+| 失败 | 方法抛异常 → `PluginActionResult(Ok=false, Message=异常消息)`，不会外抛 |
+| 生命周期 | 每次初始化（含热重载）重新扫描注册；不用在 `CleanupAsync` 反注册 |
+
+> 不要给同一个方法同时写 `[McpAction]` 和手工 `RegisterAction`（会重复注册同名动作，调用时报「匹配到多个实现」）。
+
+### 5.13 统一插件目录（`IPluginCatalog`）
+
+宿主提供的只读插件目录 + 动作调用服务（`PluginHostImpl` / `HostPluginCatalog` 实现，根容器单例）。构造注入即可使用：
+
+```csharp
+public class MyPlugin : PluginBase
+{
+    private readonly IPluginCatalog _catalog;
+    public MyPlugin(PluginContext context, IPluginCatalog catalog) : base(context) => _catalog = catalog;
+}
+```
+
+```csharp
+// 记录类型
+public sealed record PluginDescriptor(string Id, string Name, string Version, string Description,
+    bool IsHealthy, string? Error, int ActionCount);
+public sealed record PluginActionDescriptor(string PluginId, string PluginName, string Id, string Name,
+    string Description, string Target, string Group, string Emoji, bool AcceptsArguments,
+    IReadOnlyList<PluginActionParameter> Parameters);
+public sealed record PluginActionResult(bool Ok, string Message);
+
+public interface IPluginCatalog
+{
+    IReadOnlyList<PluginDescriptor> GetPlugins();
+    IReadOnlyList<PluginActionDescriptor> GetActions(string? plugin = null);
+    Task<PluginActionResult> InvokeActionAsync(string action, string? plugin = null,
+        IReadOnlyDictionary<string, string?>? arguments = null, CancellationToken cancellationToken = default);
+}
+```
+
+语义：
+
+- `GetPlugins()`：已加载插件 + 被拒绝的插件（后者 `Id = "rejected:<名称>"`、`IsHealthy = false`、`Error` 写原因）；`ActionCount` 按**归属程序集名**统计；
+- `GetActions(plugin)`：`plugin` 可传插件 ID（程序集名）或显示名称，忽略大小写；不传/空白返回全部。`Target` 序列化为 `context_menu` / `radial_menu` / `api`；`Id` = `PluginAction.Key ?? Name`；径向动作若没声明 `files` 参数，会自动补一个必填的 `files`（换行/分号/竖线分隔或 JSON 字符串数组）；`AcceptsArguments` = 有 `InvokeCallback` 或有参数；
+- `InvokeActionAsync(action, plugin, arguments, ct)`：先按插件过滤（ID 或名称），再按 `Key ?? Name` 或 `Name` 匹配动作，忽略大小写；
+  - 插件找不到 → 返回可用插件列表；动作找不到 → 返回可用动作列表；同名动作匹配多个 → 要求指定 `plugin`；
+  - `InvokeCallback` 优先，其次径向动作的 `FileCallback`（参数 `files`），最后无参 `Callback`；
+  - `Target = Api` 直接在当前线程执行；其它 Target 经宿主 `IDispatcherService` 切到 UI 线程执行；
+  - 任何错误都折叠成 `PluginActionResult(false, 消息)`，不抛异常；
+- 其它插件也可以直接调它（不必走 MCP）；Agent 中心的 MCP 模块就是它的第一个消费者。
+
+**MCP 网关（`plugins/AgentHubPlugin/Modules/Gateway`，原 `McpPlugin`）**：把 `IPluginCatalog` 包成 MCP 工具 —— 通用三件套 `list_plugins`、`list_actions {plugin?}`、`invoke_action {plugin?, action, arguments?}`，外加 Agent 中心自带的 `get_quota`（订阅额度摘要）与 `get_agent_status`（各 Agent 是否启用 / 在运行 / 正在工作）；用本机 HTTP Streamable JSON-RPC 暴露（`POST http://127.0.0.1:<port>/mcp`，`GET /health` 健康检查，端口默认 `5188`；可用环境变量 `YOPET_MCP_PORT` 或配置键 `mcp_port` 覆盖；配置键 `hub_mcp_enabled=false` 或旧的 `mcp_enabled=false` 关闭整个服务）。协议层支持 `initialize`、`ping`、`tools/list`、`tools/call` 与通知（无 id 返回 202）。
 
 ---
 
@@ -597,8 +744,10 @@ public sealed class DialogViewOptions { public bool ShowClose { get; init; } = t
 - key 命名：`Localization.<插件名>.<类别>.<名称>`，如 `Localization.SettingPlugin.AutoStart.Label`；
 - **禁止**插件内另建语言文件再注册（Lang.Avalonia 对同一 `cultureName` 覆盖式合并）；
 - `PluginBase.T("Name")` 自动补 `Localization.<程序集名>.` 前缀；非 PluginBase 场景用注入的 `ILocalizer.Get("Localization....")`；静态/UI 类可用进程级 `Localization.T(key)`；
+- 一个程序集里承载多个模块（或沿用旧词条前缀）时，用 `ILocalizer.For("Localization.旧前缀")` 取子本地化器，别依赖默认前缀；
 - 不要直接访问静态 `I18nManager`；
 - 右键菜单动作的语言刷新用 `PluginAction.Display = LocalizedDisplay.Of(name: () => T("..."), group: ..., description: ...)`（每次渲染求值，字段为 null 回退静态字符串）。
+- Agent / MCP 看到的是 `PluginAction.Key`（不是本地化名称）—— `Key` 用稳定英文，不随语言变化；`[McpAction]` 的 `Name` / `Description` 会被 Agent 直接读到，建议给中英都说得清的短句或按当前语言取 `T(...)`。
 
 ---
 
@@ -607,13 +756,17 @@ public sealed class DialogViewOptions { public bool ShowClose { get; init; } = t
 | 插件 | 主要特性 |
 |------|---------|
 | `TodoPlugin/` | 自定义页面 `ShowCustomViewAsync`、`host.Services.Get<IAiChatService>()`、配置、复杂列表 |
-| `AiQuotaPlugin/` | 额度看板、`IAiChatService` 能力提供方（`Services.Register`）、定时调度、网络 |
 | `AutomationPlugin/` | 多模块插件、列表弹窗（下拉操作）、配置分组、定时任务、进程/脚本执行 |
-| `AgentHooksPlugin/` | `ShowDialogAsync` + `IDialogView<T>`、`ShowCustomViewAsync`、列表刷新 |
+| `AgentHubPlugin/` | Agent 中心（原 `AgentHooksPlugin` + `AiQuotaPlugin` + `McpPlugin` 三合一）：三页签 `ShowCustomViewAsync` 页面、`ShowPromptDialog`（权限/提问）、`ConfigValueChanged` 启停 Provider、`IAiChatService` 能力提供方（`Services.Register`，owner 用稳定常量）、定时调度、`SupportedPlatforms = All`（Agent 探测走跨平台 `CliLocator`，仅 Reasonix 钩子脚本仍限 Windows）、Agent 活动监测数据驱动（`%APPDATA%\yopet\agent-hooks.json`，内置默认 + 用户按 id 覆盖/追加/禁用；身份/识别/事件来源/钩子接入事件与路径都来自目录，代码只留 `hooks.kind` 适配器：claude-settings / alma-hooks / dsh-cordis / opencode-plugin / reasonix-windows），5 个 Agent（Reasonix / Claude Code / opencode / Alma / DeepSeek Harness），识别到即自动接入钩子、构造注入 `IPluginCatalog`、本机 HTTP JSON-RPC MCP 网关（`McpPlugin.Protocol` / `Tools` / `Transport` 三层拆分，可单测）、`[McpAction]` 暴露 `get_quota` / `get_agent_status`、模块开关 `hub_hooks_enabled` / `hub_quota_enabled` / `hub_mcp_enabled` |
 | `EbookReaderPlugin/` | 自定义页面、文件读取 |
+| `ImagePickerPlugin/` | 多步会话 `StartSession`（文件流转） |
+| `PinTopPlugin/` | `ShowListDialog`、平台守卫（Windows） |
+| `MailToMarkdownPlugin/` | 文件转换 |
 | `HealthReminder/` | 调度器、配置监听、最简单的插件结构 |
 | `SettingPlugin/` | 统一设置页（`ShowCustomViewAsync`）、宿主设置 `IHostSettings` 类 API |
 | `SystemUsagePlugin/` | 事件池 `Events.Register(EventNames.PetHoverEntered, ...)`、悬浮展示 |
+
+> 目录里还有 `ApiUsagePlugin/`、`DeepSeekPlugin/`、`ProgramSchedulerPlugin/`、`ScriptManagerPlugin/`、`XamlDemoPlugin/` 等旧文件夹，已不在 `yopet.sln` 里（未参与构建，无 `[Plugin]`），不要拿它们当参考。
 
 ---
 
@@ -628,8 +781,11 @@ public sealed class DialogViewOptions { public bool ShowClose { get; init; } = t
 6. **配置注册用稳定 `Key`**，`ShowConfigDialog` 也传 `Key`；
 7. **定时任务一律走 `Scheduler`**（禁止自建 Timer）；
 8. **插件之间只传能力**（`host.Services`），不传 Key/Token；取不到能力必须降级；
-9. **`Events` / `Bus` 订阅**随插件卸载自动解除；自己新建的非托管资源在 `CleanupAsync` 释放；
-10. **务必 try/catch 所有回调**——同进程运行，异常会拖垮整个应用。
+9. **`Events` 与注入的 `IEventBus`** 订阅随插件卸载自动解除；`host.Bus` 是根总线要自己 `Dispose`；自己新建的非托管资源在 `CleanupAsync` 释放；
+10. **务必 try/catch 所有回调**——同进程运行，异常会拖垮整个应用；
+11. **给 Agent 用的动作**：能用 `[McpAction]` 就别手写 `RegisterAction`；`Key` 用稳定英文，`Description` 写清「做什么、什么时候用」，参数写 `[McpParameter]` 描述——Agent 只看这些挑工具；
+12. **声明 `SupportedPlatforms`**，别让只能在 Windows 跑的插件在别的系统上装成「已加载但啥也不干」；
+13. **程序集名不要随便改**：它是 `IPluginCatalog` 的插件 ID，也是本地化默认前缀和 rejected 记录的主键。
 
 **产品原则**（`docs/product-principles.md`，评审准入项）
 - 设置页可见字段 ≤ 5 个，其余靠默认值；文案说人话，空状态给下一步提示；
@@ -640,5 +796,6 @@ public sealed class DialogViewOptions { public bool ShowClose { get; init; } = t
 
 **兼容性坑**
 - `IPluginHost` 的新成员必须加在接口自身，不能把旧成员挪到基接口（会造成已编译插件 `Method not found`）；
-- 插件依赖的 Avalonia / Arc 版本需与主程序保持一致（当前 Avalonia 12.1.4，Arc 0.4.0-preview.1）；
-- 插件 DLL 复制到 `yopet/bin/<Config>/net10.0/plugins/` 后被扫描加载；同一个 DLL 里的多个 `IPlugin` 类都会被加载。
+- 插件依赖的 Avalonia / Arc 版本需与主程序保持一致（当前 Avalonia 12.1.4，Arc 0.4.0-preview.1），且由中央包管理统一给版本，csproj 里不要再写 `Version`；
+- 插件 DLL 复制到 `yopet/bin/<Config>/net10.0/plugins/` 后被扫描加载；同一个 DLL 里的多个 `IPlugin` 类都会被加载；
+- 本快照新增的公开面：`IPluginCatalog`（`PluginDescriptor` / `PluginActionDescriptor` / `PluginActionResult` / `PluginActionParameter`）、`[McpAction]` / `[McpParameter]`、`ActionTarget.Api`、`PluginAction.Key` / `PluginId` / `Parameters` / `InvokeCallback`、`PluginPlatforms` + `[Plugin(SupportedPlatforms = ...)]`、`PluginBase.InvokeAsync(...)`、`IDispatcherService.CheckAccess()`、`IHostSettings` 的字体读写。旧插件不受影响，重新编译即可。
