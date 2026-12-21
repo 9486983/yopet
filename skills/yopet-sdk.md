@@ -731,10 +731,11 @@ public interface IDialogView<T> : IDialogView
 {
     Task<T?> Result { get; }
 }
-public sealed class DialogViewOptions { public bool ShowClose { get; init; } = true; public Func<double>? BottomInset { get; init; } public bool InBubble { get; init; } }
+public enum DialogPresentation { Window, Bubble } // Window = 默认独立弹窗；Bubble = 嵌进宠物气泡
+public sealed class DialogViewOptions { public bool ShowClose { get; init; } = true; public Func<double>? BottomInset { get; init; } public DialogPresentation Presentation { get; init; } public string? BubbleTitle { get; init; } }
 ```
 
-`DialogChrome` 提供附加属性（`Inset`、`HostDragBar`、`CloseTop`、`ButtonInset`），用于自定义视图标题行与宿主关闭按钮对齐。`DialogViewOptions.InBubble = true` 时不另开窗口，把 `IDialogView.View` 直接嵌进宠物气泡（气泡此时是通用内容宿主，可放任意控件，会为内容让位并放宽；`ShowClose`/`BottomInset` 不生效）。`AgentApprovalConfig` 是权限审批弹窗配置模型；宿主不提供固定审批视图，由插件自行实现 `IDialogView<string?>` 呈现（参考 `plugins/AgentHubPlugin/Modules/Hooks/Views/AgentApprovalView.cs` 的 XAML 卡片，走气泡内显示）。
+`DialogChrome` 提供附加属性（`Inset`、`HostDragBar`、`CloseTop`、`ButtonInset`），用于自定义视图标题行与宿主关闭按钮对齐。`Presentation = DialogPresentation.Bubble` 时不另开窗口，把 `IDialogView.View` 直接嵌进宠物气泡（气泡此时是通用内容宿主，可放任意控件，保持原气泡宽度；`ShowClose`/`BottomInset` 不生效；新内容顶替旧内容时会调用旧弹窗的 `Cancel`）。`BubbleTitle` 不为空时复用气泡原生标题行显示标题（独立于思考气泡标题，字体/位置与原气泡一致），视图内部不要再画一遍标题。`AgentApprovalConfig` 是权限审批弹窗配置模型；宿主不提供固定审批视图，由插件自行实现 `IDialogView<string?>` 呈现（参考 `plugins/AgentHubPlugin/Modules/Hooks/Views/AgentApprovalView.cs`，走气泡内显示）。
 
 ---
 

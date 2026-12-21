@@ -67,17 +67,35 @@ public partial class PetWindow : Window
     private static readonly Thickness BubbleTextPadding = new(14, 8);
     private static readonly Thickness BubbleContentPadding = new(12, 10);
 
+    private Action? _bubbleContentInterrupted;
+
     /// <summary>
     /// 在宠物气泡里展示任意自定义控件（审批卡片等）—— 气泡除了文本也能容纳插件内容。
-    /// 气泡保持原来的宽度（220），内容自行适配；返回的 Action 用于清空内容并恢复文本气泡样式。必须在 UI 线程调用。
+    /// 气泡保持原来的宽度（220），内容自行适配；<paramref name="title"/> 不为空时复用气泡原生标题行显示
+    /// （使用独立的 BubbleContentTitle，不会被并发的思考气泡标题覆盖）；
+    /// <paramref name="onInterrupted"/> 在新内容顶替本内容时调用（用于取消旧弹窗，避免结果悬挂）。
+    /// 返回的 Action 用于清空内容并恢复文本气泡样式。必须在 UI 线程调用。
     /// </summary>
-    public Action ShowBubbleContent(Control content)
+    public Action ShowBubbleContent(Control content, string? title = null, Action? onInterrupted = null)
     {
         ArgumentNullException.ThrowIfNull(content);
 
+        if (BubbleContentHost.Content is Control previous && !ReferenceEquals(previous, content))
+        {
+            var interrupted = _bubbleContentInterrupted;
+            _bubbleContentInterrupted = null;
+            interrupted?.Invoke();
+        }
+
+        _bubbleContentInterrupted = onInterrupted;
         BubbleContentHost.Content = content;
         BubbleSurface.Padding = BubbleContentPadding;
-        if (_vm is { } vm) vm.IsBubbleContentActive = true;
+        if (_vm is { } vm)
+        {
+            vm.BubbleContentTitle = string.IsNullOrWhiteSpace(title) ? "" : PetViewModel.FormatBubbleTitle(title);
+            vm.IsBubbleContentTitled = !string.IsNullOrWhiteSpace(title);
+            vm.IsBubbleContentActive = true;
+        }
         UpdateBubbleTail();
 
         return () => ClearBubbleContent(content);
@@ -87,10 +105,16 @@ public partial class PetWindow : Window
     {
         if (!ReferenceEquals(BubbleContentHost.Content, content)) return;
 
+        _bubbleContentInterrupted = null;
         BubbleContentHost.Content = null;
         BubbleSurface.Padding = BubbleTextPadding;
         BubbleSurface.MaxWidth = BubbleTextMaxWidth;
-        if (_vm is { } vm) vm.IsBubbleContentActive = false;
+        if (_vm is { } vm)
+        {
+            vm.IsBubbleContentActive = false;
+            vm.IsBubbleContentTitled = false;
+            vm.BubbleContentTitle = "";
+        }
         UpdateBubbleTail();
     }
 

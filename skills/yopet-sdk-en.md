@@ -731,10 +731,11 @@ public interface IDialogView<T> : IDialogView
 {
     Task<T?> Result { get; }
 }
-public sealed class DialogViewOptions { public bool ShowClose { get; init; } = true; public Func<double>? BottomInset { get; init; } public bool InBubble { get; init; } }
+public enum DialogPresentation { Window, Bubble } // Window = default separate popup; Bubble = embed in the pet bubble
+public sealed class DialogViewOptions { public bool ShowClose { get; init; } = true; public Func<double>? BottomInset { get; init; } public DialogPresentation Presentation { get; init; } public string? BubbleTitle { get; init; } }
 ```
 
-`DialogChrome` provides attached properties (`Inset`, `HostDragBar`, `CloseTop`, `ButtonInset`) to align custom view headers with the host close button. With `DialogViewOptions.InBubble = true` no separate window is opened: `IDialogView.View` is embedded directly in the pet bubble (the bubble becomes a generic content host, yields its text area and widens for arbitrary content; `ShowClose`/`BottomInset` do not apply). `AgentApprovalConfig` is the model for permission approval dialogs; the host does not ship a fixed approval view — plugins implement `IDialogView<string?>` themselves (see the XAML card in `plugins/AgentHubPlugin/Modules/Hooks/Views/AgentApprovalView.cs`, shown inside the bubble).
+`DialogChrome` provides attached properties (`Inset`, `HostDragBar`, `CloseTop`, `ButtonInset`) to align custom view headers with the host close button. With `Presentation = DialogPresentation.Bubble` no separate window is opened: `IDialogView.View` is embedded directly in the pet bubble (the bubble becomes a generic content host, yields its text area, and keeps its original width; `ShowClose`/`BottomInset` do not apply; replacing existing content cancels the previous dialog). When `BubbleTitle` is set, the bubble's native title row displays it (independent from thought-bubble titles, same font/position as the original bubble) — don't draw another title inside the view. `AgentApprovalConfig` is the model for permission approval dialogs; the host does not ship a fixed approval view — plugins implement `IDialogView<string?>` themselves (see `plugins/AgentHubPlugin/Modules/Hooks/Views/AgentApprovalView.cs`, shown inside the bubble).
 
 ---
 

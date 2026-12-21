@@ -46,44 +46,44 @@
                        Padding="14,8"
                        MaxWidth="220">
           <StackPanel>
+            <!-- 气泡原生标题行：文本思考气泡与自定义内容共用，字体/位置以这里为准 -->
+            <Grid IsVisible="{Binding IsBubbleTitleVisible}" ColumnDefinitions="Auto,*">
+              <Grid Width="18" Height="18" Margin="0,0,5,0" VerticalAlignment="Center">
+                <lucide:LucideIcon Kind="MessageCircle" Size="12"
+                                  Foreground="{arc:ArcDesignTokenResource Foreground}"
+                                  VerticalAlignment="Center"
+                                  HorizontalAlignment="Left" />
+                <lucide:LucideIcon Kind="{Binding BubbleTitleIcon, Converter={StaticResource EmojiIconConverter}}"
+                                  Size="9"
+                                  Foreground="{arc:ArcDesignTokenResource Foreground}"
+                                  HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                  Margin="0,0,-1,-1" />
+              </Grid>
+              <TextBlock Grid.Column="1"
+                         Text="{Binding BubbleTitleText}"
+                         FontSize="10" FontWeight="Bold"
+                         Foreground="{arc:ArcDesignTokenResource Accent}"
+                         VerticalAlignment="Center" />
+            </Grid>
+
             <!-- 文本气泡：自定义内容占用气泡时整块隐藏 -->
             <StackPanel IsVisible="{Binding IsShowingTextBubble}">
-            <!-- Reaction 模式：大号 emoji -->
-            <TextBlock Text="{Binding CurrentReaction}"
-                       FontSize="22"
-                       HorizontalAlignment="Center"
-                       IsVisible="{Binding IsReacting}" />
-            <!-- Thought 模式：助理名 + 文字 -->
-            <Grid IsVisible="{Binding IsShowingThought}">
-              <Grid RowDefinitions="Auto,Auto">
-                <Grid ColumnDefinitions="Auto,*">
-                  <Grid Width="18" Height="18" Margin="0,0,5,0" VerticalAlignment="Center">
-                    <lucide:LucideIcon Kind="MessageCircle" Size="12"
-                                      Foreground="{arc:ArcDesignTokenResource Foreground}"
-                                      VerticalAlignment="Center"
-                                      HorizontalAlignment="Left" />
-                    <lucide:LucideIcon Kind="{Binding ThoughtTitleIcon, Converter={StaticResource EmojiIconConverter}}"
-                                      Size="9"
-                                      Foreground="{arc:ArcDesignTokenResource Foreground}"
-                                      HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                      Margin="0,0,-1,-1" />
-                  </Grid>
-                  <TextBlock Grid.Column="1"
-                             Text="{Binding ThoughtTitleText}"
-                             FontSize="10" FontWeight="Bold"
-                             Foreground="{arc:ArcDesignTokenResource Accent}"
-                             VerticalAlignment="Center" />
-                </Grid>
-                <TextBlock Grid.Row="1" Text="{Binding ThoughtText}"
-                           FontSize="11" Foreground="{arc:ArcDesignTokenResource Foreground}"
-                           TextWrapping="Wrap" MaxHeight="160" Margin="0,4,0,0" />
-              </Grid>
-            </Grid>
+              <!-- Reaction 模式：大号 emoji -->
+              <TextBlock Text="{Binding CurrentReaction}"
+                         FontSize="22"
+                         HorizontalAlignment="Center"
+                         IsVisible="{Binding IsReacting}" />
+              <!-- Thought 模式：正文 -->
+              <TextBlock Text="{Binding ThoughtText}"
+                         IsVisible="{Binding IsShowingThought}"
+                         FontSize="11" Foreground="{arc:ArcDesignTokenResource Foreground}"
+                         TextWrapping="Wrap" MaxHeight="160" Margin="0,4,0,0" />
             </StackPanel>
 
             <!-- 自定义气泡内容宿主：审批卡片等任意控件（由 PetWindow.ShowBubbleContent 注入） -->
             <ContentControl Name="BubbleContentHost"
-                            IsVisible="{Binding IsBubbleContentActive}" />
+                            IsVisible="{Binding IsBubbleContentActive}"
+                            Margin="0,4,0,0" />
           </StackPanel>
         </ui:YopetSurface>
 

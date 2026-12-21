@@ -106,12 +106,13 @@ internal static class PluginHostUiBridge
 
         pluginHost.OnShowDialog = dialog =>
         {
-            // 插件声明 InBubble 时，把视图嵌进宠物气泡里（不另开窗口）：
+            // 插件选择气泡呈现时，把视图嵌进宠物气泡里（不另开窗口）：
             // 气泡本身成为通用内容宿主，结果完成后 ShowDialogAsync 的 finally 会调用这里的 close 清空气泡。
-            if (dialog.Options.InBubble)
+            if (dialog.Options.Presentation == DialogPresentation.Bubble)
             {
                 Action? clear = null;
-                void Open() => clear = petWindow.ShowBubbleContent(dialog.View);
+                void Open() => clear = petWindow.ShowBubbleContent(
+                    dialog.View, dialog.Options.BubbleTitle, dialog.Cancel);
                 if (dispatcher.CheckAccess()) Open();
                 else dispatcher.InvokeAsync(Open).GetAwaiter().GetResult();
 

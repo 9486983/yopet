@@ -6,31 +6,8 @@
              x:CompileBindings="False"
              HorizontalAlignment="Stretch">
 
-  <!-- 审批确认内容：直接嵌在宠物气泡里，沿用气泡自身的宽度和标题样式（图标组合 + 强调色助理名） -->
+  <!-- 审批确认内容：标题由气泡原生标题行显示（Options.BubbleTitle），这里只放详情与操作 -->
   <StackPanel Spacing="6">
-
-    <Grid ColumnDefinitions="Auto,*">
-      <Grid Width="18" Height="18" Margin="0,0,5,0" VerticalAlignment="Center">
-        <lucide:LucideIcon Kind="MessageCircle" Size="12"
-                           Foreground="{arc:ArcDesignTokenResource Foreground}"
-                           VerticalAlignment="Center" HorizontalAlignment="Left" />
-        <lucide:LucideIcon Kind="ShieldAlert" Size="9"
-                           Foreground="{arc:ArcDesignTokenResource Foreground}"
-                           HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                           Margin="0,0,-1,-1" />
-      </Grid>
-      <TextBlock Grid.Column="1" Name="AgentText"
-                 FontSize="{arc:ArcDesignTokenResource TypeXS}" FontWeight="Bold"
-                 Foreground="{arc:ArcDesignTokenResource Accent}"
-                 VerticalAlignment="Center"
-                 TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-    </Grid>
-
-    <TextBlock Name="TitleText"
-               FontWeight="SemiBold"
-               FontSize="{arc:ArcDesignTokenResource TypeSM}"
-               Foreground="{arc:ArcDesignTokenResource Foreground}"
-               TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
 
     <Border Name="DetailBox" Padding="8,6" BorderThickness="1"
             Background="{arc:ArcDesignTokenResource SurfaceMuted}"
@@ -42,9 +19,50 @@
                  Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
     </Border>
 
-    <StackPanel Name="ActionsPanel"
-                Orientation="Horizontal" Spacing="2"
-                HorizontalAlignment="Right" />
+    <!-- 操作行：左侧「始终允许」默认只显示图标（宽度 26），悬浮/聚焦时缓慢展开成图标+完整文字，
+         同时右侧两个按钮淡出收拢；图标全程靠左不动，避免 hover 抖动 -->
+    <Grid Name="ActionsGrid" ColumnDefinitions="Auto,*">
+
+      <arc:Button x:Name="AlwaysButton"
+                  Grid.Column="0"
+                  Variant="Ghost" Size="Small"
+                  Width="26" Height="24" MinWidth="0" MinHeight="24"
+                  Padding="5,0"
+                  FontSize="10"
+                  HorizontalContentAlignment="Center"
+                  VerticalContentAlignment="Center"
+                  ClipToBounds="True">
+        <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+          <lucide:LucideIcon Kind="CheckCheck" Size="13"
+                             Foreground="{arc:ArcDesignTokenResource Accent}"
+                             VerticalAlignment="Center" />
+          <TextBlock Name="AlwaysLabel"
+                     Width="0"
+                     FontSize="10"
+                     Opacity="0"
+                     TextWrapping="NoWrap"
+                     Foreground="{arc:ArcDesignTokenResource Accent}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+      </arc:Button>
+
+      <StackPanel Name="OtherActions" Grid.Column="1"
+                  Orientation="Horizontal" Spacing="2"
+                  HorizontalAlignment="Right" VerticalAlignment="Center"
+                  ClipToBounds="True">
+        <arc:Button x:Name="DenyButton"
+                    Variant="Secondary" Size="Small"
+                    Height="24" MinHeight="24" MinWidth="0"
+                    Padding="6,0" FontSize="10"
+                    HorizontalContentAlignment="Center" />
+        <arc:Button x:Name="ApproveButton"
+                    Variant="Primary" Size="Small"
+                    Height="24" MinHeight="24" MinWidth="0"
+                    Padding="6,0" FontSize="10"
+                    HorizontalContentAlignment="Center" />
+      </StackPanel>
+
+    </Grid>
 
   </StackPanel>
 

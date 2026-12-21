@@ -59,13 +59,24 @@ public partial class PetViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAnyBubbleVisible))]
     [NotifyPropertyChangedFor(nameof(IsShowingTextBubble))]
+    [NotifyPropertyChangedFor(nameof(IsBubbleTitleVisible))]
     private bool _isShowingThought;
 
     /// <summary>气泡里正在展示自定义内容（例如插件审批卡片）；此时隐藏文本气泡、由内容顶替。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAnyBubbleVisible))]
     [NotifyPropertyChangedFor(nameof(IsShowingTextBubble))]
+    [NotifyPropertyChangedFor(nameof(IsBubbleTitleVisible))]
+    [NotifyPropertyChangedFor(nameof(BubbleTitleIcon))]
+    [NotifyPropertyChangedFor(nameof(BubbleTitleText))]
     private bool _isBubbleContentActive;
+
+    /// <summary>自定义内容是否带标题（标题复用气泡原生标题行，保证字体/位置与原气泡一致）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsBubbleTitleVisible))]
+    [NotifyPropertyChangedFor(nameof(BubbleTitleIcon))]
+    [NotifyPropertyChangedFor(nameof(BubbleTitleText))]
+    private bool _isBubbleContentTitled;
 
     [ObservableProperty]
     private string _thoughtText = "";
@@ -73,7 +84,15 @@ public partial class PetViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ThoughtTitleIcon))]
     [NotifyPropertyChangedFor(nameof(ThoughtTitleText))]
+    [NotifyPropertyChangedFor(nameof(BubbleTitleIcon))]
+    [NotifyPropertyChangedFor(nameof(BubbleTitleText))]
     private string _thoughtAssistant = "";
+
+    /// <summary>自定义气泡内容的独立标题（不会和思考气泡的 ThoughtAssistant 互相覆盖）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BubbleTitleIcon))]
+    [NotifyPropertyChangedFor(nameof(BubbleTitleText))]
+    private string _bubbleContentTitle = "";
 
     /// <summary>气泡标题的插件图标；没有专属图标时为空，使用气泡自带图标。</summary>
     public string ThoughtTitleIcon => SplitBubbleTitle(ThoughtAssistant).Icon;
@@ -81,8 +100,23 @@ public partial class PetViewModel : ObservableObject
     /// <summary>去掉插件图标后的气泡标题文字。</summary>
     public string ThoughtTitleText => SplitBubbleTitle(ThoughtAssistant).Text;
 
+    /// <summary>当前气泡标题行实际显示的图标：自定义内容带标题时用内容自己的，否则用思考气泡的。</summary>
+    public string BubbleTitleIcon =>
+        IsBubbleContentActive && IsBubbleContentTitled
+            ? SplitBubbleTitle(BubbleContentTitle).Icon
+            : ThoughtTitleIcon;
+
+    /// <summary>当前气泡标题行实际显示的文字。</summary>
+    public string BubbleTitleText =>
+        IsBubbleContentActive && IsBubbleContentTitled
+            ? SplitBubbleTitle(BubbleContentTitle).Text
+            : ThoughtTitleText;
+
     /// <summary>文本气泡是否显示 —— 自定义内容占用气泡时让位。</summary>
     public bool IsShowingTextBubble => (IsReacting || IsShowingThought) && !IsBubbleContentActive;
+
+    /// <summary>气泡原生标题行是否显示（思考气泡带标题；自定义内容设置标题时也复用这一行）。</summary>
+    public bool IsBubbleTitleVisible => IsShowingThought || (IsBubbleContentActive && IsBubbleContentTitled);
 
     /// <summary>
     /// 任一气泡可见（统一外部 Popup 绑定）。
