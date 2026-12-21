@@ -245,7 +245,7 @@ public sealed class AgentHookCatalog
                 {
                     Platforms = GetStringList(detectEl, "platforms"),
                     Commands = GetStringList(detectEl, "commands"),
-                    Paths = GetStringList(detectEl, "paths").Select(ExpandPath).ToList(),
+                    Paths = GetStringList(detectEl, "paths").Select(p => ExpandPath(p) ?? p).ToList(),
                     Processes = GetStringList(detectEl, "processes"),
                     ConfigKey = GetString(detectEl, "configKey"),
                     ConfigLabelKey = GetString(detectEl, "configLabelKey") ?? "InstallPathLabel",

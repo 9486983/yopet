@@ -272,12 +272,12 @@ public class DshHookProvider : HookProviderBase
     // ──────────────────────────────────────────────
 
     /// <summary>往每个已初始化的 dsh profile 里装 yopet-hooks 插件并挂载（幂等，改动前备份 cordis.patch.yml）。</summary>
-    private void EnsureHookInstalled()
+    public override string? EnsureHookInstalled()
     {
         if (!Directory.Exists(ProfilesDir))
         {
             Logger?.Info("[DshHook] 未发现 ~/.dsh/profiles，跳过钩子插件安装");
-            return;
+            return null;
         }
 
         List<string> profiles;
@@ -290,15 +290,16 @@ public class DshHookProvider : HookProviderBase
         catch (Exception ex)
         {
             Logger?.Warn($"[DshHook] 枚举 dsh profile 失败: {ex.Message}");
-            return;
+            return null;
         }
 
         if (profiles.Count == 0)
         {
             Logger?.Info("[DshHook] 没有可用的 dsh profile，跳过钩子插件安装");
-            return;
+            return null;
         }
 
+        var changed = new List<string>();
         foreach (var profileDir in profiles)
         {
             var profileName = Path.GetFileName(profileDir);
@@ -314,13 +315,18 @@ public class DshHookProvider : HookProviderBase
                 var patchChanged = EnsurePatchEntry(patchFile, PluginFolderName);
 
                 if (pluginChanged || patchChanged)
+                {
+                    changed.Add(profileName);
                     Logger?.Info($"[DshHook] 已接入 DeepSeek Harness 钩子插件（{profileName} profile）");
+                }
             }
             catch (Exception ex)
             {
                 Logger?.Warn($"[DshHook] 安装钩子插件到 {profileName} 失败: {ex.Message}");
             }
         }
+
+        return changed.Count == 0 ? null : $"已接入 DeepSeek Harness 钩子插件（{string.Join(", ", changed)} profile）";
     }
 
     private static bool WriteIfChanged(string path, string content)
