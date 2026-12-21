@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
+using AgentHooksPlugin.Views;
 using yopet.Sdk;
-using yopet.Views;
 
 namespace AgentHooksPlugin;
 

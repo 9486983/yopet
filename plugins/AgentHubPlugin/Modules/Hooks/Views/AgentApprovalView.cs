@@ -3,13 +3,12 @@ using TKCode.Arc.Icons.Lucide;
 using yopet.Sdk;
 using yopet.UI.Components;
 
-namespace yopet.Views;
+namespace AgentHooksPlugin.Views;
 
 /// <summary>
 /// 审批确认弹窗（例如 opencode 的权限请求）。
-/// 布局在 <see cref="AgentApprovalCard"/> 的 XAML 里；这里只负责按钮语义与结果回传。
-/// 之前借用 <c>TKCode.Arc.Special</c> 的 AgentStatus 控件，为了一个弹窗把整个 Special 包拖进了安装包，
-/// 现在改用项目自己的卡片 + Arc 令牌，不再依赖 Special。
+/// 界面归属 Agent 插件自己（不再放进宿主 yopet.UI，也不依赖 TKCode.Arc.Special）：
+/// 布局在 <see cref="AgentApprovalCard"/> 的 XAML 里，这里只负责按钮语义与结果回传。
 /// </summary>
 public sealed class AgentApprovalView : IDialogView<string?>
 {

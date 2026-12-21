@@ -734,7 +734,7 @@ public interface IDialogView<T> : IDialogView
 public sealed class DialogViewOptions { public bool ShowClose { get; init; } = true; public Func<double>? BottomInset { get; init; } }
 ```
 
-`DialogChrome` 提供附加属性（`Inset`、`HostDragBar`、`CloseTop`、`ButtonInset`），用于自定义视图标题行与宿主关闭按钮对齐。`AgentApprovalConfig` 是权限审批弹窗配置模型。
+`DialogChrome` 提供附加属性（`Inset`、`HostDragBar`、`CloseTop`、`ButtonInset`），用于自定义视图标题行与宿主关闭按钮对齐。`AgentApprovalConfig` 是权限审批弹窗配置模型；宿主不提供固定审批视图，由插件自行实现 `IDialogView<string?>` 呈现（参考 `plugins/AgentHubPlugin/Modules/Hooks/Views/AgentApprovalView.cs` 的 XAML 卡片）。
 
 ---
 

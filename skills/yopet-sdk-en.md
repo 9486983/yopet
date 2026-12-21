@@ -734,7 +734,7 @@ public interface IDialogView<T> : IDialogView
 public sealed class DialogViewOptions { public bool ShowClose { get; init; } = true; public Func<double>? BottomInset { get; init; } }
 ```
 
-`DialogChrome` provides attached properties (`Inset`, `HostDragBar`, `CloseTop`, `ButtonInset`) to align custom view headers with the host close button. `AgentApprovalConfig` is the model for permission approval dialogs.
+`DialogChrome` provides attached properties (`Inset`, `HostDragBar`, `CloseTop`, `ButtonInset`) to align custom view headers with the host close button. `AgentApprovalConfig` is the model for permission approval dialogs; the host does not ship a fixed approval view — plugins implement `IDialogView<string?>` themselves (see the XAML card in `plugins/AgentHubPlugin/Modules/Hooks/Views/AgentApprovalView.cs`).
 
 ---
 
