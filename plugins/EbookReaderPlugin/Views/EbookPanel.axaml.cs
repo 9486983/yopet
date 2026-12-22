@@ -388,7 +388,8 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
 
     private void ApplyLocalization()
     {
-        ToolTip.SetTip(_importButton, L("_importButton", "导入"));
+        if (_importButton is not null)
+            ToolTip.SetTip(_importButton, L("_importButton", "导入"));
         EmptyImportButton.Content = L("ImportEmptyButton", "导入电子书");
         EmptyTitleText.Text = L("LibraryEmpty", "书架还是空的");
         EmptyHintText.Text = L("EmptyHint", "把电子书拖到宠物上，或点击下方按钮导入");
@@ -725,7 +726,7 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         RootContent.Margin = new Thickness(0);
         _backButton!.IsVisible = true;
         _shelfModeButton!.IsVisible = false;
-        _importButton.IsVisible = false;
+        _importButton!.IsVisible = false;
         Card.Title = _book.Title;
         Card.Description = null;
         ReaderChapterTitle.Text = _document.Chapters.Count > 0
@@ -777,7 +778,7 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         _settingsOpen = false;
         _backButton!.IsVisible = false;
         _shelfModeButton!.IsVisible = true;
-        _importButton.IsVisible = true;
+        _importButton!.IsVisible = true;
         Card.Title = L("LibraryTitle", "书架");
         RebuildShelf(reloadItems: !_shelfLoaded);
         if (restoreFocus)

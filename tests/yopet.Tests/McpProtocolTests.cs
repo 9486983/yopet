@@ -99,8 +99,8 @@ public class McpProtocolTests
         var tools = response?["result"]?["tools"]?.AsArray();
 
         Assert.NotNull(tools);
-        var names = tools!.Select(tool => tool?["name"]?.GetValue<string>()).ToArray();
-        Assert.Equal(["list_plugins", "list_actions", "invoke_action"], names);
+        var names = tools!.Select(tool => tool?["name"]?.GetValue<string>() ?? "").ToArray();
+        Assert.Equal(new[] { "list_plugins", "list_actions", "invoke_action" }, names);
 
         var invoke = tools.Single(tool => tool?["name"]?.GetValue<string>() == "invoke_action");
         Assert.Equal("action", invoke?["inputSchema"]?["required"]?[0]?.GetValue<string>());

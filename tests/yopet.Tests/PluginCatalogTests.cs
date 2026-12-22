@@ -52,7 +52,8 @@ public class PluginCatalogTests
 
         var result = await host.InvokeActionAsync(
             "set_shutdown",
-            arguments: new Dictionary<string, string?> { ["minutes"] = "5" });
+            arguments: new Dictionary<string, string?> { ["minutes"] = "5" },
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(result.Ok);
         Assert.Equal("done", result.Message);
@@ -71,11 +72,11 @@ public class PluginCatalogTests
             InvokeCallback = _ => throw new InvalidOperationException("boom"),
         });
 
-        var missing = await host.InvokeActionAsync("does_not_exist");
+        var missing = await host.InvokeActionAsync("does_not_exist", cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(missing.Ok);
         Assert.Contains("does_not_exist", missing.Message);
 
-        var failed = await host.InvokeActionAsync("explode");
+        var failed = await host.InvokeActionAsync("explode", cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(failed.Ok);
         Assert.Equal("boom", failed.Message);
     }
@@ -102,7 +103,8 @@ public class PluginCatalogTests
 
         var result = await host.InvokeActionAsync(
             "Convert",
-            arguments: new Dictionary<string, string?> { ["files"] = "a.txt\nb.txt" });
+            arguments: new Dictionary<string, string?> { ["files"] = "a.txt\nb.txt" },
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(result.Ok);
         Assert.Equal(new[] { "a.txt", "b.txt" }, receivedFiles);
@@ -120,7 +122,10 @@ public class PluginCatalogTests
         });
 
         Assert.Empty(host.GetActions("no-such-plugin"));
-        var result = await host.InvokeActionAsync("ping", plugin: "no-such-plugin");
+        var result = await host.InvokeActionAsync(
+            "ping",
+            plugin: "no-such-plugin",
+            cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(result.Ok);
     }
 }

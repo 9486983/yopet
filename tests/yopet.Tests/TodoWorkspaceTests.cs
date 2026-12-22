@@ -179,7 +179,7 @@ public class TodoWorkspaceTests
             new HttpClient(handler),
             (_, _) => Task.FromResult("Bearer fake-token"));
         var settings = new DevopsSettings("sample-org", "Sample Project", "", 14);
-        var result = await client.FetchRecentlyUpdatedAsync(settings);
+        var result = await client.FetchRecentlyUpdatedAsync(settings, TestContext.Current.CancellationToken);
 
         var ticket = Assert.Single(result.Tickets);
         Assert.Equal(1001, ticket.Id);
@@ -211,7 +211,8 @@ public class TodoWorkspaceTests
             ai: null,
             providerId: null,
             model: null,
-            Now);
+            Now,
+            TestContext.Current.CancellationToken);
 
         var link = Assert.Single(result.Links);
         Assert.Equal("1001", link.TicketKey);
@@ -233,7 +234,8 @@ public class TodoWorkspaceTests
             ai: null,
             providerId: null,
             model: null,
-            Now);
+            Now,
+            TestContext.Current.CancellationToken);
 
         var link = Assert.Single(result.Links);
         Assert.Equal("1002", link.TicketKey);
@@ -257,7 +259,8 @@ public class TodoWorkspaceTests
             ai,
             providerId: null,
             model: null,
-            Now);
+            Now,
+            TestContext.Current.CancellationToken);
 
         var link = Assert.Single(result.Links);
         Assert.Equal("1001", link.TicketKey);
@@ -378,7 +381,7 @@ public class TodoWorkspaceTests
                 new DevopsTicketSource(devopsClient));
 
             // 第一次同步：只有邮件，没有票据 → 邮件生成待办，工作区里是独立邮件
-            var first = await service.SyncAsync(Now);
+            var first = await service.SyncAsync(Now, TestContext.Current.CancellationToken);
             Assert.Equal(0, first.TicketCount);
             Assert.Equal(1, first.MailCount);
             Assert.Equal(0, first.LinkedCount);
@@ -397,7 +400,7 @@ public class TodoWorkspaceTests
             emailSource.Email.Body = "SKU-1001 quantity field missing.";
             config[TodoKeys.MyEmail] = "me@example.com";
 
-            var second = await service.SyncAsync(Now.AddMinutes(30));
+            var second = await service.SyncAsync(Now.AddMinutes(30), TestContext.Current.CancellationToken);
             Assert.Equal(1, second.TicketCount);
             Assert.Equal(1, second.LinkedCount);
             Assert.Equal(1, second.Absorbed);
@@ -418,7 +421,7 @@ public class TodoWorkspaceTests
             closedTicket.State = "Closed";
             devopsClient.Result.Tickets.Clear();
             devopsClient.Result.Tickets.Add(closedTicket);
-            await service.SyncAsync(Now.AddMinutes(60));
+            await service.SyncAsync(Now.AddMinutes(60), TestContext.Current.CancellationToken);
             Assert.Equal(TodoStatus.Done, todoStore.All[0].Status);
         }
         finally
@@ -460,10 +463,10 @@ public class TodoWorkspaceTests
                 lock (stages) stages.Add(stage);
                 if (stage == SyncStage.DevopsReady) firstStage.TrySetResult(true);
                 return Task.CompletedTask;
-            });
+            }, TestContext.Current.CancellationToken);
 
             // DevOps 阶段先到：票据已经在工作区里，邮件 + AI 还在跑
-            var completed = await Task.WhenAny(firstStage.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+            var completed = await Task.WhenAny(firstStage.Task, Task.Delay(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
             Assert.Same(firstStage.Task, completed);
             Assert.True(emailSource.Started);
             Assert.False(emailSource.Completed);
@@ -477,7 +480,7 @@ public class TodoWorkspaceTests
 
             // 邮件抓取 + AI 汇总完成后再刷新一次
             emailSource.Release.TrySetResult(true);
-            var final = await Task.WhenAny(syncTask, Task.Delay(TimeSpan.FromSeconds(5)));
+            var final = await Task.WhenAny(syncTask, Task.Delay(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
             Assert.Same(syncTask, final);
             var outcome = await syncTask;
 

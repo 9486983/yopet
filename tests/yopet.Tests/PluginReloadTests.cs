@@ -98,7 +98,7 @@ public class PluginReloadTests
                 });
                 host.RegisterConfig(new PluginConfigSection { Key = "k" + i, Title = "T" + i }, "demo");
             }
-        });
+        }, TestContext.Current.CancellationToken);
 
         var reader = Task.Run(() =>
         {
@@ -107,7 +107,7 @@ public class PluginReloadTests
                 _ = host.PluginActions.Count;
                 _ = host.PluginConfigSections.Count;
             }
-        });
+        }, TestContext.Current.CancellationToken);
 
         await writer.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
         cts.Cancel();

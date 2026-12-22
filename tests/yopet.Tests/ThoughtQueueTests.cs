@@ -24,7 +24,7 @@ public class ThoughtQueueTests
 
         host.EnqueueThought(new ThoughtMessage { Title = "Agent Hooks", Text = "last", DurationMs = 60 });
 
-        await hideSignal.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await hideSignal.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         Assert.True(shown >= 1);
         Assert.True(hidden >= 1);
@@ -58,7 +58,7 @@ public class ThoughtQueueTests
         host.EnqueueThought(new ThoughtMessage { Text = "first", DurationMs = 40 });
         host.EnqueueThought(new ThoughtMessage { Text = "second", DurationMs = 40 });
 
-        await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         Assert.Equal(new[] { "show:first", "hide", "show:second", "hide" }, events);
     }
