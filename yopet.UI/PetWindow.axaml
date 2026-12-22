@@ -59,6 +59,7 @@
                                     HorizontalAlignment="Left" />
                   <lucide:LucideIcon Kind="{Binding BubbleTitleIcon, Converter={StaticResource EmojiIconConverter}}"
                                     Size="8"
+                                    ZIndex="1"
                                     Foreground="{arc:ArcDesignTokenResource Foreground}"
                                     HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                     Margin="0,0,4,4" />
