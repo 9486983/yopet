@@ -48,6 +48,8 @@ internal static class PluginHostUiBridge
         pluginHost.OnApplyFontFamily = ArcUi.ApplyFontFamily;
         pluginHost.OnShowThought = (title, text) =>
             bubbleQueue.ShowThought(title, text);
+        pluginHost.OnShowThoughtWithPriority = (title, text, prioritize) =>
+            bubbleQueue.ShowThought(title, text, prioritize);
         pluginHost.OnShowQueuedThought = (title, text) =>
             petVm.ShowQueuedThought(title, text);
         pluginHost.OnHideThought = () =>

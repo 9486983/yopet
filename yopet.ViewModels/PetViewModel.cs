@@ -570,6 +570,15 @@ public partial class PetViewModel : ObservableObject
         else _dispatcher.Post(Apply);
     }
 
+    /// <summary>用户点击气泡关闭按钮：取消失效/分页计时并播放退场动画。</summary>
+    public void CloseThought()
+    {
+        Interlocked.Increment(ref _thoughtVersion);
+        _pageCts?.Cancel();
+        _hideThoughtPending = false;
+        HideThought();
+    }
+
     /// <summary>收起文本气泡（可由 UI 层接管，先播退场动画再隐藏）。</summary>
     public void HideThought()
     {

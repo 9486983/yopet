@@ -49,24 +49,36 @@
                        Padding="14,8"
                        MaxWidth="220">
           <StackPanel>
-            <!-- 气泡原生标题行：文本思考气泡与自定义内容共用，字体/位置以这里为准 -->
-            <Grid IsVisible="{Binding IsBubbleTitleVisible}" ColumnDefinitions="Auto,*">
-              <Grid Width="18" Height="18" Margin="0,0,5,0" VerticalAlignment="Center">
-                <lucide:LucideIcon Kind="MessageCircle" Size="12"
-                                  Foreground="{arc:ArcDesignTokenResource Foreground}"
-                                  VerticalAlignment="Center"
-                                  HorizontalAlignment="Left" />
-                <lucide:LucideIcon Kind="{Binding BubbleTitleIcon, Converter={StaticResource EmojiIconConverter}}"
-                                  Size="9"
-                                  Foreground="{arc:ArcDesignTokenResource Foreground}"
-                                  HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                  Margin="0,0,-1,-1" />
+            <!-- 气泡原生标题行：文本思考气泡与自定义内容共用；右上角固定关闭图标 -->
+            <Grid IsVisible="{Binding IsAnyBubbleVisible}" ColumnDefinitions="Auto,*,Auto">
+              <Grid Grid.Column="0" IsVisible="{Binding IsBubbleTitleVisible}" ColumnDefinitions="18,*">
+                <Grid Width="18" Height="18" Margin="0,0,5,0" VerticalAlignment="Center">
+                  <lucide:LucideIcon Kind="MessageCircle" Size="12"
+                                    Foreground="{arc:ArcDesignTokenResource Foreground}"
+                                    VerticalAlignment="Center"
+                                    HorizontalAlignment="Left" />
+                  <lucide:LucideIcon Kind="{Binding BubbleTitleIcon, Converter={StaticResource EmojiIconConverter}}"
+                                    Size="8"
+                                    Foreground="{arc:ArcDesignTokenResource Foreground}"
+                                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                    Margin="0,0,4,4" />
+                </Grid>
+                <TextBlock Grid.Column="1"
+                           Text="{Binding BubbleTitleText}"
+                           FontSize="10" FontWeight="Bold"
+                           Foreground="{arc:ArcDesignTokenResource Accent}"
+                           VerticalAlignment="Center" />
               </Grid>
-              <TextBlock Grid.Column="1"
-                         Text="{Binding BubbleTitleText}"
-                         FontSize="10" FontWeight="Bold"
-                         Foreground="{arc:ArcDesignTokenResource Accent}"
-                         VerticalAlignment="Center" />
+              <Button Grid.Column="2" Name="BubbleCloseButton"
+                      Width="16" Height="16" MinWidth="0" MinHeight="0"
+                      Padding="0" Margin="4,0,0,0"
+                      Background="Transparent" BorderThickness="0"
+                      HorizontalAlignment="Right" VerticalAlignment="Center"
+                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                      Cursor="Hand" Click="OnBubbleCloseClicked">
+                <lucide:LucideIcon Kind="X" Size="10"
+                                  Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+              </Button>
             </Grid>
 
             <!-- 文本气泡：自定义内容占用气泡时整块隐藏 -->

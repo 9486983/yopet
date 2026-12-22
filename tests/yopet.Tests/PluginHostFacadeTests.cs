@@ -75,6 +75,26 @@ public class PluginHostFacadeTests
         Assert.Equal(1, ended);
     }
 
+    [Fact]
+    public void Show_thought_priority_overload_forwards_flag_or_falls_back()
+    {
+        var host = CreateHost(new FakeConfig());
+        var plain = new List<string>();
+        host.OnShowThought = (title, text) => plain.Add($"{title}:{text}");
+
+        host.ShowThought("A", "one");
+        host.ShowThought("B", "two", prioritize: true);
+        Assert.Equal(new[] { "A:one", "B:two" }, plain);
+
+        var prioritized = new List<string>();
+        host.OnShowThoughtWithPriority = (title, text, flag) =>
+            prioritized.Add($"{title}:{text}:{flag}");
+        host.ShowThought("C", "three", prioritize: true);
+        host.ShowThought("D", "four", prioritize: false);
+
+        Assert.Equal(new[] { "C:three:True", "D:four:False" }, prioritized);
+    }
+
     [AvaloniaFact]
     public void Bubble_content_is_forwarded_with_title_and_duration()
     {

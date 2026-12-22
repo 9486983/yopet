@@ -220,6 +220,34 @@ public partial class PetWindow : Window
         }, TaskScheduler.Default);
     }
 
+    /// <summary>插队通知：立即收起当前非交互自定义气泡，让后续优先消息尽快显示。</summary>
+    public bool InterruptBubbleContentForPriority()
+    {
+        if (BubbleContentHost.Content is not Control content) return false;
+        if (_bubbleContentInterrupted != null) return false; // 审批等交互气泡不打断
+        RequestClearBubbleContent(content);
+        return true;
+    }
+
+    private void OnBubbleCloseClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (BubbleContentHost.Content is Control content)
+        {
+            var interrupted = _bubbleContentInterrupted;
+            if (interrupted != null)
+            {
+                // 交互气泡：交给插件/宿主的取消流程，由其 close 回调收起气泡
+                _bubbleContentInterrupted = null;
+                interrupted();
+                return;
+            }
+            RequestClearBubbleContent(content);
+            return;
+        }
+
+        _vm?.CloseThought();
+    }
+
     /// <summary>请求收起自定义内容：先播退场动画，再真正清空气泡里的内容。</summary>
     private void RequestClearBubbleContent(Control content)
     {

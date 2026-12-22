@@ -288,6 +288,7 @@ host.UpdateActionName("old name", "new name");  // dynamically update a register
 
 ```csharp
 host.ShowThought("📌 Pinned", "Notepad");      // shows immediately, replaces the current bubble
+host.ShowThought("⚠️ Important", "Must see now", prioritize: true); // jump queue: default false; true interrupts a non-interactive bubble/pending text (never an approval dialog)
 
 host.EnqueueThought(new ThoughtMessage         // queued, never interrupts the previous one
 {

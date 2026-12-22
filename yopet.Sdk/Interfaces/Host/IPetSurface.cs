@@ -12,6 +12,9 @@ public interface IPetSurface
     /// <summary>在宠物气泡中显示文字（标题 + 内容）</summary>
     void ShowThought(string title, string text);
 
+    /// <summary>在宠物气泡中显示文字，可指定是否插队：true 时优先顶掉当前非交互气泡/待显示消息（默认 false）</summary>
+    void ShowThought(string title, string text, bool prioritize);
+
     /// <summary>
     /// 在宠物气泡中显示任意自定义控件（卡片 / 列表等），保持气泡原宽度。
     /// 新内容会顶替当前的自定义气泡内容；若当前有等待用户操作的弹窗气泡（如审批），则本次忽略，不打断用户。

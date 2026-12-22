@@ -288,6 +288,7 @@ host.UpdateActionName("旧名称", "新名称");  // 动态更新已注册动作
 
 ```csharp
 host.ShowThought("📌 已置顶", "记事本");        // 直接显示，新消息覆盖当前气泡
+host.ShowThought("⚠️ 重要通知", "需要立刻看到", prioritize: true); // 插队：默认 false；true 时打断当前非交互气泡/待显示队列（不打断审批等交互气泡）
 
 host.EnqueueThought(new ThoughtMessage          // 排队播放，不打断前一条
 {

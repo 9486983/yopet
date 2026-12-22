@@ -149,6 +149,9 @@ public class PluginHostImpl : IPluginHost, IPluginCatalog,
     /// <summary>显示气泡文字的 UI 回调</summary>
     public Action<string, string>? OnShowThought { get; set; }
 
+    /// <summary>显示气泡文字的 UI 回调（带插队标记）；未设置时回退到 <see cref="OnShowThought"/></summary>
+    public Action<string, string, bool>? OnShowThoughtWithPriority { get; set; }
+
     /// <summary>显示自定义控件气泡的 UI 回调（content, title, duration）</summary>
     public Action<Control, string?, TimeSpan?>? OnShowBubbleContent { get; set; }
 
@@ -254,6 +257,14 @@ public class PluginHostImpl : IPluginHost, IPluginCatalog,
     public void ShowThought(string title, string text)
     {
         OnShowThought?.Invoke(title, text);
+    }
+
+    public void ShowThought(string title, string text, bool prioritize)
+    {
+        if (OnShowThoughtWithPriority != null)
+            OnShowThoughtWithPriority(title, text, prioritize);
+        else
+            OnShowThought?.Invoke(title, text);
     }
 
     public void ShowBubbleContent(Control content, string? title = null, TimeSpan? duration = null)

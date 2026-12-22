@@ -22,6 +22,7 @@ internal sealed class BubblePresentationQueue : IDisposable
     private readonly List<TaskCompletionSource<bool>> _slotWaiters = [];
 
     private (string Title, string Text)? _pendingText;
+    private bool _pendingTextPriority;
     private bool _disposed;
 
     public BubblePresentationQueue(
@@ -37,20 +38,31 @@ internal sealed class BubblePresentationQueue : IDisposable
         _vm.PropertyChanged += OnVmPropertyChanged;
     }
 
-    /// <summary>显示文本气泡；若自定义内容正占用气泡则暂存最新一条，等自定义内容结束后显示。</summary>
-    public void ShowThought(string title, string text)
+    /// <summary>
+    /// 显示文本气泡；若自定义内容正占用气泡则暂存最新一条，等自定义内容结束后显示。
+    /// <paramref name="prioritize"/> 为 true 时插队：立即打断非交互自定义气泡并优先展示（不会打断审批等交互气泡）。
+    /// </summary>
+    public void ShowThought(string title, string text, bool prioritize = false)
     {
         RunOnUi(() =>
         {
             if (_disposed) return;
             if (_vm.IsBubbleContentActive || _hasInteractiveBubble())
             {
-                // 运行中 → 完成这类连续提示只保留最新一条，避免排队展示已经过时的「运行中」
-                _pendingText = (title, text);
+                // 运行中 → 完成这类连续提示只保留最新一条；已有待显示的插队消息时不被普通消息覆盖
+                if (prioritize || !_pendingTextPriority)
+                {
+                    _pendingText = (title, text);
+                    _pendingTextPriority = prioritize;
+                }
+
+                if (prioritize && !_hasInteractiveBubble())
+                    _window.InterruptBubbleContentForPriority();
                 return;
             }
 
             _pendingText = null;
+            _pendingTextPriority = false;
             _vm.ShowFileDropInfo(title, text);
         });
     }
@@ -109,6 +121,7 @@ internal sealed class BubblePresentationQueue : IDisposable
         if (_pendingText is not { } pending) return;
 
         _pendingText = null;
+        _pendingTextPriority = false;
         _vm.ShowFileDropInfo(pending.Title, pending.Text);
     }
 
@@ -133,6 +146,7 @@ internal sealed class BubblePresentationQueue : IDisposable
         _disposed = true;
         _vm.PropertyChanged -= OnVmPropertyChanged;
         _pendingText = null;
+        _pendingTextPriority = false;
         ReleaseSlotWaiters();
     }
 }
