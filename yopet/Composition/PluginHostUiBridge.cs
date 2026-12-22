@@ -188,7 +188,6 @@ internal static class PluginHostUiBridge
                 Action? clear = null;
                 void Open()
                 {
-                    petVm.DismissThoughtForCustomContent();
                     clear = petWindow.ShowBubbleContent(
                         dialog.View, dialog.Options.BubbleTitle, dialog.Cancel);
                     interactiveBubbleClose = clear;

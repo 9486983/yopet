@@ -105,34 +105,55 @@ public partial class PetWindow : Window
         if (duration is { } wait && wait <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(duration), "duration 必须大于 0");
 
-        _bubbleAnimator.Cancel();
+        // 同一份内容刷新（例如悬浮期间周期刷新）：只更新标题/延长展示时间，不重播动画
+        if (_vm is { IsBubbleContentActive: true } && ReferenceEquals(BubbleContentHost.Content, content))
+        {
+            CancelBubbleDismissTimer();
+            UpdateBubbleContentTitle(title);
+            if (duration is { } extend) ScheduleBubbleDismiss(content, extend);
+            return () => RequestClearBubbleContent(content);
+        }
+
         CancelBubbleDismissTimer();
 
-        if (BubbleContentHost.Content is Control previous && !ReferenceEquals(previous, content))
+        // 与文本气泡共用同一套退场/入场动画：旧内容先上移淡出，再切换自定义内容并淡入
+        _bubbleAnimator.SwapCustom(() =>
         {
-            var interrupted = _bubbleContentInterrupted;
-            _bubbleContentInterrupted = null;
-            interrupted?.Invoke();
-        }
+            if (BubbleContentHost.Content is Control previous && !ReferenceEquals(previous, content))
+            {
+                var interrupted = _bubbleContentInterrupted;
+                _bubbleContentInterrupted = null;
+                interrupted?.Invoke();
+            }
 
-        _bubbleContentInterrupted = onInterrupted;
-        _bubbleDismissPending = false;
-        BubbleContentHost.Content = content;
-        BubbleSurface.Padding = BubbleContentPadding;
-        // 文本气泡按内容自适应宽度；自定义内容必须占满原气泡宽度（220），否则会被内容尺寸撑窄
-        BubbleSurface.Width = BubbleTextMaxWidth;
-        if (_vm is { } vm)
-        {
-            vm.BubbleContentTitle = string.IsNullOrWhiteSpace(title) ? "" : PetViewModel.FormatBubbleTitle(title);
-            vm.IsBubbleContentTitled = !string.IsNullOrWhiteSpace(title);
-            vm.IsBubbleContentActive = true;
-        }
-        UpdateBubbleTail();
+            _bubbleContentInterrupted = onInterrupted;
+            _bubbleDismissPending = false;
+            BubbleContentHost.Content = content;
+            BubbleSurface.Padding = BubbleContentPadding;
+            // 文本气泡按内容自适应宽度；自定义内容必须占满原气泡宽度（220），否则会被内容尺寸撑窄
+            BubbleSurface.Width = BubbleTextMaxWidth;
+            if (_vm is { } vm)
+            {
+                vm.BubbleContentTitle = string.IsNullOrWhiteSpace(title) ? "" : PetViewModel.FormatBubbleTitle(title);
+                vm.IsBubbleContentTitled = !string.IsNullOrWhiteSpace(title);
+                vm.IsBubbleContentActive = true;
+                // 自定义内容接管后再取消文本状态，避免中间出现 IsAnyBubbleVisible=false 导致弹窗先关闭
+                vm.DismissThoughtForCustomContent();
+            }
+            UpdateBubbleTail();
 
-        if (duration is { } lifetime)
-            ScheduleBubbleDismiss(content, lifetime);
+            if (duration is { } lifetime)
+                ScheduleBubbleDismiss(content, lifetime);
+        });
 
-        return () => ClearBubbleContent(content);
+        return () => RequestClearBubbleContent(content);
+    }
+
+    private void UpdateBubbleContentTitle(string? title)
+    {
+        if (_vm is not { } vm) return;
+        vm.BubbleContentTitle = string.IsNullOrWhiteSpace(title) ? "" : PetViewModel.FormatBubbleTitle(title);
+        vm.IsBubbleContentTitled = !string.IsNullOrWhiteSpace(title);
     }
 
     private void ScheduleBubbleDismiss(Control content, TimeSpan duration)
@@ -151,7 +172,7 @@ public partial class PetWindow : Window
                     _bubbleDismissPending = true;
                     return;
                 }
-                ClearBubbleContent(content);
+                RequestClearBubbleContent(content);
             });
         }, TaskScheduler.Default);
     }
@@ -194,9 +215,17 @@ public partial class PetWindow : Window
                 if (cts.IsCancellationRequested || IsBubbleHovered || !_bubbleDismissPending) return;
                 _bubbleDismissPending = false;
                 if (BubbleContentHost.Content is Control content)
-                    ClearBubbleContent(content);
+                    RequestClearBubbleContent(content);
             });
         }, TaskScheduler.Default);
+    }
+
+    /// <summary>请求收起自定义内容：先播退场动画，再真正清空气泡里的内容。</summary>
+    private void RequestClearBubbleContent(Control content)
+    {
+        if (!ReferenceEquals(BubbleContentHost.Content, content)) return;
+        CancelBubbleDismissTimer();
+        _bubbleAnimator.HideCustom(() => ClearBubbleContent(content));
     }
 
     private void ClearBubbleContent(Control content)

@@ -8,7 +8,7 @@ using Avalonia.Threading;
 namespace yopet.UI.Animation;
 
 /// <summary>
-/// 文本气泡统一动效与调度：
+/// 气泡统一动效与调度（文本气泡与自定义内容共用）：
 ///   - 轮换：旧气泡上移 + 上半部渐变透明 + 淡出，换内容后新气泡从下方顶上来淡入；
 ///   - 首次出现：气泡原地淡入上移；
 ///   - 收起：先退场再隐藏；
@@ -43,23 +43,24 @@ internal sealed class BubbleAnimator : IDisposable
     /// <summary>请求显示/替换文本气泡内容；返回 true 表示已接管调度。</summary>
     public bool Swap(Action apply)
     {
-        Dispatcher.UIThread.Post(() => Enqueue(apply, hide: false));
+        Dispatcher.UIThread.Post(() => Enqueue(apply, hide: false, allowDuringCustom: false));
         return true;
     }
 
     /// <summary>请求收起文本气泡；返回 true 表示已接管调度。</summary>
     public bool Hide(Action hide)
     {
-        Dispatcher.UIThread.Post(() => Enqueue(hide, hide: true));
+        Dispatcher.UIThread.Post(() => Enqueue(hide, hide: true, allowDuringCustom: false));
         return true;
     }
 
-    /// <summary>被非文本内容（自定义气泡、窗口关闭等）接管时立即停止动画并恢复显示状态。</summary>
-    public void Cancel()
-    {
-        Stop(resetVisual: true);
-        _pending = null;
-    }
+    /// <summary>请求显示/替换自定义气泡内容（与文本气泡共用同一套退场/入场动画）。</summary>
+    public void SwapCustom(Action apply) =>
+        Dispatcher.UIThread.Post(() => Enqueue(apply, hide: false, allowDuringCustom: true));
+
+    /// <summary>请求收起自定义气泡内容（先播退场动画，再清空内容）。</summary>
+    public void HideCustom(Action hide) =>
+        Dispatcher.UIThread.Post(() => Enqueue(hide, hide: true, allowDuringCustom: true));
 
     /// <summary>Popup 关闭后清理：有动画在跑时交给状态机收尾，避免吞掉刚排队的新消息。</summary>
     public void OnPopupClosed()
@@ -68,7 +69,7 @@ internal sealed class BubbleAnimator : IDisposable
         ResetVisual();
     }
 
-    private void Enqueue(Action apply, bool hide)
+    private void Enqueue(Action apply, bool hide, bool allowDuringCustom)
     {
         if (_disposed)
         {
@@ -76,8 +77,9 @@ internal sealed class BubbleAnimator : IDisposable
             return;
         }
 
-        // 自定义内容占着气泡时，文本层更新直接生效，不参与动画
-        if (_isCustomContentActive())
+        // 自定义内容占着气泡时，文本层更新直接生效，不要把自定义卡片一起带动画；
+        // 自定义内容自身的替换/收起传 allowDuringCustom=true，走同一套动画状态机。
+        if (!allowDuringCustom && _isCustomContentActive())
         {
             apply();
             return;

@@ -61,7 +61,6 @@ internal sealed class BubblePresentationQueue : IDisposable
         RunOnUi(() =>
         {
             if (_disposed || _hasInteractiveBubble()) return;
-            _vm.DismissThoughtForCustomContent();
             _window.ShowBubbleContent(content, title, duration: duration);
         });
     }
