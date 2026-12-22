@@ -601,7 +601,9 @@
     },
     "SystemUsagePlugin": {
       "Name": "💻 占用率监控",
-      "Format": "CPU: {0}%\n内存: {1}%（{2} / {3}）"
+      "Format": "CPU: {0}%\n内存: {1}%（{2} / {3}）",
+      "CpuLabel": "CPU",
+      "MemoryLabel": "内存"
     },
     "TodoPlugin": {
       "Name": "待办清单",

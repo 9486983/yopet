@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <PackageReference Include="Avalonia" />
+    <PackageReference Include="TKCode.Arc" />
   </ItemGroup>
 
 </Project>

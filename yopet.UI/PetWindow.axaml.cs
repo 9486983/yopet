@@ -30,6 +30,7 @@ public partial class PetWindow : Window
     private bool _bubbleDismissPending;
     private CancellationTokenSource? _bubbleDismissCts;
     private CancellationTokenSource? _hoverReleaseCts;
+    private readonly BubbleAnimator _bubbleAnimator;
 
     private readonly PetDragController _drag;
     private readonly OrbitRingAnimation _ring;
@@ -42,6 +43,8 @@ public partial class PetWindow : Window
         _drag = new PetDragController(this, () => _vm);
         _ring = new OrbitRingAnimation(OrbitStarHost, OrbitTrack, OrbitStarGlint);
         _fileDrop = new PetFileDropHandler(this, PetBody, () => _vm);
+        _bubbleAnimator = new BubbleAnimator(
+            BubbleRoot, BubblePopup, () => _vm?.IsBubbleContentActive == true);
 
         BubbleBody?.SizeChanged += (_, _) => UpdateBubbleTail();
         BubblePopup.Opened += (_, _) =>
@@ -54,6 +57,7 @@ public partial class PetWindow : Window
             // Popup 关闭时可能收不到 PointerExited，避免悬停状态残留导致以后气泡无法自动收起
             _bubbleHovered = false;
             _bubbleDismissPending = false;
+            _bubbleAnimator.OnPopupClosed();
             UpdateHoverHold();
         };
         var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -101,6 +105,7 @@ public partial class PetWindow : Window
         if (duration is { } wait && wait <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(duration), "duration 必须大于 0");
 
+        _bubbleAnimator.Cancel();
         CancelBubbleDismissTimer();
 
         if (BubbleContentHost.Content is Control previous && !ReferenceEquals(previous, content))
@@ -228,10 +233,7 @@ public partial class PetWindow : Window
     /// <summary>气泡定位目标（供弹窗 Popup 定位用）</summary>
     public Control BubbleTarget => PetBody;
 
-    public Control? BubbleBody =>
-        BubblePopup.Child is Grid grid && grid.Children.Count > 0
-            ? grid.Children[0] as Control
-            : null;
+    public Control? BubbleBody => BubbleSurface;
 
     public bool BubbleIsOpen => BubblePopup.IsOpen;
 
@@ -255,6 +257,8 @@ public partial class PetWindow : Window
         _vm = DataContext as PetViewModel;
         if (_vm == null) return;
 
+        _vm.BubbleSwapScheduler = _bubbleAnimator.Swap;
+        _vm.BubbleHideScheduler = _bubbleAnimator.Hide;
         SyncFrameDuration(_vm.AnimFrameDurationMs);
         _vm.PropertyChanged += (_, args) =>
         {
@@ -385,6 +389,7 @@ public partial class PetWindow : Window
         var pos = Position;
         _vm?.SavePosition(pos.X, pos.Y);
         _vm?.Cleanup();
+        _bubbleAnimator.Dispose();
         base.OnClosing(e);
     }
 }

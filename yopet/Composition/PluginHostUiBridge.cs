@@ -56,14 +56,9 @@ internal static class PluginHostUiBridge
         pluginHost.OnShowThought = (title, text) =>
             petVm.ShowFileDropInfo(title, text);
         pluginHost.OnShowQueuedThought = (title, text) =>
-            dispatcher.Post(() =>
-            {
-                petVm.ThoughtAssistant = PetViewModel.FormatBubbleTitle(title);
-                petVm.ThoughtText = text;
-                petVm.IsShowingThought = true;
-            });
+            petVm.ShowQueuedThought(title, text);
         pluginHost.OnHideThought = () =>
-            dispatcher.Post(() => petVm.IsShowingThought = false);
+            dispatcher.Post(() => petVm.HideThought());
         pluginHost.OnShowReaction = emoji => petVm.ShowReaction(emoji);
         // 动画轮换在后台线程推进，绑定属性必须回到 UI 线程再写
         pluginHost.OnStartAnimation = anim =>

@@ -601,7 +601,9 @@
     },
     "SystemUsagePlugin": {
       "Name": "💻 System Usage Monitor",
-      "Format": "CPU: {0}%\nMemory: {1}% ({2} / {3})"
+      "Format": "CPU: {0}%\nMemory: {1}% ({2} / {3})",
+      "CpuLabel": "CPU",
+      "MemoryLabel": "Memory"
     },
     "TodoPlugin": {
       "Name": "Todo List",

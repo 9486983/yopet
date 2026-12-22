@@ -513,6 +513,15 @@ public partial class PetViewModel : ObservableObject
     private bool _hideThoughtPending;
     private int _thoughtVersion;
 
+    /// <summary>
+    /// UI 层可选接管文本气泡轮换：参数是「把新内容写进绑定属性」的委托。
+    /// 返回 true 表示已接管（会稍后调用 apply）；否则直接应用。
+    /// </summary>
+    public Func<Action, bool>? BubbleSwapScheduler { get; set; }
+
+    /// <summary>UI 层可选接管文本气泡收起：参数是「把气泡隐藏」的委托。</summary>
+    public Func<Action, bool>? BubbleHideScheduler { get; set; }
+
     /// <summary>由宠物窗口同步：鼠标是否悬停在宠物或气泡上（悬停时文本气泡延后隐藏）。</summary>
     public void SetBubbleHovered(bool hovered)
     {
@@ -531,7 +540,7 @@ public partial class PetViewModel : ObservableObject
         {
             if (_isBubbleHovered || !_hideThoughtPending) return;
             _hideThoughtPending = false;
-            IsShowingThought = false;
+            HideThought();
         });
     }
 
@@ -543,7 +552,39 @@ public partial class PetViewModel : ObservableObject
             _hideThoughtPending = true;
             return;
         }
-        IsShowingThought = false;
+        HideThought();
+    }
+
+    /// <summary>收起文本气泡（可由 UI 层接管，先播退场动画再隐藏）。</summary>
+    public void HideThought()
+    {
+        void Apply() => _dispatcher.Post(() => IsShowingThought = false);
+        if (BubbleHideScheduler is { } scheduler && scheduler(Apply))
+            return;
+        Apply();
+    }
+
+    /// <summary>显示插件队列里的气泡消息（Agent hooks 等），与普通气泡共用同一套轮换/淡入动效。</summary>
+    public void ShowQueuedThought(string title, string text)
+    {
+        var version = Interlocked.Increment(ref _thoughtVersion);
+        _pageCts?.Cancel();
+
+        void Apply()
+        {
+            _dispatcher.Post(() =>
+            {
+                if (version != Volatile.Read(ref _thoughtVersion)) return;
+                _hideThoughtPending = false;
+                ThoughtAssistant = FormatBubbleTitle(title);
+                ThoughtText = text;
+                IsShowingThought = true;
+            });
+        }
+
+        if (BubbleSwapScheduler is { } scheduler && scheduler(Apply))
+            return;
+        Apply();
     }
 
     /// <summary>在对话气泡中显示信息，多行内容自动分页轮播（每批最多 3 行，2 秒切换）</summary>
@@ -553,11 +594,24 @@ public partial class PetViewModel : ObservableObject
         _pageCts?.Cancel();
         var version = Interlocked.Increment(ref _thoughtVersion);
 
+        void Apply() => ApplyThoughtDisplay(version, title, info);
+
+        // UI 层需要先播旧气泡退场，再调用 apply 把新文本写进来
+        if (BubbleSwapScheduler is { } scheduler && scheduler(Apply))
+            return;
+
+        Apply();
+    }
+
+    private void ApplyThoughtDisplay(int version, string title, string info)
+    {
         _dispatcher.Post(() =>
         {
+            if (version != Volatile.Read(ref _thoughtVersion)) return;
             _hideThoughtPending = false;
             ThoughtAssistant = FormatBubbleTitle(title);
             IsShowingThought = true;
+            ThoughtText = info;
         });
 
         var lines = info.Split('\n', StringSplitOptions.None);
@@ -566,7 +620,6 @@ public partial class PetViewModel : ObservableObject
         if (lines.Length <= linesPerPage)
         {
             // 短文本：一次性显示
-            _dispatcher.Post(() => ThoughtText = info);
             _ = HideThoughtAfterDelayAsync(8000, version);
             return;
         }
@@ -582,8 +635,11 @@ public partial class PetViewModel : ObservableObject
         _pageCts = new CancellationTokenSource();
         var ct = _pageCts.Token;
 
-        // 显示第一页
-        _dispatcher.Post(() => ThoughtText = pages[0]);
+        // 显示第一页（首屏在 Apply 中已写入，这里覆盖为分页后的第一页）
+        _dispatcher.Post(() =>
+        {
+            if (version == Volatile.Read(ref _thoughtVersion)) ThoughtText = pages[0];
+        });
 
         // 启动轮播：每页 2.5 秒，结束后再展示 2 秒最后一页
         Task.Run(async () =>
@@ -595,7 +651,10 @@ public partial class PetViewModel : ObservableObject
 
                 if (ct.IsCancellationRequested) return;
                 var idx = i;
-                _dispatcher.Post(() => ThoughtText = pages[idx]);
+                _dispatcher.Post(() =>
+                {
+                    if (version == Volatile.Read(ref _thoughtVersion)) ThoughtText = pages[idx];
+                });
             }
 
             // 全部播完后等待 2 秒再隐藏

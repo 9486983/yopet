@@ -26,9 +26,11 @@ public class SystemUsagePlugin : PluginBase
     public override string Name => T("Name");
 
     private SystemUsageService? _service;
+    private SystemUsageCard? _card;
     private volatile bool _hoverActive;
 
     private const string RefreshJobId = "system_usage_refresh";
+    private static readonly TimeSpan BubbleDuration = TimeSpan.FromSeconds(8);
 
     /// <summary>悬浮期间气泡刷新间隔</summary>
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(1.5);
@@ -61,6 +63,7 @@ public class SystemUsagePlugin : PluginBase
         Scheduler.Unregister(RefreshJobId);
         _service?.Dispose();
         _service = null;
+        _card = null;
         return base.CleanupAsync();
     }
 
@@ -78,37 +81,36 @@ public class SystemUsagePlugin : PluginBase
         _hoverActive = false;
     }
 
-    /// <summary>采集系统占用并通过气泡组件展示</summary>
+    /// <summary>采集系统占用并通过自定义气泡卡片展示</summary>
     private void Refresh()
     {
         if (_service == null || Host == null) return;
 
+        double cpu, memPercent;
+        long memTotal, memUsed;
         try
         {
-            var (cpu, memPercent, memTotal, memUsed) = _service.Read();
-            Host.ShowThought(Name, string.Format(T("Format"),
-                cpu.ToString("F1"),
-                memPercent.ToString("F1"),
-                FormatBytes(memUsed),
-                FormatBytes(memTotal)));
+            (cpu, memPercent, memTotal, memUsed) = _service.Read();
         }
         catch
         {
-            // 采集失败时静默跳过本次刷新
+            return;
         }
-    }
 
-    /// <summary>字节格式化（参考 RunCat365 的 ByteFormatter）</summary>
-    private static string FormatBytes(long bytes)
-    {
-        string[] units = ["B", "KB", "MB", "GB", "TB"];
-        var i = 0;
-        double value = bytes;
-        while (value >= 1024 && i < units.Length - 1)
+        // 控件创建/更新与气泡展示都必须回到 UI 线程（定时刷新在后台线程执行）
+        Post(() =>
         {
-            value /= 1024;
-            i++;
-        }
-        return $"{value:0.#} {units[i]}";
+            if (_service == null || Host == null) return;
+            try
+            {
+                _card ??= new SystemUsageCard(T);
+                _card.Update(cpu, memPercent, memUsed, memTotal);
+                Host.ShowBubbleContent(_card.Root, Name, BubbleDuration);
+            }
+            catch
+            {
+                // 收起/卸载瞬间失败时静默跳过本次刷新
+            }
+        });
     }
 }
