@@ -64,6 +64,7 @@ plugins/*  ──> yopet.Sdk（+ 可选 yopet.UI），禁止引用 Services / Vi
 - 标注 `[McpAction("key", Name=..., Description=...)]` 的插件方法由 `AttributedActionScanner` 在初始化时自动生成 Action（参数 schema 根据方法签名推导），无需手写注册代码；`[McpParameter]` 补充参数说明。
 - `AgentHubPlugin`（Agent 中心）内的 MCP 模块启动本地 MCP Streamable HTTP（`http://127.0.0.1:5188/mcp`），工具 `list_plugins` / `list_actions` / `invoke_action` / `get_quota` / `get_agent_status` 经 `IPluginCatalog` 与 Agent 中心状态访问全部插件与全部 Action；它同时承载活动监测（原 `AgentHooksPlugin`）与订阅额度（原 `AiQuotaPlugin`）两个模块。
 - 其它插件用 `[McpAction]` 挂出的 Api 动作会自动进入 `list_actions` / `invoke_action`：`AutomationPlugin`（`list_program_rules` / `list_scripts` / `run_program_rule` / `stop_program_rule` / `run_script`）、`TodoPlugin`（`list_todos` / `add_todo` / `update_todo` / `delete_todo`）、`SettingPlugin`（`get_settings` / `set_setting`）。
+- MCP 启动成功时由 `AlmaMcpRegistration` 把 yopet 端点登记进 `~/.config/alma/mcp.json` 的 `mcpServers.yopet`（`url` + `transport: streamable-http`，写前备份 `.yopet.bak`，保留其它条目），并在 Alma 运行时调 `/api/mcp-servers` 触发刷新——Alma 的 MCP 设置不自动发现本机 HTTP 服务，需要这条登记。
 
 ## 5. 架构护栏（测试）
 

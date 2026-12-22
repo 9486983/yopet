@@ -111,6 +111,7 @@ internal sealed class McpModule : IAsyncDisposable
             _cts = cts;
             _serverTask = Task.Run(() => server.RunAsync(cts.Token));
             _log.Info($"MCP 服务已启动: {Endpoint}（工具: {string.Join(" / ", tools.Select(tool => tool.Name))}）");
+            _ = RegisterWithAlmaAsync(port);
         }
         catch (Exception ex)
         {
@@ -118,6 +119,18 @@ internal sealed class McpModule : IAsyncDisposable
             _log.Error($"MCP 服务启动失败（端口 {port}）: {ex.Message}");
             server.Dispose();
             cts.Dispose();
+        }
+    }
+
+    private async Task RegisterWithAlmaAsync(int port)
+    {
+        try
+        {
+            await AlmaMcpRegistration.SyncAsync(port, _log).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn($"登记 Alma MCP 服务器失败: {ex.Message}");
         }
     }
 
