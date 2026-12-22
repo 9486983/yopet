@@ -9,18 +9,19 @@ namespace yopet.Sdk;
 /// </summary>
 public interface IPetSurface
 {
-    /// <summary>在宠物气泡中显示文字（标题 + 内容）</summary>
-    void ShowThought(string title, string text);
-
-    /// <summary>在宠物气泡中显示文字，可指定是否插队：true 时优先顶掉当前非交互气泡/待显示消息（默认 false）</summary>
-    void ShowThought(string title, string text, bool prioritize);
+    /// <summary>在宠物气泡中显示文字（标题 + 内容）；prioritize 为 true 时插队立即展示（默认 false，不打断交互气泡）</summary>
+    void ShowThought(string title, string text, bool prioritize = false);
 
     /// <summary>
     /// 在宠物气泡中显示任意自定义控件（卡片 / 列表等），保持气泡原宽度。
     /// 新内容会顶替当前的自定义气泡内容；若当前有等待用户操作的弹窗气泡（如审批），则本次忽略，不打断用户。
     /// <paramref name="duration"/> 不为空时到期自动清空气泡。
     /// </summary>
-    void ShowBubbleContent(Control content, string? title = null, TimeSpan? duration = null);
+    /// <summary>
+    /// 在宠物气泡中显示任意自定义控件（卡片 / 列表等），保持气泡原宽度；若当前有交互弹窗气泡则忽略。
+    /// <paramref name="prioritize"/> 为 true 时插队立即打断当前非交互气泡并展示；false 时按队列等待当前气泡结束后再展示（默认 false）。
+    /// </summary>
+    void ShowBubbleContent(Control content, string? title = null, TimeSpan? duration = null, bool prioritize = false);
 
     /// <summary>排队显示气泡消息，前一条播完再播下一条，不打断</summary>
     void EnqueueThought(ThoughtMessage message);

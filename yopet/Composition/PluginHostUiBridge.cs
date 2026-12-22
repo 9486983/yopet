@@ -42,7 +42,9 @@ internal static class PluginHostUiBridge
         pluginHost.WaitForBubbleSlot = () => bubbleQueue.WaitForSlotAsync();
 
         pluginHost.OnShowBubbleContent = (content, title, duration) =>
-            bubbleQueue.ShowBubbleContent(content, title, duration);
+            bubbleQueue.ShowBubbleContent(content, title, duration, prioritize: false);
+        pluginHost.OnShowBubbleContentWithPriority = (content, title, duration, prioritize) =>
+            bubbleQueue.ShowBubbleContent(content, title, duration, prioritize);
 
         // ── 插件气泡 / 动画 / 会话回调 ──
         pluginHost.OnApplyFontFamily = ArcUi.ApplyFontFamily;

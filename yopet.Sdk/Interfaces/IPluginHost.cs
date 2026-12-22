@@ -61,11 +61,8 @@ public interface IPluginHost
     /// <summary>动态更新已注册动作的显示名称（右键菜单下次打开时生效）</summary>
     void UpdateActionName(string currentName, string newName);
 
-    /// <summary>在宠物气泡中显示文字（标题 + 内容）</summary>
-    void ShowThought(string title, string text);
-
-    /// <summary>在宠物气泡中显示文字，可指定是否插队：true 时优先顶掉当前非交互气泡/待显示消息（默认 false）</summary>
-    void ShowThought(string title, string text, bool prioritize);
+    /// <summary>在宠物气泡中显示文字（标题 + 内容）；prioritize 为 true 时插队立即展示（默认 false，不打断交互气泡）</summary>
+    void ShowThought(string title, string text, bool prioritize = false);
 
     /// <summary>
     /// 在宠物气泡中显示任意自定义控件（卡片 / 列表等），保持气泡原宽度。
@@ -75,7 +72,11 @@ public interface IPluginHost
     /// <param name="content">要显示在气泡里的控件（必须在 UI 线程创建，可配合 <see cref="IDispatcherService.InvokeAsync{T}(Func{T})"/>）</param>
     /// <param name="title">显示在气泡原生标题行的标题；为空则不显示标题行</param>
     /// <param name="duration">自动关闭等待时间；为空则保持到被新内容替换或宿主清理</param>
-    void ShowBubbleContent(Control content, string? title = null, TimeSpan? duration = null);
+    /// <summary>
+    /// 在宠物气泡中显示任意自定义控件，保持气泡原宽度。
+    /// <paramref name="prioritize"/> 为 true 时插队立即打断当前非交互气泡并展示；false 时按队列等待当前气泡结束后再展示（默认 false）。
+    /// </summary>
+    void ShowBubbleContent(Control content, string? title = null, TimeSpan? duration = null, bool prioritize = false);
 
     /// <summary>排队显示气泡消息，前一条播完再播下一条，不打断</summary>
     void EnqueueThought(ThoughtMessage message);

@@ -76,7 +76,7 @@ public class SystemUsagePlugin : PluginBase
             RefreshInterval,
             () =>
             {
-                if (_refreshActive) Refresh(showBubble: IsHoverTrigger);
+                if (_refreshActive) Refresh(showBubble: IsHoverTrigger, prioritize: false);
                 return Task.CompletedTask;
             },
             "🖥️ 系统资源占用刷新",
@@ -174,7 +174,7 @@ public class SystemUsagePlugin : PluginBase
 
         _bubbleShown = false;
         _refreshActive = true;
-        Refresh(showBubble: true);
+        Refresh(showBubble: true, prioritize: true);
         _ = EndClickSessionAsync(cts.Token);
     }
 
@@ -207,7 +207,7 @@ public class SystemUsagePlugin : PluginBase
         if (!IsHoverTrigger || _refreshActive) return;
         _refreshActive = true;
         _bubbleShown = false;
-        Refresh(showBubble: true);
+        Refresh(showBubble: true, prioritize: false);
     }
 
     /// <summary>鼠标离开宠物（仅悬浮触发模式）：只关闭刷新开关，气泡由气泡组件自动隐藏</summary>
@@ -218,7 +218,7 @@ public class SystemUsagePlugin : PluginBase
     }
 
     /// <summary>采集系统占用并通过自定义气泡卡片展示</summary>
-    private void Refresh(bool showBubble)
+    private void Refresh(bool showBubble, bool prioritize)
     {
         if (_service == null || Host == null) return;
 
@@ -243,7 +243,7 @@ public class SystemUsagePlugin : PluginBase
                 _card.Update(cpu, memPercent, memUsed, memTotal);
                 if (showBubble || !_bubbleShown)
                 {
-                    Host.ShowBubbleContent(_card.Root, Name, BubbleDuration);
+                    Host.ShowBubbleContent(_card.Root, Name, BubbleDuration, prioritize);
                     _bubbleShown = true;
                 }
             }

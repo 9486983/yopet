@@ -8,9 +8,11 @@ namespace yopet.Composition;
 
 /// <summary>
 /// 非交互式气泡的统一表现协调器：
-///   - 文本气泡与自定义气泡共用同一个显示槽位，自定义内容占用时文本消息暂存为待显示；
-///   - 自定义内容被清空后自动补显最近一条待显示文本，避免脚本结果、提示语被卡片盖住后丢失；
-///   - 为排队消息（Agent hooks 等）提供「等待气泡槽位可用」的门闩，避免和卡片互相覆盖。
+///   - 文本气泡、自定义气泡与排队消息共用同一个显示槽位；
+///   - <c>prioritize=true</c> 的通知插队立即显示（不打断审批等交互气泡）；
+///   - <c>prioritize=false</c> 的自定义气泡进入队列，等当前气泡（含 Hooks 排队消息）结束后再展示；
+///   - 自定义内容占用时文本消息暂存为待显示，结束后自动补显；
+///   - 为排队消息（Agent hooks 等）提供「等待气泡槽位空闲」的门闩，保证队列顺序不互相覆盖。
 /// 必须在 UI 线程操作控件；跨线程调用会投递到 UI 线程。
 /// </summary>
 internal sealed class BubblePresentationQueue : IDisposable
@@ -23,6 +25,7 @@ internal sealed class BubblePresentationQueue : IDisposable
 
     private (string Title, string Text)? _pendingText;
     private bool _pendingTextPriority;
+    private (Control Content, string? Title, TimeSpan? Duration)? _pendingCustom;
     private bool _disposed;
 
     public BubblePresentationQueue(
@@ -37,6 +40,9 @@ internal sealed class BubblePresentationQueue : IDisposable
         _hasInteractiveBubble = hasInteractiveBubble;
         _vm.PropertyChanged += OnVmPropertyChanged;
     }
+
+    private bool IsSlotBusy =>
+        _vm.IsBubbleContentActive || _vm.IsShowingThought || _vm.IsReacting || _hasInteractiveBubble();
 
     /// <summary>
     /// 显示文本气泡；若自定义内容正占用气泡则暂存最新一条，等自定义内容结束后显示。
@@ -67,17 +73,42 @@ internal sealed class BubblePresentationQueue : IDisposable
         });
     }
 
-    /// <summary>显示自定义气泡内容；会取消当前文本气泡，避免文本在自定义内容结束后重新冒出来。</summary>
-    public void ShowBubbleContent(Control content, string? title, TimeSpan? duration)
+    /// <summary>
+    /// 显示自定义气泡内容。
+    /// <paramref name="prioritize"/> 为 true 时立即插队展示（替换当前非交互气泡）；
+    /// 为 false 时若气泡正忙则排队，等当前气泡/排队消息结束后再展示。
+    /// </summary>
+    public void ShowBubbleContent(Control content, string? title, TimeSpan? duration, bool prioritize = false)
     {
         RunOnUi(() =>
         {
             if (_disposed || _hasInteractiveBubble()) return;
-            _window.ShowBubbleContent(content, title, duration: duration);
+
+            // 同一份卡片刷新（如悬浮模式周期刷新）：直接让 PetWindow 延长展示时间，不重新排队/重播动画
+            if (_vm.IsBubbleContentActive && ReferenceEquals(_window.CurrentBubbleContent, content))
+            {
+                _window.ShowBubbleContent(content, title, duration: duration);
+                return;
+            }
+
+            if (prioritize)
+            {
+                _window.ShowBubbleContent(content, title, duration: duration);
+                return;
+            }
+
+            if (!IsSlotBusy && _pendingText == null && _pendingCustom == null)
+            {
+                _window.ShowBubbleContent(content, title, duration: duration);
+                return;
+            }
+
+            // 被动通知（例如定时额度查询）：保留最新一条等待当前气泡结束后展示
+            _pendingCustom = (content, title, duration);
         });
     }
 
-    /// <summary>等待气泡槽位空闲（无自定义内容/交互气泡）后完成，供排队消息串行展示。</summary>
+    /// <summary>等待气泡槽位空闲（无自定义内容/文本/交互气泡，且没有待展示队列）后完成，供排队消息串行展示。</summary>
     public Task WaitForSlotAsync()
     {
         if (_disposed) return Task.CompletedTask;
@@ -85,7 +116,7 @@ internal sealed class BubblePresentationQueue : IDisposable
         var waiter = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         RunOnUi(() =>
         {
-            if (_disposed || (!_vm.IsBubbleContentActive && !_hasInteractiveBubble()))
+            if (_disposed || IsIdleWithNoPending())
             {
                 waiter.TrySetResult(true);
                 return;
@@ -95,34 +126,50 @@ internal sealed class BubblePresentationQueue : IDisposable
         return waiter.Task;
     }
 
+    private bool IsIdleWithNoPending() =>
+        !IsSlotBusy && _pendingText == null && _pendingCustom == null;
+
     private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (!string.Equals(e.PropertyName, nameof(PetViewModel.IsBubbleContentActive), StringComparison.Ordinal))
+        var name = e.PropertyName;
+        if (name != nameof(PetViewModel.IsBubbleContentActive)
+            && name != nameof(PetViewModel.IsShowingThought)
+            && name != nameof(PetViewModel.IsReacting))
             return;
-        if (_vm.IsBubbleContentActive) return;
 
-        // 等当前属性通知/自定义内容清理完成后再补显，避免与动画/布局同帧竞争
-        _dispatcher.Post(OnCustomContentCleared);
+        // 等当前属性通知/动画/布局同帧处理完成后再推进队列，避免重入
+        _dispatcher.Post(OnSlotStateChanged);
     }
 
-    private void OnCustomContentCleared()
+    private void OnSlotStateChanged()
     {
         if (_disposed) return;
-
-        if (!_vm.IsBubbleContentActive && !_hasInteractiveBubble())
-            ReleaseSlotWaiters();
-
-        FlushPendingText();
+        FlushPending();
     }
 
-    private void FlushPendingText()
+    private void FlushPending()
     {
         if (_disposed || _vm.IsBubbleContentActive || _hasInteractiveBubble()) return;
-        if (_pendingText is not { } pending) return;
 
-        _pendingText = null;
-        _pendingTextPriority = false;
-        _vm.ShowFileDropInfo(pending.Title, pending.Text);
+        if (_pendingText is { } pending && !_vm.IsShowingThought && !_vm.IsReacting)
+        {
+            _pendingText = null;
+            _pendingTextPriority = false;
+            _vm.ShowFileDropInfo(pending.Title, pending.Text);
+            return;
+        }
+
+        // 文本/表情还在显示：等它结束后再轮到排队的自定义气泡
+        if (_vm.IsShowingThought || _vm.IsReacting) return;
+
+        if (_pendingCustom is { } custom)
+        {
+            _pendingCustom = null;
+            _window.ShowBubbleContent(custom.Content, custom.Title, duration: custom.Duration);
+            return;
+        }
+
+        ReleaseSlotWaiters();
     }
 
     private void ReleaseSlotWaiters()
@@ -147,6 +194,7 @@ internal sealed class BubblePresentationQueue : IDisposable
         _vm.PropertyChanged -= OnVmPropertyChanged;
         _pendingText = null;
         _pendingTextPriority = false;
+        _pendingCustom = null;
         ReleaseSlotWaiters();
     }
 }

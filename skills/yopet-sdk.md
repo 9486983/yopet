@@ -301,7 +301,8 @@ host.ClearThoughtQueue();                       // 清空未播队列
 // 自定义气泡内容：把任意 Avalonia 控件嵌进宠物气泡（保持原宽度），可定时自动收起
 // 控件需在 UI 线程创建（插件可用 `await InvokeAsync(() => BuildCard())`）；
 // 若当前有等待用户操作的弹窗气泡（审批/确认），本次显示会被忽略，不会打断用户。
-host.ShowBubbleContent(cardControl, "📊 额度", TimeSpan.FromSeconds(8));
+host.ShowBubbleContent(cardControl, "📊 额度", TimeSpan.FromSeconds(8)); // 默认 prioritize=false：排队等待当前气泡结束
+host.ShowBubbleContent(cardControl, "📊 额度", TimeSpan.FromSeconds(8), prioritize: true); // 主动触发插队，立即显示（不打断交互气泡）
 ```
 
 ### 5.3 宠物动画

@@ -57,12 +57,15 @@
                                     Foreground="{arc:ArcDesignTokenResource Foreground}"
                                     VerticalAlignment="Center"
                                     HorizontalAlignment="Left" />
-                  <lucide:LucideIcon Kind="{Binding BubbleTitleIcon, Converter={StaticResource EmojiIconConverter}}"
-                                    Size="8"
-                                    ZIndex="1"
-                                    Foreground="{arc:ArcDesignTokenResource Foreground}"
-                                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                    Margin="0,0,4,4" />
+                  <Border Width="10" Height="10" CornerRadius="5"
+                          Background="{arc:ArcDesignTokenResource SurfaceRaised}"
+                          HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                          Margin="0,0,3,3" ZIndex="1">
+                    <lucide:LucideIcon Kind="{Binding BubbleTitleIcon, Converter={StaticResource EmojiIconConverter}}"
+                                      Size="7"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      Foreground="{arc:ArcDesignTokenResource Foreground}" />
+                  </Border>
                 </Grid>
                 <TextBlock Grid.Column="1"
                            Text="{Binding BubbleTitleText}"

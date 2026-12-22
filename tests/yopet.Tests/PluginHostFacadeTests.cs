@@ -120,4 +120,26 @@ public class PluginHostFacadeTests
         Assert.Throws<ArgumentOutOfRangeException>(
             () => host.ShowBubbleContent(content, duration: TimeSpan.Zero));
     }
+
+    [AvaloniaFact]
+    public void Bubble_content_priority_overload_forwards_flag_or_falls_back()
+    {
+        var host = CreateHost(new FakeConfig());
+        var fallback = new List<string>();
+        host.OnShowBubbleContent = (_, title, _) => fallback.Add(title ?? "");
+
+        var content = new Border();
+        host.ShowBubbleContent(content, "A", TimeSpan.FromSeconds(8), prioritize: true);
+        Assert.Equal(new[] { "A" }, fallback);
+
+        var prioritized = new List<string>();
+        host.OnShowBubbleContentWithPriority = (_, title, _, prioritize) =>
+            prioritized.Add($"{title}:{prioritize}");
+        host.ShowBubbleContent(content, "B", TimeSpan.FromSeconds(8), prioritize: true);
+        host.ShowBubbleContent(content, "C", TimeSpan.FromSeconds(8), prioritize: false);
+
+        Assert.Equal(new[] { "B:True", "C:False" }, prioritized);
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => host.ShowBubbleContent(content, "D", TimeSpan.Zero, prioritize: true));
+    }
 }

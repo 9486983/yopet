@@ -353,7 +353,8 @@ internal sealed class QuotaModule : IDisposable
                 host.ShowBubbleContent(
                     content,
                     successCount > 0 ? T("QuotaTitle") : T("QueryFailedTitle"),
-                    BubbleDuration);
+                    BubbleDuration,
+                    prioritize: !silent);
                 if (successCount > 0) host.ShowReaction("💰");
             }
         }

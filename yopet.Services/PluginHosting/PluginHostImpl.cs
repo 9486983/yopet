@@ -52,7 +52,7 @@ public class PluginHostImpl : IPluginHost, IPluginCatalog,
             _dispatcher);
 
         _sessions = new HostSessionManager(_actions);
-        _fileDrop = new HostFileDropPipeline(logger, ShowThought, bus);
+        _fileDrop = new HostFileDropPipeline(logger, (title, text) => ShowThought(title, text), bus);
         _thoughts = new HostThoughtQueue(
             waitForIdle: async () =>
             {
@@ -155,6 +155,9 @@ public class PluginHostImpl : IPluginHost, IPluginCatalog,
     /// <summary>显示自定义控件气泡的 UI 回调（content, title, duration）</summary>
     public Action<Control, string?, TimeSpan?>? OnShowBubbleContent { get; set; }
 
+    /// <summary>显示自定义控件气泡的 UI 回调（带插队标记）；未设置时回退到 <see cref="OnShowBubbleContent"/></summary>
+    public Action<Control, string?, TimeSpan?, bool>? OnShowBubbleContentWithPriority { get; set; }
+
     /// <summary>队列消息展示回调（由 Queue 消费者调用；每条消息展示 DurationMs 后会触发 <see cref="OnHideThought"/>）</summary>
     public Action<string, string>? OnShowQueuedThought { get; set; }
 
@@ -254,12 +257,7 @@ public class PluginHostImpl : IPluginHost, IPluginCatalog,
 
     // ── 宠物表现 ──
 
-    public void ShowThought(string title, string text)
-    {
-        OnShowThought?.Invoke(title, text);
-    }
-
-    public void ShowThought(string title, string text, bool prioritize)
+    public void ShowThought(string title, string text, bool prioritize = false)
     {
         if (OnShowThoughtWithPriority != null)
             OnShowThoughtWithPriority(title, text, prioritize);
@@ -267,12 +265,19 @@ public class PluginHostImpl : IPluginHost, IPluginCatalog,
             OnShowThought?.Invoke(title, text);
     }
 
-    public void ShowBubbleContent(Control content, string? title = null, TimeSpan? duration = null)
+    public void ShowBubbleContent(
+        Control content,
+        string? title = null,
+        TimeSpan? duration = null,
+        bool prioritize = false)
     {
         ArgumentNullException.ThrowIfNull(content);
         if (duration is { } wait && wait <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(duration), "duration 必须大于 0");
-        OnShowBubbleContent?.Invoke(content, title, duration);
+        if (OnShowBubbleContentWithPriority != null)
+            OnShowBubbleContentWithPriority(content, title, duration, prioritize);
+        else
+            OnShowBubbleContent?.Invoke(content, title, duration);
     }
 
     public void ShowReaction(string emoji, PetAnimation animation = PetAnimation.Wave)

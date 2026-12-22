@@ -292,6 +292,9 @@ public partial class PetWindow : Window
 
     public Control? BubbleBody => BubbleSurface;
 
+    /// <summary>当前自定义气泡内容（无则为 null）。</summary>
+    public Control? CurrentBubbleContent => BubbleContentHost.Content as Control;
+
     public bool BubbleIsOpen => BubblePopup.IsOpen;
 
     /// <summary>在独立透明窗口中显示内容，避免 Popup 内无法创建 Arc 覆盖层。</summary>
