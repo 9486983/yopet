@@ -35,6 +35,8 @@ internal sealed class ScriptsModule : ModuleBase
     private ListDialogConfig? _listConfig;
     private IPluginHost? _host;
     private int _eventScriptRunning;
+    private bool _singleClickSubscribed;
+    private bool _doubleClickSubscribed;
 
     /// <summary>正在运行的脚本（文件名 → 占位），用于列表状态显示。</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _runningScripts = new();
@@ -52,7 +54,16 @@ internal sealed class ScriptsModule : ModuleBase
     public Task InitAsync(IPluginHost host) => StartAsync(host);
 
     /// <summary>由宿主插件调用，执行本模块的清理。</summary>
-    public Task DisposeAsync() => Task.CompletedTask;
+    public Task DisposeAsync()
+    {
+        if (_host != null)
+            _host.ConfigValueChanged -= OnConfigChanged;
+        Events.Unregister(EventNames.PetClicked);
+        Events.Unregister(EventNames.PetDoubleClicked);
+        _singleClickSubscribed = false;
+        _doubleClickSubscribed = false;
+        return Task.CompletedTask;
+    }
 
     private async Task StartAsync(IPluginHost host)
     {
@@ -65,9 +76,9 @@ internal sealed class ScriptsModule : ModuleBase
         LogToFile("插件初始化完成");
         RestoreCronJobs(host);
 
-        // ── 宠物单击 / 双击事件 ──
-        Events.Register(EventNames.PetClicked, new Action(OnPetClicked));
-        Events.Register(EventNames.PetDoubleClicked, new Action(OnPetDoubleClicked));
+        // ── 宠物单击 / 双击事件：只在确实绑定了脚本时才声明占用（后台任务通道，可叠加） ──
+        host.ConfigValueChanged += OnConfigChanged;
+        SyncEventSubscriptions(host);
 
         // ── 径向菜单：拖入脚本文件自动挂载 ──
         host.RegisterAction(new PluginAction
@@ -528,6 +539,7 @@ internal sealed class ScriptsModule : ModuleBase
         }
 
         host.SetConfig(single ? SingleClickScriptKey : DoubleClickScriptKey, fileName);
+        SyncEventSubscriptions(host);
         LogToFile($"绑定{(single ? "单击" : "双击")}事件: {fileName}");
         host.ShowThought(T("EventBoundTitle"),
             string.Format(single ? T("EventBoundSingleContent") : T("EventBoundDoubleContent"), fileName));
@@ -548,6 +560,7 @@ internal sealed class ScriptsModule : ModuleBase
             host.SetConfig(DoubleClickScriptKey, "");
             cleared = true;
         }
+        SyncEventSubscriptions(host);
 
         LogToFile($"解除事件绑定: {fileName} (cleared={cleared})");
         if (cleared)
@@ -556,12 +569,47 @@ internal sealed class ScriptsModule : ModuleBase
             host.ShowThought(T("EventNotBoundTitle"), string.Format(T("EventNotBoundContent"), fileName));
     }
 
-    private static void ClearEventBindingFor(string fileName, IPluginHost host)
+    private void ClearEventBindingFor(string fileName, IPluginHost host)
     {
         if (string.Equals(host.GetConfig(SingleClickScriptKey), fileName, StringComparison.OrdinalIgnoreCase))
             host.SetConfig(SingleClickScriptKey, "");
         if (string.Equals(host.GetConfig(DoubleClickScriptKey), fileName, StringComparison.OrdinalIgnoreCase))
             host.SetConfig(DoubleClickScriptKey, "");
+        SyncEventSubscriptions(host);
+    }
+
+    private void OnConfigChanged(object? sender, string key)
+    {
+        if (key.Equals(SingleClickScriptKey, StringComparison.OrdinalIgnoreCase)
+            || key.Equals(DoubleClickScriptKey, StringComparison.OrdinalIgnoreCase))
+            SyncEventSubscriptions(_host);
+    }
+
+    /// <summary>按当前实际绑定同步单击/双击事件订阅：没有绑定脚本时不占用事件。</summary>
+    private void SyncEventSubscriptions(IPluginHost? host = null)
+    {
+        host ??= _host;
+        if (host == null) return;
+
+        var single = !string.IsNullOrWhiteSpace(host.GetConfig(SingleClickScriptKey));
+        if (single != _singleClickSubscribed)
+        {
+            if (single)
+                Events.Register(EventNames.PetClicked, new Action(OnPetClicked), EventChannelCatalog.BackgroundAction);
+            else
+                Events.Unregister(EventNames.PetClicked);
+            _singleClickSubscribed = single;
+        }
+
+        var dbl = !string.IsNullOrWhiteSpace(host.GetConfig(DoubleClickScriptKey));
+        if (dbl != _doubleClickSubscribed)
+        {
+            if (dbl)
+                Events.Register(EventNames.PetDoubleClicked, new Action(OnPetDoubleClicked), EventChannelCatalog.BackgroundAction);
+            else
+                Events.Unregister(EventNames.PetDoubleClicked);
+            _doubleClickSubscribed = dbl;
+        }
     }
 
     // ──────────────────────────────────────────────

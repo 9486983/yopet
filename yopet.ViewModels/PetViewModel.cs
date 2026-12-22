@@ -555,6 +555,21 @@ public partial class PetViewModel : ObservableObject
         HideThought();
     }
 
+    /// <summary>
+    /// 自定义气泡/交互弹窗占用气泡时彻底取消当前文本气泡（含分页与隐藏计时），
+    /// 避免自定义内容结束后旧文本又冒出来。
+    /// </summary>
+    public void DismissThoughtForCustomContent()
+    {
+        Interlocked.Increment(ref _thoughtVersion);
+        _pageCts?.Cancel();
+        _hideThoughtPending = false;
+
+        void Apply() => IsShowingThought = false;
+        if (_dispatcher.CheckAccess()) Apply();
+        else _dispatcher.Post(Apply);
+    }
+
     /// <summary>收起文本气泡（可由 UI 层接管，先播退场动画再隐藏）。</summary>
     public void HideThought()
     {

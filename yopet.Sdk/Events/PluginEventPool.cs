@@ -1,48 +1,54 @@
 namespace yopet.Sdk;
 
-/// <summary>插件事件池冲突提示参数 —— 宿主订阅 <see cref="PluginEventPool.ConflictDetected"/> 后可展示给用户</summary>
-public sealed class PluginEventConflictEventArgs(string eventName, string pluginName, string message) : EventArgs
-{
-    /// <summary>冲突事件名（如 <see cref="EventNames.PetHover"/>）</summary>
-    public string EventName { get; } = eventName;
-
-    /// <summary>本次发起注册的插件</summary>
-    public string PluginName { get; } = pluginName;
-
-    /// <summary>冲突说明（可直接展示）</summary>
-    public string Message { get; } = message;
-}
-
 /// <summary>
-/// 插件事件池 —— 常用事件（如宠物悬浮提示）统一在此注册与管理，避免插件各自为政、事件难维护。
+/// 插件事件池 —— 常用事件（宠物悬浮、单击、双击等）统一在此注册与管理。
 ///
-/// 规则很简单：
+/// 规则：
 ///   1. 按事件名归组、按插件名注册/注销（插件卸载时 <see cref="UnregisterAll"/> 一键清空）；
 ///   2. 同一事件允许多个插件共存（按注册顺序生效）；
-///   3. 检测到「同名插件重复注册」或「多插件共存」时，通过 <see cref="ConflictDetected"/> 提示宿主。
+///   3. 冲突判断基于「事件 + 效果通道」：只有同一事件上多个插件占用同一个非叠加通道时才算冲突，
+///      例如两个插件都抢占前台气泡，而后台脚本与前台气泡可以并存；
+///   4. 冲突变化通过 <see cref="ConflictsChanged"/> 发布快照，文案由宿主本地化，不在 SDK 内写死。
 ///
 /// 线程安全；对外执行类方法（<see cref="InvokeCombinedText"/>）在锁外调用用户委托。
 /// </summary>
 public sealed class PluginEventPool
 {
-    private readonly Lock _lock = new();
-    private readonly Dictionary<string, List<(string PluginName, Delegate Handler)>> _events = new();
+    private sealed record Entry(string PluginName, Delegate Handler, string Channel);
 
-    /// <summary>冲突提示事件（重复注册、多插件共存）</summary>
-    public event EventHandler<PluginEventConflictEventArgs>? ConflictDetected;
+    private readonly Lock _lock = new();
+    private readonly Dictionary<string, List<Entry>> _events = new();
+    private IReadOnlyList<PluginEventConflict> _lastConflicts = [];
+
+    /// <summary>当前生效冲突快照变化时触发。</summary>
+    public event EventHandler<PluginEventConflictsChangedEventArgs>? ConflictsChanged;
 
     /// <summary>
-    /// 注册事件处理器。同一插件重复注册同名事件时，覆盖旧处理器并触发冲突提示。
+    /// 注册事件处理器（未声明效果通道，归入通用独占通道以保守检测冲突）。
+    /// 保留三参重载以兼容旧二进制调用方。
     /// </summary>
-    /// <typeparam name="T">处理器委托类型（如 <see cref="Func{TResult}"/>）</typeparam>
+    public void Register<T>(string pluginName, string eventName, T handler) where T : Delegate
+        => Register(pluginName, eventName, handler, channel: null);
+
+    /// <summary>
+    /// 注册事件处理器。同一插件重复注册同名事件时覆盖旧处理器（不视为跨插件冲突）。
+    /// </summary>
     /// <param name="pluginName">插件名</param>
     /// <param name="eventName">事件名（建议使用 <see cref="EventNames"/> 常量）</param>
     /// <param name="handler">处理器</param>
-    public void Register<T>(string pluginName, string eventName, T handler) where T : Delegate
+    /// <param name="channel">响应事件占用的效果通道（见 <see cref="EventChannelCatalog"/>）；未声明归入通用独占通道</param>
+    public void Register<T>(
+        string pluginName,
+        string eventName,
+        T handler,
+        string? channel) where T : Delegate
     {
         if (string.IsNullOrWhiteSpace(pluginName)) throw new ArgumentNullException(nameof(pluginName));
         if (string.IsNullOrWhiteSpace(eventName)) throw new ArgumentNullException(nameof(eventName));
         if (handler is null) throw new ArgumentNullException(nameof(handler));
+
+        var normalizedChannel = EventChannelCatalog.Normalize(channel);
+        IReadOnlyList<PluginEventConflict>? changed = null;
 
         lock (_lock)
         {
@@ -52,51 +58,53 @@ public sealed class PluginEventPool
                 _events[eventName] = list;
             }
 
-            // 同名插件重复注册 → 覆盖旧处理器 + 提示
             var idx = list.FindIndex(e => e.PluginName == pluginName);
             if (idx >= 0)
-            {
-                list[idx] = (pluginName, handler);
-                Raise(eventName, pluginName, $"插件「{pluginName}」重复注册事件「{eventName}」，已覆盖旧处理器。");
-                return;
-            }
+                list[idx] = new Entry(pluginName, handler, normalizedChannel);
+            else
+                list.Add(new Entry(pluginName, handler, normalizedChannel));
 
-            list.Add((pluginName, handler));
-
-            // 多插件共存 → 提示（不阻断，按注册顺序合并生效）
-            if (list.Count > 1)
-            {
-                var others = string.Join("、", list
-                    .Where(e => e.PluginName != pluginName)
-                    .Select(e => e.PluginName)
-                    .Distinct());
-                Raise(eventName, pluginName, $"插件「{pluginName}」与「{others}」同时注册事件「{eventName}」，将按注册顺序合并生效。");
-            }
+            changed = RecomputeConflictsLocked();
         }
+
+        RaiseIfChanged(changed);
     }
 
     /// <summary>注销指定插件注册的指定事件</summary>
     public void Unregister(string pluginName, string eventName)
     {
+        IReadOnlyList<PluginEventConflict>? changed = null;
         lock (_lock)
         {
             if (!_events.TryGetValue(eventName, out var list)) return;
-            list.RemoveAll(e => e.PluginName == pluginName);
+            if (list.RemoveAll(e => e.PluginName == pluginName) == 0) return;
             if (list.Count == 0) _events.Remove(eventName);
+            changed = RecomputeConflictsLocked();
         }
+
+        RaiseIfChanged(changed);
     }
 
     /// <summary>注销指定插件的全部事件（插件卸载/退出时调用）</summary>
     public void UnregisterAll(string pluginName)
     {
+        IReadOnlyList<PluginEventConflict>? changed = null;
         lock (_lock)
         {
-            var emptied = _events
-                .Where(kv => kv.Value.RemoveAll(e => e.PluginName == pluginName) > 0 && kv.Value.Count == 0)
-                .Select(kv => kv.Key)
-                .ToList();
+            var removedAny = false;
+            var emptied = new List<string>();
+            foreach (var (eventName, list) in _events)
+            {
+                if (list.RemoveAll(e => e.PluginName == pluginName) <= 0) continue;
+                removedAny = true;
+                if (list.Count == 0) emptied.Add(eventName);
+            }
             foreach (var key in emptied) _events.Remove(key);
+            if (!removedAny) return;
+            changed = RecomputeConflictsLocked();
         }
+
+        RaiseIfChanged(changed);
     }
 
     /// <summary>获取事件处理器快照（按注册顺序，可安全在锁外调用）</summary>
@@ -104,8 +112,16 @@ public sealed class PluginEventPool
     {
         lock (_lock)
         {
-            return _events.TryGetValue(eventName, out var list) ? list.ToList() : [];
+            return _events.TryGetValue(eventName, out var list)
+                ? list.Select(e => (e.PluginName, e.Handler)).ToList()
+                : [];
         }
+    }
+
+    /// <summary>当前生效的冲突快照。</summary>
+    public IReadOnlyList<PluginEventConflict> GetConflicts()
+    {
+        lock (_lock) return _lastConflicts;
     }
 
     /// <summary>
@@ -143,8 +159,58 @@ public sealed class PluginEventPool
         }
     }
 
-    private void Raise(string eventName, string pluginName, string message)
-        => ConflictDetected?.Invoke(this, new PluginEventConflictEventArgs(eventName, pluginName, message));
+    /// <summary>重新计算冲突；返回 null 表示快照未变化。</summary>
+    private IReadOnlyList<PluginEventConflict>? RecomputeConflictsLocked()
+    {
+        var next = new List<PluginEventConflict>();
+
+        foreach (var (eventName, entries) in _events)
+        {
+            foreach (var group in entries.GroupBy(e => e.Channel))
+            {
+                var definition = EventChannelCatalog.Resolve(group.Key);
+                if (definition.Policy == EventChannelPolicy.Additive) continue;
+
+                var pluginNames = group
+                    .Select(e => e.PluginName)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+                if (pluginNames.Count > 1)
+                    next.Add(new PluginEventConflict(eventName, definition.Key, pluginNames));
+            }
+        }
+
+        next.Sort(static (a, b) =>
+        {
+            var byEvent = StringComparer.Ordinal.Compare(a.EventName, b.EventName);
+            return byEvent != 0 ? byEvent : StringComparer.Ordinal.Compare(a.Channel, b.Channel);
+        });
+
+        if (ConflictsEqual(_lastConflicts, next)) return null;
+        _lastConflicts = next;
+        return next;
+    }
+
+    private static bool ConflictsEqual(
+        IReadOnlyList<PluginEventConflict> left,
+        IReadOnlyList<PluginEventConflict> right)
+    {
+        if (left.Count != right.Count) return false;
+        for (var i = 0; i < left.Count; i++)
+        {
+            var a = left[i];
+            var b = right[i];
+            if (a.EventName != b.EventName || a.Channel != b.Channel) return false;
+            if (!a.PluginNames.SequenceEqual(b.PluginNames, StringComparer.Ordinal)) return false;
+        }
+        return true;
+    }
+
+    private void RaiseIfChanged(IReadOnlyList<PluginEventConflict>? conflicts)
+    {
+        if (conflicts != null)
+            ConflictsChanged?.Invoke(this, new PluginEventConflictsChangedEventArgs(conflicts));
+    }
 }
 
 /// <summary>常用插件事件名常量 —— 新事件接入事件池时在此登记，避免魔法字符串</summary>

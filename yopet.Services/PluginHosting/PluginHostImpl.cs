@@ -54,7 +54,11 @@ public class PluginHostImpl : IPluginHost, IPluginCatalog,
         _sessions = new HostSessionManager(_actions);
         _fileDrop = new HostFileDropPipeline(logger, ShowThought, bus);
         _thoughts = new HostThoughtQueue(
-            waitForIdle: () => _tasks.WaitForIdleAsync(),
+            waitForIdle: async () =>
+            {
+                await _tasks.WaitForIdleAsync();
+                if (WaitForBubbleSlot != null) await WaitForBubbleSlot();
+            },
             show: (title, text) => OnShowQueuedThought?.Invoke(title, text),
             hide: () => OnHideThought?.Invoke());
         _settings = new HostSettingsService(config, localizer, OnLanguageApplied, OnFontFamilyApplied);
@@ -153,6 +157,9 @@ public class PluginHostImpl : IPluginHost, IPluginCatalog,
 
     /// <summary>隐藏气泡回调</summary>
     public Action? OnHideThought { get; set; }
+
+    /// <summary>等待气泡槽位空闲（由 UI 桥接设置）；排队消息在展示前等待它完成，避免被自定义气泡盖住。</summary>
+    public Func<Task>? WaitForBubbleSlot { get; set; }
 
     /// <summary>显示反应 emoji 的回调</summary>
     public Action<string>? OnShowReaction { get; set; }

@@ -13,6 +13,10 @@ public sealed class NullPluginEvents : IPluginEvents
     {
     }
 
+    public void Register<T>(string eventName, T handler, string? channel) where T : Delegate
+    {
+    }
+
     public void Unregister(string eventName)
     {
     }

@@ -64,6 +64,17 @@
     "App": {
       "Title": "Desktop Pet"
     },
+    "Events": {
+      "PetClicked": "single click",
+      "PetDoubleClicked": "double click",
+      "PetHoverEntered": "hover",
+      "PetHoverExited": "hover leave",
+      "ChannelUiBubble": "bubble display",
+      "ChannelBackgroundAction": "background task",
+      "ChannelGeneric": "same event",
+      "ConflictTitle": "⚠️ Plugin Event Conflict",
+      "ConflictMessage": "Event \"{0}\" is also used by {1} for \"{2}\"; they may interfere with each other."
+    },
     "PetWindow": {
       "MenuPetdex": "Petdex",
       "MenuClose": "Take a Break",
@@ -603,7 +614,14 @@
       "Name": "💻 System Usage Monitor",
       "Format": "CPU: {0}%\nMemory: {1}% ({2} / {3})",
       "CpuLabel": "CPU",
-      "MemoryLabel": "Memory"
+      "MemoryLabel": "Memory",
+      "TriggerLabel": "Trigger",
+      "TriggerDesc": "Choose how the usage card is triggered; single click by default",
+      "TriggerClick": "Single-click the pet",
+      "TriggerDoubleClick": "Double-click the pet",
+      "TriggerHover": "Hover over the pet",
+      "SettingsAction": "Usage Monitor Settings",
+      "SettingsActionDesc": "Change how the system usage card is triggered"
     },
     "TodoPlugin": {
       "Name": "Todo List",

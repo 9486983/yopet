@@ -433,20 +433,24 @@ IReadOnlyList<PluginConfigSection> sections = host.PluginConfigSections;
 
 ```csharp
 // Option A (recommended): PluginBase.Events, type IPluginEvents — already bound to the plugin name, auto-unregistered on unload
-Events.Register(EventNames.PetClicked, new Action(() => { /* single click on the pet */ }));
+// The third argument declares the effect channel for conflict detection:
+//   EventChannelCatalog.UiBubble (exclusive, foreground bubble display)
+//   EventChannelCatalog.BackgroundAction (additive, background script/task)
+Events.Register(EventNames.PetClicked, new Action(() => { /* single click on the pet */ }), EventChannelCatalog.UiBubble);
 Events.Register(EventNames.PetDoubleClicked, new Action(() => { }));
-Events.Register(EventNames.PetHoverEntered, new Action(() => { }));
-Events.Register(EventNames.PetHoverExited, new Action(() => { }));
+Events.Register(EventNames.PetHoverEntered, new Action(() => { }), EventChannelCatalog.UiBubble);
+Events.Register(EventNames.PetHoverExited, new Action(() => { }), EventChannelCatalog.UiBubble);
 Events.Unregister(EventNames.PetClicked);
 Events.UnregisterAll();
 
 // Option B: talk to the pool directly via host.Events (type PluginEventPool) — you must pass the plugin name explicitly
-host.Events.Register(Name, EventNames.PetHoverEntered, new Action(() => { }));
+host.Events.Register(Name, EventNames.PetHoverEntered, new Action(() => { }), EventChannelCatalog.UiBubble);
 host.Events.Unregister(Name, EventNames.PetHoverEntered);
 IReadOnlyList<(string PluginName, Delegate Handler)> handlers = host.Events.GetHandlers(EventNames.PetClicked);
 host.Events.Publish(EventNames.PetClicked);                // calls every Action subscriber in order
 string merged = host.Events.InvokeCombinedText(EventNames.PetHoverEntered);  // joins every Func<string> result
-host.Events.ConflictDetected += (_, e) => { /* duplicate registration / multi-plugin coexistence, e.PluginName / e.Message */ };
+IReadOnlyList<PluginEventConflict> conflicts = host.Events.GetConflicts();   // current conflict snapshot
+host.Events.ConflictsChanged += (_, e) => { /* e.Conflicts: event + channel + plugins; host localizes the text */ };
 
 // Strongly typed event bus: domain events with payloads, compile-time typed
 using var sub = host.Bus.Subscribe<PetClickedEvent>(e => { /* e.At */ });   // host.Bus is the root bus — dispose it yourself
@@ -455,7 +459,7 @@ host.Bus.Publish(new PluginWorkDoneEvent("MyPlugin", "done"));
 
 > Scope reminder: the constructor-injected `IEventBus` is **plugin-scoped** (subscriptions are owned by this plugin and removed on unload) — prefer it; `host.Bus` is the root bus (subscriptions are not owned), so hold the `IDisposable` in a `using`.
 
-`EventNames`: `PetHoverEntered` = `"pet.hover.entered"`, `PetHoverExited` = `"pet.hover.exited"`, `PetClicked` = `"pet.clicked"`, `PetDoubleClicked` = `"pet.doubleclicked"` (handler type `Action`). Pool rules: the same plugin re-registering the same event replaces the old handler and raises `ConflictDetected`; multiple plugins registering the same event are combined in registration order with a notice.
+`EventNames`: `PetHoverEntered` = `"pet.hover.entered"`, `PetHoverExited` = `"pet.hover.exited"`, `PetClicked` = `"pet.clicked"`, `PetDoubleClicked` = `"pet.doubleclicked"` (handler type `Action`). Pool rules: the same plugin re-registering the same event silently replaces the old handler; multiple plugins on the same event are combined in registration order; conflicts are decided by **same event + same exclusive effect channel** (`EventChannelCatalog`: `UiBubble` exclusive, `BackgroundAction` additive; an omitted channel falls back to the conservative `generic` exclusive channel). Conflict changes are published as a structured snapshot via `ConflictsChanged`; the host localizes the message — the SDK no longer embeds UI text. Event/channel display metadata lives in `EventCatalog` / `EventChannelCatalog`.
 
 Built-in bus payloads: `PetClickedEvent(DateTimeOffset At)`, `PetDoubleClickedEvent(DateTimeOffset At)`, `FilesDroppedEvent(IReadOnlyList<string> Paths, bool Handled)`, `PluginWorkDoneEvent(string PluginName, string Summary)`; plugins may define their own event record types.
 
@@ -770,7 +774,7 @@ public sealed class DialogViewOptions { public bool ShowClose { get; init; } = t
 | `MailToMarkdownPlugin/` | File conversion |
 | `HealthReminder/` | Scheduler, config change listener, simplest plugin structure |
 | `SettingPlugin/` | Unified settings page (`ShowCustomViewAsync`), host appearance APIs |
-| `SystemUsagePlugin/` | Event pool `Events.Register(EventNames.PetHoverEntered, ...)`, hover display |
+| `SystemUsagePlugin/` | Event pool `Events.Register(..., EventChannelCatalog.UiBubble)`, configurable trigger (single-click by default; double-click / hover selectable), dynamic re-subscription on `ConfigValueChanged`, two-column usage card |
 
 > Folders such as `ApiUsagePlugin/`, `DeepSeekPlugin/`, `ProgramSchedulerPlugin/`, `ScriptManagerPlugin/`, `XamlDemoPlugin/` are leftovers: not in `yopet.sln`, not built, no `[Plugin]` class — do not use them as references.
 

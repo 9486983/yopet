@@ -37,24 +37,17 @@ internal static class PluginHostUiBridge
         // ── 插件自定义气泡内容（非交互式通知，可按 duration 自动关闭）──
         // 自动关闭与悬停保持由 PetWindow 负责（它同时管理气泡控件与鼠标悬停状态）。
         Action? interactiveBubbleClose = null;
+        var bubbleQueue = new BubblePresentationQueue(
+            petWindow, petVm, dispatcher, () => interactiveBubbleClose != null);
+        pluginHost.WaitForBubbleSlot = () => bubbleQueue.WaitForSlotAsync();
 
         pluginHost.OnShowBubbleContent = (content, title, duration) =>
-        {
-            void Show()
-            {
-                // 正在等待用户操作的弹窗气泡（审批/确认）不能被定时通知顶掉
-                if (interactiveBubbleClose != null) return;
-                petWindow.ShowBubbleContent(content, title, duration: duration);
-            }
-
-            if (dispatcher.CheckAccess()) Show();
-            else dispatcher.Post(Show);
-        };
+            bubbleQueue.ShowBubbleContent(content, title, duration);
 
         // ── 插件气泡 / 动画 / 会话回调 ──
         pluginHost.OnApplyFontFamily = ArcUi.ApplyFontFamily;
         pluginHost.OnShowThought = (title, text) =>
-            petVm.ShowFileDropInfo(title, text);
+            bubbleQueue.ShowThought(title, text);
         pluginHost.OnShowQueuedThought = (title, text) =>
             petVm.ShowQueuedThought(title, text);
         pluginHost.OnHideThought = () =>
@@ -73,13 +66,83 @@ internal static class PluginHostUiBridge
         pluginHost.OnSessionEnded = () =>
             dispatcher.Post(() => petVm.OnSessionEnded());
 
-        // ── 插件事件池冲突提示（重复注册/多插件共存时展示给用户，仅注册阶段触发一次） ──
-        pluginHost.Events.ConflictDetected += (_, args) =>
-            dispatcher.Post(() =>
+        // ── 全局事件冲突提示（任何事件 / 任何插件，统一由事件池快照驱动并本地化） ──
+        CancellationTokenSource? conflictDebounce = null;
+        var lastConflictSignature = "";
+
+        static string ResolveLabel(ILocalizer loc, string? displayKey, string fallback)
+        {
+            if (string.IsNullOrWhiteSpace(displayKey)) return fallback;
+            var text = loc.Get(displayKey);
+            return string.IsNullOrWhiteSpace(text) || string.Equals(text, displayKey, StringComparison.Ordinal)
+                ? fallback
+                : text;
+        }
+
+        void ShowConflictSnapshot()
+        {
+            var conflicts = pluginHost.Events.GetConflicts();
+            if (conflicts.Count == 0)
             {
-                System.Diagnostics.Debug.WriteLine($"[EventPool] {args.Message}");
-                petVm.ShowFileDropInfo("⚠️ 插件事件冲突", args.Message);
+                lastConflictSignature = "";
+                return;
+            }
+
+            var signature = string.Join("|", conflicts.Select(c =>
+                $"{c.EventName}:{c.Channel}:{string.Join(",", c.PluginNames)}"));
+            if (string.Equals(signature, lastConflictSignature, StringComparison.Ordinal))
+                return;
+            lastConflictSignature = signature;
+
+            var lines = conflicts.Select(conflict =>
+            {
+                var eventLabel = ResolveLabel(
+                    localizer,
+                    EventCatalog.Find(conflict.EventName)?.DisplayKey,
+                    conflict.EventName);
+                var channel = EventChannelCatalog.Resolve(conflict.Channel);
+                var channelLabel = ResolveLabel(localizer, channel.DisplayKey, channel.Key);
+                return string.Format(
+                    localizer.Get("Localization.Events.ConflictMessage"),
+                    eventLabel,
+                    string.Join(" / ", conflict.PluginNames),
+                    channelLabel);
             });
+
+            bubbleQueue.ShowThought(
+                localizer.Get("Localization.Events.ConflictTitle"),
+                string.Join("\n", lines));
+        }
+
+        void ScheduleConflictCheck(int delayMs)
+        {
+            conflictDebounce?.Cancel();
+            conflictDebounce?.Dispose();
+            var cts = new CancellationTokenSource();
+            conflictDebounce = cts;
+            _ = Task.Delay(delayMs, cts.Token).ContinueWith(task =>
+            {
+                if (!task.IsCanceled)
+                    dispatcher.Post(ShowConflictSnapshot);
+            }, TaskScheduler.Default);
+        }
+
+        void OnConflictsChanged()
+        {
+            if (dispatcher.CheckAccess()) ScheduleConflictCheck(800);
+            else dispatcher.Post(() => ScheduleConflictCheck(800));
+        }
+
+        pluginHost.Events.ConflictsChanged += (_, _) => OnConflictsChanged();
+        // 插件初始化是异步的：等启动阶段完成后再统一提示一次当前冲突
+        OnConflictsChanged();
+        dispatcher.Post(() => ScheduleConflictCheck(1200));
+        petWindow.Closed += (_, _) =>
+        {
+            conflictDebounce?.Cancel();
+            conflictDebounce?.Dispose();
+            bubbleQueue.Dispose();
+        };
 
         // ── 插件配置弹窗 ──
         pluginHost.OnShowPluginConfig = async section =>
@@ -125,6 +188,7 @@ internal static class PluginHostUiBridge
                 Action? clear = null;
                 void Open()
                 {
+                    petVm.DismissThoughtForCustomContent();
                     clear = petWindow.ShowBubbleContent(
                         dialog.View, dialog.Options.BubbleTitle, dialog.Cancel);
                     interactiveBubbleClose = clear;

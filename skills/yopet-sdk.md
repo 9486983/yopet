@@ -433,20 +433,24 @@ IReadOnlyList<PluginConfigSection> sections = host.PluginConfigSections;
 
 ```csharp
 // 方式 A（推荐）：PluginBase.Events，类型 IPluginEvents —— 已自动绑定插件名，卸载时自动反注册
-Events.Register(EventNames.PetClicked, new Action(() => { /* 单击宠物 */ }));
+// 第三个参数声明「响应事件占用的效果通道」，用于全局冲突判定：
+//   EventChannelCatalog.UiBubble（独占，前台气泡展示）
+//   EventChannelCatalog.BackgroundAction（可叠加，后台脚本/任务）
+Events.Register(EventNames.PetClicked, new Action(() => { /* 单击宠物 */ }), EventChannelCatalog.UiBubble);
 Events.Register(EventNames.PetDoubleClicked, new Action(() => { }));
-Events.Register(EventNames.PetHoverEntered, new Action(() => { }));
-Events.Register(EventNames.PetHoverExited, new Action(() => { }));
+Events.Register(EventNames.PetHoverEntered, new Action(() => { }), EventChannelCatalog.UiBubble);
+Events.Register(EventNames.PetHoverExited, new Action(() => { }), EventChannelCatalog.UiBubble);
 Events.Unregister(EventNames.PetClicked);
 Events.UnregisterAll();
 
 // 方式 B：直接操作事件池 host.Events（类型 PluginEventPool）—— 必须显式传插件名
-host.Events.Register(Name, EventNames.PetHoverEntered, new Action(() => { }));
+host.Events.Register(Name, EventNames.PetHoverEntered, new Action(() => { }), EventChannelCatalog.UiBubble);
 host.Events.Unregister(Name, EventNames.PetHoverEntered);
 IReadOnlyList<(string PluginName, Delegate Handler)> handlers = host.Events.GetHandlers(EventNames.PetClicked);
 host.Events.Publish(EventNames.PetClicked);                // 依次调用所有 Action 订阅者
 string merged = host.Events.InvokeCombinedText(EventNames.PetHoverEntered);  // 合并所有 Func<string>
-host.Events.ConflictDetected += (_, e) => { /* 重复注册 / 多插件共存提示，e.PluginName / e.Message */ };
+IReadOnlyList<PluginEventConflict> conflicts = host.Events.GetConflicts();   // 当前冲突快照
+host.Events.ConflictsChanged += (_, e) => { /* e.Conflicts：事件 + 通道 + 插件列表；文案由宿主本地化 */ };
 
 // 强类型事件总线：有载荷的领域事件，编译期有类型
 using var sub = host.Bus.Subscribe<PetClickedEvent>(e => { /* e.At */ });   // host.Bus 是根总线，自己 Dispose
@@ -455,7 +459,7 @@ host.Bus.Publish(new PluginWorkDoneEvent("MyPlugin", "done"));
 
 > 作用域提醒：构造函数注入的 `IEventBus` 是**插件专属作用域**（订阅归属本插件，卸载时统一解除），优先用它；`host.Bus` 是根总线（订阅不归属插件），`IDisposable` 请用 `using` 持有。
 
-`EventNames`：`PetHoverEntered` = `"pet.hover.entered"`、`PetHoverExited` = `"pet.hover.exited"`、`PetClicked` = `"pet.clicked"`、`PetDoubleClicked` = `"pet.doubleclicked"`（处理器类型 `Action`）。事件池规则：同一插件重复注册同名事件 → 覆盖旧处理器并触发 `ConflictDetected`；多插件注册同一事件 → 按注册顺序合并生效并提示。
+`EventNames`：`PetHoverEntered` = `"pet.hover.entered"`、`PetHoverExited` = `"pet.hover.exited"`、`PetClicked` = `"pet.clicked"`、`PetDoubleClicked` = `"pet.doubleclicked"`（处理器类型 `Action`）。事件池规则：同一插件重复注册同名事件 → 静默覆盖旧处理器；多插件注册同一事件 → 按注册顺序合并生效；是否冲突按「同一事件 + 同一独占效果通道」判断（`EventChannelCatalog`：`UiBubble` 独占、`BackgroundAction` 可叠加；未声明通道归入保守的 `generic` 独占通道），冲突变化通过 `ConflictsChanged` 发布结构化快照，由宿主统一本地化提示，SDK 不再拼中文文案。事件目录与通道显示名见 `EventCatalog` / `EventChannelCatalog`。
 
 事件总线内置载荷：`PetClickedEvent(DateTimeOffset At)`、`PetDoubleClickedEvent(DateTimeOffset At)`、`FilesDroppedEvent(IReadOnlyList<string> Paths, bool Handled)`、`PluginWorkDoneEvent(string PluginName, string Summary)`；插件也可以自定义事件 record 类型。
 
@@ -770,7 +774,7 @@ public sealed class DialogViewOptions { public bool ShowClose { get; init; } = t
 | `MailToMarkdownPlugin/` | 文件转换 |
 | `HealthReminder/` | 调度器、配置监听、最简单的插件结构 |
 | `SettingPlugin/` | 统一设置页（`ShowCustomViewAsync`）、宿主设置 `IHostSettings` 类 API |
-| `SystemUsagePlugin/` | 事件池 `Events.Register(EventNames.PetHoverEntered, ...)`、悬浮展示 |
+| `SystemUsagePlugin/` | 事件池 `Events.Register(..., EventChannelCatalog.UiBubble)`、触发方式配置（默认单击，可切换双击/悬浮）、`ConfigValueChanged` 动态切换订阅、双栏占用卡片 |
 
 > 目录里还有 `ApiUsagePlugin/`、`DeepSeekPlugin/`、`ProgramSchedulerPlugin/`、`ScriptManagerPlugin/`、`XamlDemoPlugin/` 等旧文件夹，已不在 `yopet.sln` 里（未参与构建，无 `[Plugin]`），不要拿它们当参考。
 

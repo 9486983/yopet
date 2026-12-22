@@ -64,6 +64,17 @@
     "App": {
       "Title": "电子宠物"
     },
+    "Events": {
+      "PetClicked": "单击宠物",
+      "PetDoubleClicked": "双击宠物",
+      "PetHoverEntered": "鼠标悬浮",
+      "PetHoverExited": "鼠标移开",
+      "ChannelUiBubble": "气泡展示",
+      "ChannelBackgroundAction": "后台任务",
+      "ChannelGeneric": "同一事件",
+      "ConflictTitle": "⚠️ 插件事件冲突",
+      "ConflictMessage": "事件「{0}」同时被 {1} 用于「{2}」，可能互相干扰。"
+    },
     "PetWindow": {
       "MenuPetdex": "宠物图鉴",
       "MenuClose": "休息一下",
@@ -603,7 +614,14 @@
       "Name": "💻 占用率监控",
       "Format": "CPU: {0}%\n内存: {1}%（{2} / {3}）",
       "CpuLabel": "CPU",
-      "MemoryLabel": "内存"
+      "MemoryLabel": "内存",
+      "TriggerLabel": "触发方式",
+      "TriggerDesc": "选择占用卡片的触发方式，默认单击宠物",
+      "TriggerClick": "单击宠物",
+      "TriggerDoubleClick": "双击宠物",
+      "TriggerHover": "鼠标悬浮",
+      "SettingsAction": "占用率监控设置",
+      "SettingsActionDesc": "修改系统占用卡片的触发方式"
     },
     "TodoPlugin": {
       "Name": "待办清单",
