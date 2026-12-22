@@ -594,7 +594,7 @@ public interface IPluginCatalog
   - 任何错误都折叠成 `PluginActionResult(false, 消息)`，不抛异常；
 - 其它插件也可以直接调它（不必走 MCP）；Agent 中心的 MCP 模块就是它的第一个消费者。
 
-**MCP 网关（`plugins/AgentHubPlugin/Modules/Gateway`，原 `McpPlugin`）**：把 `IPluginCatalog` 包成 MCP 工具 —— 通用三件套 `list_plugins`、`list_actions {plugin?}`、`invoke_action {plugin?, action, arguments?}`，外加 Agent 中心自带的 `get_quota`（订阅额度摘要）与 `get_agent_status`（各 Agent 是否启用 / 在运行 / 正在工作）；用本机 HTTP Streamable JSON-RPC 暴露（`POST http://127.0.0.1:<port>/mcp`，`GET /health` 健康检查，端口默认 `5188`；可用环境变量 `YOPET_MCP_PORT` 或配置键 `mcp_port` 覆盖；配置键 `hub_mcp_enabled=false` 或旧的 `mcp_enabled=false` 关闭整个服务）。协议层支持 `initialize`、`ping`、`tools/list`、`tools/call` 与通知（无 id 返回 202）。
+**MCP 网关（`plugins/AgentHubPlugin/Modules/Gateway`，原 `McpPlugin`）**：把 `IPluginCatalog` 包成 MCP 工具 —— 通用三件套 `list_plugins`、`list_actions {plugin?}`、`invoke_action {plugin?, action, arguments?}`，外加 Agent 中心自带的 `get_quota`（订阅额度摘要）与 `get_agent_status`（各 Agent 是否启用 / 在运行 / 正在工作）；其它插件用 `[McpAction]` 声明的动作（如自动化 `list_program_rules` / `run_program_rule` / `run_script`、待办 `list_todos` / `add_todo` / `update_todo` / `delete_todo`、设置 `get_settings` / `set_setting`）会自动出现在 `list_actions` 并可通过 `invoke_action` 调用；用本机 HTTP Streamable JSON-RPC 暴露（`POST http://127.0.0.1:<port>/mcp`，`GET /health` 健康检查，端口默认 `5188`；可用环境变量 `YOPET_MCP_PORT` 或配置键 `mcp_port` 覆盖；配置键 `hub_mcp_enabled=false` 或旧的 `mcp_enabled=false` 关闭整个服务）。协议层支持 `initialize`、`ping`、`tools/list`、`tools/call` 与通知（无 id 返回 202）。
 
 ---
 

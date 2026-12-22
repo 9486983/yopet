@@ -20,6 +20,8 @@
     <ProjectReference Include="..\..\yopet.UI\yopet.UI.csproj" />
     <ProjectReference Include="..\..\plugins\TodoPlugin\TodoPlugin.csproj" />
     <ProjectReference Include="..\..\plugins\AgentHubPlugin\AgentHubPlugin.csproj" />
+    <ProjectReference Include="..\..\plugins\AutomationPlugin\AutomationPlugin.csproj" />
+    <ProjectReference Include="..\..\plugins\SettingPlugin\SettingPlugin.csproj" />
   </ItemGroup>
 
 </Project>

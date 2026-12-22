@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using TodoPlugin.Core;
 using TodoPlugin.Devops;
 using TodoPlugin.Outlook;
@@ -27,6 +29,12 @@ namespace TodoPlugin;
 public sealed class TodoBoardPlugin : PluginBase
 {
     private const string AutoImportJobId = "todo_auto_import";
+
+    private static readonly JsonSerializerOptions McpJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     private readonly SemaphoreSlim _importLock = new(1, 1);
 
@@ -119,6 +127,217 @@ public sealed class TodoBoardPlugin : PluginBase
         // 面向非技术用户：只暴露 4 项，其余走默认值（高级用户可手动改 config.json）
         host.RegisterConfig(TodoConfigSchema.Create(T), Name);
     }
+
+    // ──────────────────────────────────────────────
+    //  Agent / MCP 可调用动作（[McpAction] 声明式暴露）
+    // ──────────────────────────────────────────────
+
+    [McpAction("list_todos",
+        Name = "查看待办",
+        Description = "列出 yopet 待办清单（JSON，含统计）。status 支持 open / doing / done / cancelled / all，默认返回未完成（open+doing）；可按关键词过滤标题与描述。",
+        Emoji = "📋")]
+    public Task<string> ListTodosAsync(
+        [McpParameter("状态过滤：open / doing / done / cancelled / all（默认未完成 open+doing）")] string? status = null,
+        [McpParameter("标题或描述关键词过滤（可选）")] string? keyword = null,
+        [McpParameter("最多返回条数，默认 50，最大 200")] int limit = 50)
+    {
+        return InvokeAsync(() =>
+        {
+            var allItems = GetStore().All;
+            var stats = TodoStore.ComputeStats(allItems, Now);
+
+            var rawStatus = (status ?? "").Trim().ToLowerInvariant();
+            var includeAll = rawStatus is "all" or "*";
+            var activeOnly = rawStatus.Length == 0;
+            HashSet<string>? allowed = null;
+            if (!includeAll && !activeOnly)
+            {
+                allowed = rawStatus
+                    .Split([',', ';', '|', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(ParseStatus)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            }
+
+            IEnumerable<TodoItem> query = allItems;
+            if (!includeAll)
+                query = activeOnly
+                    ? allItems.Where(item => !TodoStatus.IsClosed(item.Status))
+                    : allItems.Where(item => allowed!.Contains(item.Status));
+
+            var keywordText = keyword?.Trim() ?? "";
+            if (keywordText.Length > 0)
+            {
+                query = query.Where(item =>
+                    item.Title.Contains(keywordText, StringComparison.OrdinalIgnoreCase)
+                    || item.Description.Contains(keywordText, StringComparison.OrdinalIgnoreCase));
+            }
+
+            var filtered = query.ToList();
+            var cap = Math.Clamp(limit <= 0 ? 50 : limit, 1, 200);
+            var items = filtered.Take(cap).Select(ToMcpItem).ToList();
+
+            return JsonSerializer.Serialize(new
+            {
+                stats,
+                total = filtered.Count,
+                returned = items.Count,
+                items,
+            }, McpJsonOptions);
+        });
+    }
+
+    [McpAction("add_todo",
+        Name = "新增待办",
+        Description = "新增一条手动待办（source=manual）。title 必填；priority 支持 high / normal / low；dueAt 支持 yyyy-MM-dd；tags 可传字符串数组或分号/换行分隔文本。返回新待办 JSON（含 id）。",
+        Emoji = "📝")]
+    public Task<string> AddTodoAsync(
+        [McpParameter("待办标题（必填）")] string title,
+        [McpParameter("详细描述（可选）")] string? description = null,
+        [McpParameter("优先级：high / normal / low（默认 normal）")] string? priority = null,
+        [McpParameter("截止日期 yyyy-MM-dd（可选）")] string? dueAt = null,
+        [McpParameter("标签数组，或分号/换行分隔文本（可选）")] string[]? tags = null)
+    {
+        return InvokeAsync(() =>
+        {
+            if (string.IsNullOrWhiteSpace(title))
+                throw new InvalidOperationException("title 不能为空");
+
+            var draft = new TodoDraft
+            {
+                Title = title.Trim(),
+                Description = description?.Trim() ?? "",
+                Priority = ParsePriority(priority, allowEmpty: true),
+                DueAt = NormalizeDueAt(dueAt),
+                Tags = NormalizeTags(tags),
+                Source = "manual",
+            };
+
+            var item = draft.ToItem(Now);
+            GetStore().Upsert(item, Now);
+            NotifyBoard();
+            return JsonSerializer.Serialize(ToMcpItem(item), McpJsonOptions);
+        });
+    }
+
+    [McpAction("update_todo",
+        Name = "更新待办",
+        Description = "更新一条待办：可修改 title、description、status（open/doing/done/cancelled）、priority（high/normal/low）、dueAt（yyyy-MM-dd，传空字符串清空）、tags；未传的参数保持不变。返回更新后的待办 JSON。",
+        Emoji = "✏️")]
+    public Task<string> UpdateTodoAsync(
+        [McpParameter("待办 ID（可用 list_todos 查看）")] string id,
+        [McpParameter("新标题（可选）")] string? title = null,
+        [McpParameter("新描述（可选）")] string? description = null,
+        [McpParameter("新状态：open / doing / done / cancelled（可选）")] string? status = null,
+        [McpParameter("新优先级：high / normal / low（可选）")] string? priority = null,
+        [McpParameter("新截止日期 yyyy-MM-dd（可选；传空字符串清空）")] string? dueAt = null,
+        [McpParameter("新标签数组或分号/换行分隔文本（可选，传入即替换）")] string[]? tags = null)
+    {
+        return InvokeAsync(() =>
+        {
+            if (string.IsNullOrWhiteSpace(id))
+                throw new InvalidOperationException("id 不能为空");
+
+            var store = GetStore();
+            var item = store.GetById(id.Trim())
+                       ?? throw new InvalidOperationException($"未找到待办：{id}");
+
+            if (title is not null)
+            {
+                if (string.IsNullOrWhiteSpace(title))
+                    throw new InvalidOperationException("title 不能为空");
+                item.Title = title.Trim();
+            }
+            if (description is not null)
+                item.Description = description.Trim();
+            if (status is not null)
+                item.Status = ParseStatus(status);
+            if (priority is not null)
+                item.Priority = ParsePriority(priority);
+            if (dueAt is not null)
+                item.DueAt = dueAt.Length == 0 ? null : NormalizeDueAt(dueAt);
+            if (tags is not null)
+                item.Tags = NormalizeTags(tags);
+
+            store.Update(item, Now);
+            NotifyBoard();
+            return JsonSerializer.Serialize(ToMcpItem(item), McpJsonOptions);
+        });
+    }
+
+    [McpAction("delete_todo",
+        Name = "删除待办",
+        Description = "永久删除一条待办（不可恢复）。id 为待办 ID（可用 list_todos 查看）。",
+        Emoji = "🗑️")]
+    public Task<string> DeleteTodoActionAsync(
+        [McpParameter("待办 ID（可用 list_todos 查看）")] string id)
+    {
+        return InvokeAsync(() =>
+        {
+            if (string.IsNullOrWhiteSpace(id))
+                throw new InvalidOperationException("id 不能为空");
+
+            var trimmed = id.Trim();
+            if (!GetStore().Delete(trimmed))
+                throw new InvalidOperationException($"未找到待办：{id}");
+
+            NotifyBoard();
+            return JsonSerializer.Serialize(new { ok = true, id = trimmed }, McpJsonOptions);
+        });
+    }
+
+    private object ToMcpItem(TodoItem item) => new
+    {
+        id = item.Id,
+        title = item.Title,
+        description = item.Description,
+        status = item.Status,
+        priority = item.Priority,
+        dueAt = item.DueAt ?? "",
+        tags = item.Tags,
+        source = item.Source,
+        sourceRef = item.SourceRef,
+        overdue = item.IsOverdue(Now),
+        createdAt = item.CreatedAt,
+        updatedAt = item.UpdatedAt,
+        completedAt = item.CompletedAt,
+    };
+
+    private static string ParseStatus(string? raw) => (raw ?? "").Trim().ToLowerInvariant() switch
+    {
+        "open" => TodoStatus.Open,
+        "doing" or "inprogress" or "in-progress" => TodoStatus.Doing,
+        "done" or "completed" or "finished" => TodoStatus.Done,
+        "cancelled" or "canceled" or "dropped" => TodoStatus.Cancelled,
+        _ => throw new InvalidOperationException("status 仅支持 open / doing / done / cancelled（列表过滤还可用 all）"),
+    };
+
+    private static string ParsePriority(string? raw, bool allowEmpty = false)
+    {
+        var text = (raw ?? "").Trim().ToLowerInvariant();
+        if (text.Length == 0 && allowEmpty) return TodoPriority.Normal;
+        return text switch
+        {
+            "" or "normal" or "p2" => TodoPriority.Normal,
+            "high" or "p1" or "urgent" => TodoPriority.High,
+            "low" or "p3" or "later" => TodoPriority.Low,
+            _ => throw new InvalidOperationException("priority 仅支持 high / normal / low"),
+        };
+    }
+
+    private static string? NormalizeDueAt(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        return TodoDraft.NormalizeDueAt(raw)
+               ?? throw new InvalidOperationException("dueAt 格式无效，请使用 yyyy-MM-dd");
+    }
+
+    private static List<string> NormalizeTags(IEnumerable<string>? tags) =>
+        (tags ?? Array.Empty<string>())
+            .Select(tag => tag.Trim())
+            .Where(tag => tag.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(6)
+            .ToList();
 
     // ──────────────────────────────────────────────
     //  列表

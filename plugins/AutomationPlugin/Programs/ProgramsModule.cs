@@ -387,28 +387,37 @@ internal sealed class ProgramsModule : ModuleBase
         host.ShowThought(T("DeletedTitle"), string.Format(T("DeletedMsg"), rule.Name));
     }
 
-    private async Task StartNowAsync(IPluginHost host, string id)
+    private async Task<(bool Ok, string Message)> StartNowAsync(IPluginHost host, string id)
     {
         var rule = _rules.FirstOrDefault(r => r.Id == id);
-        if (rule == null) return;
+        if (rule == null) return (false, $"未找到程序规则：{id}");
 
         Log($"手动启动「{rule.Name}」");
         var (ok, message) = await _launcher.LaunchAsync(rule, LogLauncher);
         _listConfig?.NotifyDataChanged();
         if (ok)
-            host.ShowThought(T("StartedTitle"), string.Format(T("StartedMsg"), rule.Name));
-        else
         {
-            LogError($"手动启动失败「{rule.Name}」: {message}");
-            host.ShowThought(T("StartFailedTitle"),
-                string.Format(T("StartFailedMsg"), rule.Name, message));
+            host.ShowThought(T("StartedTitle"), string.Format(T("StartedMsg"), rule.Name));
+            return (true, $"已启动「{rule.Name}」");
         }
+
+        LogError($"手动启动失败「{rule.Name}」: {message}");
+        host.ShowThought(T("StartFailedTitle"),
+            string.Format(T("StartFailedMsg"), rule.Name, message));
+        var reason = message switch
+        {
+            "PathEmpty" => "未配置程序路径",
+            "AlreadyRunning" => "程序已在运行",
+            "StartFailed" => "启动进程失败",
+            _ => message,
+        };
+        return (false, $"启动「{rule.Name}」失败：{reason}");
     }
 
-    private async Task StopNowAsync(IPluginHost host, string id)
+    private async Task<(bool Ok, string Message)> StopNowAsync(IPluginHost host, string id)
     {
         var rule = _rules.FirstOrDefault(r => r.Id == id);
-        if (rule == null) return;
+        if (rule == null) return (false, $"未找到程序规则：{id}");
 
         Log($"手动停止「{rule.Name}」");
         var outcome = await _launcher.StopAsync(rule, LogLauncher);
@@ -418,15 +427,15 @@ internal sealed class ProgramsModule : ModuleBase
             case StopOutcome.Stopped:
                 Log($"手动停止成功「{rule.Name}」");
                 host.ShowThought(T("StoppedTitle"), string.Format(T("StoppedMsg"), rule.Name));
-                break;
+                return (true, $"已停止「{rule.Name}」");
             case StopOutcome.NotRunning:
                 LogWarn($"手动停止跳过「{rule.Name}」: 进程未运行");
                 host.ShowThought(T("NotRunningTitle"), string.Format(T("NotRunningMsg"), rule.Name));
-                break;
+                return (false, $"「{rule.Name}」当前未在运行");
             default:
                 LogError($"手动停止失败「{rule.Name}」");
                 host.ShowThought(T("StopFailedTitle"), string.Format(T("StopFailedMsg"), rule.Name));
-                break;
+                return (false, $"停止「{rule.Name}」失败");
         }
     }
 
@@ -475,9 +484,32 @@ internal sealed class ProgramsModule : ModuleBase
 
     internal Task EditAsync(IPluginHost host, string id) => EditRuleAsync(host, id);
 
-    internal Task RunRuleAsync(IPluginHost host, string id) => StartNowAsync(host, id);
+    internal async Task RunRuleAsync(IPluginHost host, string id) => await StartNowAsync(host, id);
 
-    internal Task StopRuleAsync(IPluginHost host, string id) => StopNowAsync(host, id);
+    internal async Task StopRuleAsync(IPluginHost host, string id) => await StopNowAsync(host, id);
+
+    internal async Task<(bool Ok, string Message)> RunRuleForAgentAsync(IPluginHost host, string idOrName)
+    {
+        var rule = FindRule(idOrName);
+        return rule is null
+            ? (false, $"未找到程序规则：{idOrName}")
+            : await StartNowAsync(host, rule.Id);
+    }
+
+    internal async Task<(bool Ok, string Message)> StopRuleForAgentAsync(IPluginHost host, string idOrName)
+    {
+        var rule = FindRule(idOrName);
+        return rule is null
+            ? (false, $"未找到程序规则：{idOrName}")
+            : await StopNowAsync(host, rule.Id);
+    }
+
+    private ScheduleRule? FindRule(string idOrName)
+    {
+        if (string.IsNullOrWhiteSpace(idOrName)) return null;
+        return _rules.FirstOrDefault(rule => string.Equals(rule.Id, idOrName, StringComparison.OrdinalIgnoreCase))
+               ?? _rules.FirstOrDefault(rule => string.Equals(rule.Name, idOrName, StringComparison.OrdinalIgnoreCase));
+    }
 
     internal Task DeleteAsync(IPluginHost host, string id) => DeleteRuleAsync(host, id, ask: false);
 }

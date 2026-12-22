@@ -63,6 +63,7 @@ plugins/*  ──> yopet.Sdk（+ 可选 yopet.UI），禁止引用 Services / Vi
 - 插件动作统一注册到 `HostActionStore` / `HostPluginCatalog`：菜单、径向文件动作、`ActionTarget.Api` 动作。
 - 标注 `[McpAction("key", Name=..., Description=...)]` 的插件方法由 `AttributedActionScanner` 在初始化时自动生成 Action（参数 schema 根据方法签名推导），无需手写注册代码；`[McpParameter]` 补充参数说明。
 - `AgentHubPlugin`（Agent 中心）内的 MCP 模块启动本地 MCP Streamable HTTP（`http://127.0.0.1:5188/mcp`），工具 `list_plugins` / `list_actions` / `invoke_action` / `get_quota` / `get_agent_status` 经 `IPluginCatalog` 与 Agent 中心状态访问全部插件与全部 Action；它同时承载活动监测（原 `AgentHooksPlugin`）与订阅额度（原 `AiQuotaPlugin`）两个模块。
+- 其它插件用 `[McpAction]` 挂出的 Api 动作会自动进入 `list_actions` / `invoke_action`：`AutomationPlugin`（`list_program_rules` / `list_scripts` / `run_program_rule` / `stop_program_rule` / `run_script`）、`TodoPlugin`（`list_todos` / `add_todo` / `update_todo` / `delete_todo`）、`SettingPlugin`（`get_settings` / `set_setting`）。
 
 ## 5. 架构护栏（测试）
 

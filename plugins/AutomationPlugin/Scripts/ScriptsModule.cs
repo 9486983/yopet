@@ -584,25 +584,25 @@ internal sealed class ScriptsModule : ModuleBase
         }
     }
 
-    private async Task RunScriptCore(string scriptName, IPluginHost host, string? presetArgs = null)
+    private async Task<(bool Ok, string Message)> RunScriptCore(string scriptName, IPluginHost host, string? presetArgs = null)
     {
         var scriptPath = Path.Combine(_scriptsDir, scriptName);
         if (!File.Exists(scriptPath))
         {
             host.ShowThought(T("ScriptMissingTitle"), string.Format(T("ScriptMissingContent"), scriptName));
-            return;
+            return (false, $"脚本不存在：{scriptName}");
         }
 
         // 检测参数需求
         string? args;
         if (presetArgs != null)
         {
-            args = presetArgs; // 定时任务使用预置参数，不弹输入框
+            args = presetArgs; // 定时任务 / MCP 使用预置参数，不弹输入框
         }
         else
         {
             args = await DetectAndPromptArgs(scriptPath, host);
-            if (args == null) return; // 用户取消
+            if (args == null) return (false, "未提供运行参数，已取消"); // 用户取消
         }
 
         LogToFile($"开始执行: {scriptName} 参数: \"{args}\"");
@@ -611,6 +611,7 @@ internal sealed class ScriptsModule : ModuleBase
         var output = "";
         var error = "";
         var launchFailed = false;
+        string? launchError = null;
 
         try
         {
@@ -623,6 +624,7 @@ internal sealed class ScriptsModule : ModuleBase
                 if (plan.StartInfo == null)
                 {
                     launchFailed = true;
+                    launchError = plan.MissingContent ?? plan.MissingTitle ?? "无法创建运行计划";
                     LogError($"无法创建运行计划: {plan.MissingTitle}");
                     host.ShowThought(plan.MissingTitle ?? T("RunErrorTitle"),
                         plan.MissingContent ?? "");
@@ -664,7 +666,7 @@ internal sealed class ScriptsModule : ModuleBase
 
             // 执行完毕，RunWithAnimation 已自动停止动画
 
-            if (launchFailed) return;
+            if (launchFailed) return (false, launchError ?? "无法创建运行计划");
 
             if (exitCode == 0)
             {
@@ -673,6 +675,7 @@ internal sealed class ScriptsModule : ModuleBase
                 host.ShowThought(string.Format(T("RunSuccessTitle"), exitCode),
                     string.Format(T("RunSuccessContent"), scriptName, display));
                 host.ShowReaction("✅", PetAnimation.Jump);
+                return (true, string.IsNullOrWhiteSpace(output) ? "执行成功（无输出）" : Truncate(output, 4000));
             }
             else
             {
@@ -682,6 +685,7 @@ internal sealed class ScriptsModule : ModuleBase
                 host.ShowThought(string.Format(T("RunFailedTitle"), exitCode),
                     string.Format(T("RunFailedContent"), scriptName, errMsg));
                 host.ShowReaction("❌", PetAnimation.Failed);
+                return (false, $"退出码 {exitCode}: {errMsg}");
             }
         }
         catch (OperationCanceledException)
@@ -696,6 +700,7 @@ internal sealed class ScriptsModule : ModuleBase
                 Scheduler.Pause(cronKey);
                 LogWarn($"定时任务已自动暂停: {cronKey}");
             }
+            return (false, "执行被用户取消");
         }
         catch (Exception ex)
         {
@@ -703,6 +708,7 @@ internal sealed class ScriptsModule : ModuleBase
             host.ShowThought(T("RunErrorTitle"),
                 string.Format(T("RunErrorContent"), scriptName, ex.Message));
             host.ShowReaction("❌", PetAnimation.Failed);
+            return (false, $"执行异常: {ex.Message}");
         }
     }
 
@@ -1092,6 +1098,37 @@ internal sealed class ScriptsModule : ModuleBase
     }
 
     internal Task RunNamedAsync(IPluginHost host, string file) => RunScript(file, host);
+
+    /// <summary>
+    /// 供 MCP 调用：立即运行脚本并等待结束，返回是否成功与输出摘要。
+    /// 不弹参数输入框（args 为空则按空参数运行），同一脚本正在运行时拒绝重复启动。
+    /// </summary>
+    internal async Task<(bool Ok, string Message)> RunScriptForAgentAsync(IPluginHost host, string file, string? args)
+    {
+        var requested = Path.GetFileName((file ?? "").Trim());
+        if (string.IsNullOrWhiteSpace(requested))
+            return (false, "缺少脚本文件名");
+
+        var match = EnumerateScriptFiles()
+            .Select(path => Path.GetFileName(path))
+            .FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)
+                && string.Equals(name, requested, StringComparison.OrdinalIgnoreCase));
+        if (match is null)
+            return (false, $"脚本不存在：{requested}");
+        if (!_runningScripts.TryAdd(match, 1))
+            return (false, $"脚本正在运行：{match}");
+
+        Changed?.Invoke();
+        try
+        {
+            return await RunScriptCore(match, host, args ?? "");
+        }
+        finally
+        {
+            _runningScripts.TryRemove(match, out _);
+            Changed?.Invoke();
+        }
+    }
 
     internal Task ScheduleAsync(IPluginHost host, string file) => ConfigureCronAsync(file, host);
 

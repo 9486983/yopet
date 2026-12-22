@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using Avalonia.Media;
 using yopet.Core.Models;
 using yopet.Sdk;
@@ -23,6 +26,12 @@ public class SettingPlugin : PluginBase
     private const string KeyPermissionPolicy = "st_permission_policy";
     private const string KeyLanguage = "st_language";
     private const string KeyFontFamily = "st_font_family";
+
+    private static readonly JsonSerializerOptions McpJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     private IPluginHost? _host;
     private PluginConfigSection? _section;
@@ -285,6 +294,136 @@ public class SettingPlugin : PluginBase
                 host.SetFontFamily(host.GetConfig(KeyFontFamily) ?? "");
                 break;
         }
+    }
+
+    // ──────────────────────────────────────────────
+    //  Agent / MCP 可调用动作（[McpAction] 声明式暴露）
+    // ──────────────────────────────────────────────
+
+    [McpAction("get_settings",
+        Name = "读取应用设置",
+        Description = "读取 yopet 当前应用设置（主题、语言、字体、动画速度、开机自启、插件权限策略，JSON）。不需要参数。",
+        Emoji = "⚙️")]
+    public Task<string> GetSettingsAsync()
+    {
+        var host = RequireHost();
+        return InvokeAsync(() => SerializeSettings(host));
+    }
+
+    [McpAction("set_setting",
+        Name = "修改应用设置",
+        Description = "修改 yopet 应用设置并立即生效（同时持久化）。key 支持：theme（light/dark）、language（zh-CN/en-US）、font_family（传空字符串恢复默认）、animation_speed_ms（30-300）、auto_start（true/false）。",
+        Emoji = "⚙️")]
+    public Task<string> SetSettingAsync(
+        [McpParameter("设置项：theme / language / font_family / animation_speed_ms / auto_start")] string key,
+        [McpParameter("新的值，例如 dark、en-US、Microsoft YaHei、80、true；font_family 传空字符串恢复默认")] string value)
+    {
+        var host = RequireHost();
+        return InvokeAsync(() =>
+        {
+            var normalizedKey = (key ?? "").Trim().ToLowerInvariant();
+            var rawValue = (value ?? "").Trim();
+
+            var applied = normalizedKey switch
+            {
+                "theme" => ApplyTheme(host, rawValue),
+                "language" => ApplyLanguage(host, rawValue),
+                "font_family" => ApplyFontFamily(host, rawValue),
+                "animation_speed_ms" => ApplyAnimationSpeed(host, rawValue),
+                "auto_start" => ApplyAutoStart(host, rawValue),
+                _ => throw new InvalidOperationException(
+                    $"不支持的设置项 '{key}'；支持 theme / language / font_family / animation_speed_ms / auto_start"),
+            };
+
+            return JsonSerializer.Serialize(new
+            {
+                ok = true,
+                key = normalizedKey,
+                value = applied,
+                settings = CreateSettingsSnapshot(host),
+            }, McpJsonOptions);
+        });
+    }
+
+    private IPluginHost RequireHost() =>
+        _host ?? throw new InvalidOperationException("设置插件尚未初始化");
+
+    private static string SerializeSettings(IPluginHost host) =>
+        JsonSerializer.Serialize(CreateSettingsSnapshot(host), McpJsonOptions);
+
+    private static object CreateSettingsSnapshot(IPluginHost host) => new
+    {
+        theme = host.GetDarkTheme() ? "dark" : "light",
+        darkTheme = host.GetDarkTheme(),
+        language = host.GetLanguage(),
+        fontFamily = host.GetFontFamily(),
+        animationSpeedMs = host.GetAnimationSpeedMs(),
+        autoStart = AutoStartService.IsEnabled(),
+        permissionPolicy = host.GetConfig(KeyPermissionPolicy) ?? "Warn",
+    };
+
+    private static string ApplyTheme(IPluginHost host, string value)
+    {
+        var theme = value.ToLowerInvariant() switch
+        {
+            "light" or "浅色" => "light",
+            "dark" or "深色" => "dark",
+            _ => throw new InvalidOperationException("theme 仅支持 light 或 dark"),
+        };
+        host.SetConfig(KeyTheme, theme);
+        host.SetDarkTheme(theme == "dark");
+        return theme;
+    }
+
+    private static string ApplyLanguage(IPluginHost host, string value)
+    {
+        var language = value.ToLowerInvariant() switch
+        {
+            "zh" or "zh-cn" or "简体中文" => "zh-CN",
+            "en" or "en-us" or "english" => "en-US",
+            _ => throw new InvalidOperationException("language 仅支持 zh-CN 或 en-US"),
+        };
+        host.SetConfig(KeyLanguage, language);
+        host.SetLanguage(language);
+        return language;
+    }
+
+    private string ApplyFontFamily(IPluginHost host, string value)
+    {
+        host.SetConfig(KeyFontFamily, value);
+        host.SetFontFamily(value);
+        RefreshSectionLabels();
+        return value;
+    }
+
+    private static string ApplyAnimationSpeed(IPluginHost host, string value)
+    {
+        if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var ms)
+            || double.IsNaN(ms) || double.IsInfinity(ms) || ms < 30 || ms > 300)
+        {
+            throw new InvalidOperationException("animation_speed_ms 必须是 30 到 300 之间的数字");
+        }
+
+        var normalized = ms.ToString("0.##", CultureInfo.InvariantCulture);
+        host.SetConfig(KeyAnimSpeed, normalized);
+        host.SetAnimationSpeedMs(ms);
+        return normalized;
+    }
+
+    private static string ApplyAutoStart(IPluginHost host, string value)
+    {
+        var enabled = value.Trim().ToLowerInvariant() switch
+        {
+            "true" or "1" or "yes" or "on" => true,
+            "false" or "0" or "no" or "off" => false,
+            _ => throw new InvalidOperationException("auto_start 仅支持 true 或 false"),
+        };
+        if (enabled) AutoStartService.Enable();
+        else AutoStartService.Disable();
+
+        var normalized = enabled ? "true" : "false";
+        host.SetConfig(KeyAutoStart, normalized);
+        return normalized;
     }
 
     public override Task CleanupAsync()
