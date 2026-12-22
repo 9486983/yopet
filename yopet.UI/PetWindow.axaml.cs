@@ -25,6 +25,12 @@ public partial class PetWindow : Window
     private int _clickToken; // 用于作废过期的单击延迟检查
     private Window? _actionsWindow;
 
+    private bool _petHovered;
+    private bool _bubbleHovered;
+    private bool _bubbleDismissPending;
+    private CancellationTokenSource? _bubbleDismissCts;
+    private CancellationTokenSource? _hoverReleaseCts;
+
     private readonly PetDragController _drag;
     private readonly OrbitRingAnimation _ring;
     private readonly PetFileDropHandler _fileDrop;
@@ -42,6 +48,13 @@ public partial class PetWindow : Window
         {
             UpdateBubbleTail();
             NonActivatingWindow.Apply(BubblePopup.Child);
+        };
+        BubblePopup.Closed += (_, _) =>
+        {
+            // Popup 关闭时可能收不到 PointerExited，避免悬停状态残留导致以后气泡无法自动收起
+            _bubbleHovered = false;
+            _bubbleDismissPending = false;
+            UpdateHoverHold();
         };
         var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         t.Tick += (_, _) =>
@@ -70,15 +83,25 @@ public partial class PetWindow : Window
     private Action? _bubbleContentInterrupted;
 
     /// <summary>
-    /// 在宠物气泡里展示任意自定义控件（审批卡片等）—— 气泡除了文本也能容纳插件内容。
+    /// 在宠物气泡里展示任意自定义控件（审批卡片、额度摘要等）—— 气泡除了文本也能容纳插件内容。
+    /// 这是该能力的唯一 UI 层实现：插件通过 SDK 的 <c>IPluginHost.ShowBubbleContent</c> 调用，
+    /// 宿主桥接（PluginHostUiBridge）负责 UI 线程、自动关闭与弹窗互斥后转到这里。
     /// 气泡保持原来的宽度（220），内容自行适配；<paramref name="title"/> 不为空时复用气泡原生标题行显示
     /// （使用独立的 BubbleContentTitle，不会被并发的思考气泡标题覆盖）；
     /// <paramref name="onInterrupted"/> 在新内容顶替本内容时调用（用于取消旧弹窗，避免结果悬挂）。
     /// 返回的 Action 用于清空内容并恢复文本气泡样式。必须在 UI 线程调用。
     /// </summary>
-    public Action ShowBubbleContent(Control content, string? title = null, Action? onInterrupted = null)
+    public Action ShowBubbleContent(
+        Control content,
+        string? title = null,
+        Action? onInterrupted = null,
+        TimeSpan? duration = null)
     {
         ArgumentNullException.ThrowIfNull(content);
+        if (duration is { } wait && wait <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(duration), "duration 必须大于 0");
+
+        CancelBubbleDismissTimer();
 
         if (BubbleContentHost.Content is Control previous && !ReferenceEquals(previous, content))
         {
@@ -88,8 +111,11 @@ public partial class PetWindow : Window
         }
 
         _bubbleContentInterrupted = onInterrupted;
+        _bubbleDismissPending = false;
         BubbleContentHost.Content = content;
         BubbleSurface.Padding = BubbleContentPadding;
+        // 文本气泡按内容自适应宽度；自定义内容必须占满原气泡宽度（220），否则会被内容尺寸撑窄
+        BubbleSurface.Width = BubbleTextMaxWidth;
         if (_vm is { } vm)
         {
             vm.BubbleContentTitle = string.IsNullOrWhiteSpace(title) ? "" : PetViewModel.FormatBubbleTitle(title);
@@ -98,16 +124,85 @@ public partial class PetWindow : Window
         }
         UpdateBubbleTail();
 
+        if (duration is { } lifetime)
+            ScheduleBubbleDismiss(content, lifetime);
+
         return () => ClearBubbleContent(content);
+    }
+
+    private void ScheduleBubbleDismiss(Control content, TimeSpan duration)
+    {
+        var cts = new CancellationTokenSource();
+        _bubbleDismissCts = cts;
+        _ = Task.Delay(duration, cts.Token).ContinueWith(task =>
+        {
+            if (task.IsCanceled) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (cts.IsCancellationRequested || !ReferenceEquals(BubbleContentHost.Content, content)) return;
+                if (IsBubbleHovered)
+                {
+                    // 鼠标悬停在宠物或气泡上时先不收起，等移开后再关闭
+                    _bubbleDismissPending = true;
+                    return;
+                }
+                ClearBubbleContent(content);
+            });
+        }, TaskScheduler.Default);
+    }
+
+    private void CancelBubbleDismissTimer()
+    {
+        var previous = _bubbleDismissCts;
+        _bubbleDismissCts = null;
+        _bubbleDismissPending = false;
+        if (previous == null) return;
+        previous.Cancel();
+        previous.Dispose();
+    }
+
+    private bool IsBubbleHovered => _petHovered || _bubbleHovered;
+
+    private void UpdateHoverHold()
+    {
+        var hovered = IsBubbleHovered;
+        _vm?.SetBubbleHovered(hovered);
+
+        var release = _hoverReleaseCts;
+        _hoverReleaseCts = null;
+        if (release != null)
+        {
+            release.Cancel();
+            release.Dispose();
+        }
+
+        if (hovered || !_bubbleDismissPending) return;
+
+        // 鼠标从宠物移到气泡（两个窗口）时留一点缓冲，避免刚离开宠物就把已经到期的气泡关掉
+        var cts = new CancellationTokenSource();
+        _hoverReleaseCts = cts;
+        _ = Task.Delay(250, cts.Token).ContinueWith(task =>
+        {
+            if (task.IsCanceled) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (cts.IsCancellationRequested || IsBubbleHovered || !_bubbleDismissPending) return;
+                _bubbleDismissPending = false;
+                if (BubbleContentHost.Content is Control content)
+                    ClearBubbleContent(content);
+            });
+        }, TaskScheduler.Default);
     }
 
     private void ClearBubbleContent(Control content)
     {
         if (!ReferenceEquals(BubbleContentHost.Content, content)) return;
 
+        CancelBubbleDismissTimer();
         _bubbleContentInterrupted = null;
         BubbleContentHost.Content = null;
         BubbleSurface.Padding = BubbleTextPadding;
+        BubbleSurface.Width = double.NaN;
         BubbleSurface.MaxWidth = BubbleTextMaxWidth;
         if (_vm is { } vm)
         {
@@ -116,6 +211,18 @@ public partial class PetWindow : Window
             vm.BubbleContentTitle = "";
         }
         UpdateBubbleTail();
+    }
+
+    private void OnBubblePointerEntered(object? sender, PointerEventArgs e)
+    {
+        _bubbleHovered = true;
+        UpdateHoverHold();
+    }
+
+    private void OnBubblePointerExited(object? sender, PointerEventArgs e)
+    {
+        _bubbleHovered = false;
+        UpdateHoverHold();
     }
 
     /// <summary>气泡定位目标（供弹窗 Popup 定位用）</summary>
@@ -233,10 +340,18 @@ public partial class PetWindow : Window
 
     // ── 悬浮提示（事件绑定与转发，业务由事件池协调） ──
     private void OnPetPointerEntered(object? sender, PointerEventArgs e)
-        => _vm?.OnPetHoverEntered();
+    {
+        _petHovered = true;
+        UpdateHoverHold();
+        _vm?.OnPetHoverEntered();
+    }
 
     private void OnPetPointerExited(object? sender, PointerEventArgs e)
-        => _vm?.OnPetHoverExited();
+    {
+        _petHovered = false;
+        UpdateHoverHold();
+        _vm?.OnPetHoverExited();
+    }
 
     // ── 右键菜单（内容装配见 PetContextMenu） ──
     private void OnPetContextRequested(object? sender, ContextRequestedEventArgs e)

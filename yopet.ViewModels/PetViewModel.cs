@@ -509,14 +509,53 @@ public partial class PetViewModel : ObservableObject
         return char.IsSurrogate(first) || (first >= 0x2000 && first <= 0x2BFF);
     }
 
+    private bool _isBubbleHovered;
+    private bool _hideThoughtPending;
+    private int _thoughtVersion;
+
+    /// <summary>由宠物窗口同步：鼠标是否悬停在宠物或气泡上（悬停时文本气泡延后隐藏）。</summary>
+    public void SetBubbleHovered(bool hovered)
+    {
+        if (_isBubbleHovered == hovered) return;
+        _isBubbleHovered = hovered;
+        if (hovered) return;
+
+        _ = HideThoughtAfterHoverEndAsync();
+    }
+
+    private async Task HideThoughtAfterHoverEndAsync()
+    {
+        // 从宠物移到气泡是两个窗口，留一点缓冲避免悬停切换瞬间误隐藏
+        await Task.Delay(250).ConfigureAwait(false);
+        _dispatcher.Post(() =>
+        {
+            if (_isBubbleHovered || !_hideThoughtPending) return;
+            _hideThoughtPending = false;
+            IsShowingThought = false;
+        });
+    }
+
+    private void HideThoughtIfCurrent(int version)
+    {
+        if (version != Volatile.Read(ref _thoughtVersion)) return;
+        if (_isBubbleHovered)
+        {
+            _hideThoughtPending = true;
+            return;
+        }
+        IsShowingThought = false;
+    }
+
     /// <summary>在对话气泡中显示信息，多行内容自动分页轮播（每批最多 3 行，2 秒切换）</summary>
     public void ShowFileDropInfo(string title, string info)
     {
         // 取消之前的轮播
         _pageCts?.Cancel();
+        var version = Interlocked.Increment(ref _thoughtVersion);
 
         _dispatcher.Post(() =>
         {
+            _hideThoughtPending = false;
             ThoughtAssistant = FormatBubbleTitle(title);
             IsShowingThought = true;
         });
@@ -528,8 +567,7 @@ public partial class PetViewModel : ObservableObject
         {
             // 短文本：一次性显示
             _dispatcher.Post(() => ThoughtText = info);
-            Task.Delay(8000).ContinueWith(_ =>
-                _dispatcher.Post(() => IsShowingThought = false));
+            _ = HideThoughtAfterDelayAsync(8000, version);
             return;
         }
 
@@ -564,8 +602,14 @@ public partial class PetViewModel : ObservableObject
             try { await Task.Delay(3000, ct); }
             catch (TaskCanceledException) { return; }
 
-            _dispatcher.Post(() => IsShowingThought = false);
+            _dispatcher.Post(() => HideThoughtIfCurrent(version));
         }, ct);
+    }
+
+    private async Task HideThoughtAfterDelayAsync(int delayMs, int version)
+    {
+        await Task.Delay(delayMs).ConfigureAwait(false);
+        _dispatcher.Post(() => HideThoughtIfCurrent(version));
     }
 
     // ── 宠物悬浮提示（事件绑定与触发，展示由插件调用气泡组件完成） ──

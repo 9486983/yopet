@@ -64,6 +64,16 @@ public interface IPluginHost
     /// <summary>在宠物气泡中显示文字（标题 + 内容）</summary>
     void ShowThought(string title, string text);
 
+    /// <summary>
+    /// 在宠物气泡中显示任意自定义控件（卡片 / 列表等），保持气泡原宽度。
+    /// 新内容会顶替当前的自定义气泡内容；若当前有等待用户操作的弹窗气泡（如审批），则本次忽略，不打断用户。
+    /// <paramref name="duration"/> 不为空时到期自动清空气泡。
+    /// </summary>
+    /// <param name="content">要显示在气泡里的控件（必须在 UI 线程创建，可配合 <see cref="IDispatcherService.InvokeAsync{T}(Func{T})"/>）</param>
+    /// <param name="title">显示在气泡原生标题行的标题；为空则不显示标题行</param>
+    /// <param name="duration">自动关闭等待时间；为空则保持到被新内容替换或宿主清理</param>
+    void ShowBubbleContent(Control content, string? title = null, TimeSpan? duration = null);
+
     /// <summary>排队显示气泡消息，前一条播完再播下一条，不打断</summary>
     void EnqueueThought(ThoughtMessage message);
 

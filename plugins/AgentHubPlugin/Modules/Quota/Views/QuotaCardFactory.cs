@@ -117,6 +117,162 @@ public static class QuotaCardFactory
         };
     }
 
+    /// <summary>
+    /// 气泡里的额度摘要：气泡本身就是表面，不套卡片壳；用紧凑两行 + 细进度条展示，
+    /// 宽度交给气泡宿主统一约束（和气泡原宽 220 对齐）。内容由调用方在 UI 线程构建。
+    /// </summary>
+    public static Control BuildBubbleSummary(IReadOnlyList<QuotaCardData> cards, Func<string, string> t)
+    {
+        var root = new StackPanel
+        {
+            Spacing = 6,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+
+        for (var i = 0; i < cards.Count; i++)
+        {
+            if (i > 0)
+            {
+                var separator = new Border
+                {
+                    Height = 1,
+                    CornerRadius = new CornerRadius(0.5),
+                };
+                ArcTokens.Bind(separator, Border.BackgroundProperty, ArcDesignTokenKind.Border);
+                root.Children.Add(separator);
+            }
+
+            root.Children.Add(BuildBubbleRow(cards[i], t));
+        }
+
+        return root;
+    }
+
+    private static Control BuildBubbleRow(QuotaCardData data, Func<string, string> t)
+    {
+        var section = new StackPanel { Spacing = 3 };
+
+        // 第一行：服务名 + 健康度点，右侧直接给主指标
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+
+        var icon = YopetIcons.Create(data.Emoji, 12, LucideIconKind.Activity);
+        icon.Margin = new Thickness(0, 0, 4, 0);
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(icon, 0);
+
+        var title = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        var name = new TextBlock
+        {
+            Text = data.Service,
+            FontSize = 11,
+            FontWeight = FontWeight.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        ArcTokens.Bind(name, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
+
+        var dot = new Border
+        {
+            Width = 5,
+            Height = 5,
+            CornerRadius = new CornerRadius(2.5),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        ArcTokens.Bind(dot, Border.BackgroundProperty, HealthToken(data.Health));
+        if (!string.IsNullOrWhiteSpace(data.Status)) ToolTip.SetTip(dot, data.Status);
+
+        title.Children.Add(name);
+        title.Children.Add(dot);
+        Grid.SetColumn(title, 1);
+
+        var value = new TextBlock
+        {
+            Text = data.Error != null ? "—" : data.PrimaryValue,
+            FontSize = 12,
+            FontWeight = FontWeight.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            MaxWidth = 112,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        ArcTokens.Bind(value, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
+        Grid.SetColumn(value, 2);
+
+        header.Children.Add(icon);
+        header.Children.Add(title);
+        header.Children.Add(value);
+        section.Children.Add(header);
+
+        if (data.Error != null)
+        {
+            var error = new TextBlock
+            {
+                Text = data.Error,
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 9,
+            };
+            ArcTokens.Bind(error, TextBlock.ForegroundProperty, ArcDesignTokenKind.Danger);
+            section.Children.Add(error);
+            return section;
+        }
+
+        // 第二行：标签 + 剩余百分比；右侧重置时间（没有就隐藏整行）
+        var subParts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(data.PrimaryLabel))
+            subParts.Add(data.PrimaryLabel);
+        if (data.PrimaryPercent is { } percent)
+            subParts.Add(string.Format(t("Remaining"), Math.Clamp(100 - percent, 0, 100)));
+
+        var resetText = string.IsNullOrWhiteSpace(data.ResetText) || data.ResetText == "—"
+            ? null
+            : data.ResetText;
+
+        if (subParts.Count > 0 || resetText != null)
+        {
+            var sub = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+
+            if (subParts.Count > 0)
+            {
+                var left = Muted(string.Join(" · ", subParts), 9);
+                left.VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumn(left, 0);
+                sub.Children.Add(left);
+            }
+
+            if (resetText != null)
+            {
+                var reset = Muted(resetText, 9);
+                reset.HorizontalAlignment = HorizontalAlignment.Right;
+                reset.VerticalAlignment = VerticalAlignment.Center;
+                ToolTip.SetTip(reset, string.Format(t("ResetAt"), resetText));
+                Grid.SetColumn(reset, 1);
+                sub.Children.Add(reset);
+            }
+
+            section.Children.Add(sub);
+        }
+
+        if (data.PrimaryPercent is { } used)
+            section.Children.Add(BuildBar(used, data.Health));
+
+        if (data.Metrics.Count > 0)
+        {
+            var parts = data.Metrics.Select(metric =>
+                $"{metric.Label} {string.Format(t("PercentValue"), metric.PercentUsed)}");
+            var metrics = Muted(string.Join(" · ", parts), 9);
+            metrics.TextWrapping = TextWrapping.Wrap;
+            section.Children.Add(metrics);
+        }
+
+        return section;
+    }
+
     // ──────────────────────────────────────────────
     //  卡片内部
     // ──────────────────────────────────────────────

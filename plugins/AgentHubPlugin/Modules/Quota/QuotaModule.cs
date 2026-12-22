@@ -33,6 +33,7 @@ internal sealed class QuotaModule : IDisposable
 
     private const string AutoQueryJobId = "quota_auto_query";
     private const int DefaultTimeoutSeconds = 20;
+    private static readonly TimeSpan BubbleDuration = TimeSpan.FromSeconds(8);
 
     private static readonly HttpClient Http = CreateHttpClient();
 
@@ -328,18 +329,15 @@ internal sealed class QuotaModule : IDisposable
         {
             var results = await QueryProvidersAsync();
 
-            var lines = new List<string>();
-            var errors = new List<string>();
-
+            var cards = new List<QuotaCardData>();
             foreach (var (provider, result) in results)
             {
-                if (result.Snapshot != null)
-                    lines.Add(result.Snapshot.Summary);
-                if (result.Error != null)
-                    errors.Add(string.Format(T("ProviderErrorLine"), provider.DisplayName, result.Error));
+                if (result.Snapshot != null || result.Error != null)
+                    cards.Add(ToCardData(provider, result));
             }
 
-            if (lines.Count == 0 && errors.Count == 0)
+            var successCount = cards.Count(card => card.Error == null);
+            if (cards.Count == 0)
             {
                 if (!silent)
                     host.ShowThought(T("NotConfiguredTitle"), T("NotConfiguredMsg"));
@@ -347,12 +345,16 @@ internal sealed class QuotaModule : IDisposable
             }
 
             // 成功结果无论静默与否都展示；错误仅在手动查询时打扰用户
-            if (lines.Count > 0 || !silent)
+            if (successCount > 0 || !silent)
             {
-                host.ShowThought(
-                    lines.Count > 0 ? T("QuotaTitle") : T("QueryFailedTitle"),
-                    string.Join("\n", lines.Concat(errors)));
-                if (lines.Count > 0) host.ShowReaction("💰");
+                // 气泡里显示和看板同样的卡片样式，不再拼纯文本
+                var content = await _context.Dispatcher.InvokeAsync(
+                    () => QuotaCardFactory.BuildBubbleSummary(cards, T));
+                host.ShowBubbleContent(
+                    content,
+                    successCount > 0 ? T("QuotaTitle") : T("QueryFailedTitle"),
+                    BubbleDuration);
+                if (successCount > 0) host.ShowReaction("💰");
             }
         }
         finally
@@ -393,37 +395,42 @@ internal sealed class QuotaModule : IDisposable
 
         foreach (var (provider, result) in await QueryProvidersAsync())
         {
-            if (result.Snapshot is { } snapshot)
-            {
-                cards.Add(new QuotaCardData(
-                    snapshot.Service,
-                    snapshot.Emoji,
-                    snapshot.Status,
-                    snapshot.Health,
-                    snapshot.PrimaryValue,
-                    snapshot.PrimaryLabel,
-                    snapshot.PrimaryPercent,
-                    snapshot.Metrics,
-                    snapshot.Reset,
-                    null));
-            }
-            else if (result.Error != null)
-            {
-                cards.Add(new QuotaCardData(
-                    provider.DisplayName,
-                    provider.Emoji,
-                    T("StatusError"),
-                    QuotaHealth.Critical,
-                    "—",
-                    "",
-                    null,
-                    Array.Empty<QuotaMetric>(),
-                    "—",
-                    result.Error));
-            }
+            if (result.Snapshot != null || result.Error != null)
+                cards.Add(ToCardData(provider, result));
         }
 
         return cards;
+    }
+
+    /// <summary>单个来源结果统一转成卡片数据：看板与气泡共用，避免两套映射。</summary>
+    private QuotaCardData ToCardData(IQuotaProvider provider, QuotaQueryResult result)
+    {
+        if (result.Snapshot is { } snapshot)
+        {
+            return new QuotaCardData(
+                snapshot.Service,
+                snapshot.Emoji,
+                snapshot.Status,
+                snapshot.Health,
+                snapshot.PrimaryValue,
+                snapshot.PrimaryLabel,
+                snapshot.PrimaryPercent,
+                snapshot.Metrics,
+                snapshot.Reset,
+                null);
+        }
+
+        return new QuotaCardData(
+            provider.DisplayName,
+            provider.Emoji,
+            T("StatusError"),
+            QuotaHealth.Critical,
+            "—",
+            "",
+            null,
+            Array.Empty<QuotaMetric>(),
+            "—",
+            result.Error ?? "");
     }
 
     /// <summary>供 MCP 工具 <c>get_quota</c> 调用的订阅摘要（JSON）：DeepSeek 余额 + OpenCode Go 用量。</summary>

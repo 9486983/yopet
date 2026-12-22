@@ -1,3 +1,5 @@
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
 using Xunit;
 using yopet.Core.Interfaces;
 using yopet.Core.Models;
@@ -71,5 +73,31 @@ public class PluginHostFacadeTests
         Assert.Null(host.CurrentSession);
         Assert.Null(host.ActivatedAction);
         Assert.Equal(1, ended);
+    }
+
+    [AvaloniaFact]
+    public void Bubble_content_is_forwarded_with_title_and_duration()
+    {
+        var host = CreateHost(new FakeConfig());
+        Control? seen = null;
+        string? seenTitle = null;
+        TimeSpan? seenDuration = null;
+        host.OnShowBubbleContent = (content, title, duration) =>
+        {
+            seen = content;
+            seenTitle = title;
+            seenDuration = duration;
+        };
+
+        var content = new Border();
+        var duration = TimeSpan.FromSeconds(8);
+        host.ShowBubbleContent(content, "📊 额度", duration);
+
+        Assert.Same(content, seen);
+        Assert.Equal("📊 额度", seenTitle);
+        Assert.Equal(duration, seenDuration);
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => host.ShowBubbleContent(content, duration: TimeSpan.Zero));
     }
 }

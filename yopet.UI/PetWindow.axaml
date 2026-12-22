@@ -41,7 +41,10 @@
            HorizontalOffset="0"
            VerticalOffset="-8"
            WindowManagerAddShadowHint="False">
-      <Grid RowDefinitions="Auto,18">
+      <Grid x:Name="BubbleRoot" RowDefinitions="Auto,18"
+            Background="Transparent"
+            PointerEntered="OnBubblePointerEntered"
+            PointerExited="OnBubblePointerExited">
         <ui:YopetSurface x:Name="BubbleSurface" Grid.Row="0"
                        Padding="14,8"
                        MaxWidth="220">
@@ -83,6 +86,7 @@
             <!-- 自定义气泡内容宿主：审批卡片等任意控件（由 PetWindow.ShowBubbleContent 注入） -->
             <ContentControl Name="BubbleContentHost"
                             IsVisible="{Binding IsBubbleContentActive}"
+                            HorizontalContentAlignment="Stretch"
                             Margin="0,4,0,0" />
           </StackPanel>
         </ui:YopetSurface>

@@ -1,5 +1,9 @@
 using System.Reflection;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
 using Xunit;
+using AiQuotaPlugin.Providers;
+using AiQuotaPlugin.Views;
 using yopet.Sdk;
 
 namespace yopet.Tests;
@@ -109,6 +113,53 @@ public class AgentHubPluginTests
         var hubKeysZh = KeysOf(zh, "AgentHubPlugin");
         var hubKeysEn = KeysOf(en, "AgentHubPlugin");
         Assert.Equal(hubKeysZh, hubKeysEn);
+    }
+
+    [AvaloniaFact]
+    public void Quota_bubble_summary_renders_styled_cards_for_results_and_errors()
+    {
+        var cards = new[]
+        {
+            new QuotaCardData("DeepSeek", "🐳", "正常", QuotaHealth.Ok,
+                "¥12.34", "余额", null, Array.Empty<QuotaMetric>(), "—", null),
+            new QuotaCardData("OpenCode Go", "🤖", "正常", QuotaHealth.Warning,
+                "68%", "本月已用", 68,
+                new[] { new QuotaMetric("5h", 45, "12-22 14:00") }, "12-31 23:59", null),
+            new QuotaCardData("Broken", "❌", "错误", QuotaHealth.Critical,
+                "—", "", null, Array.Empty<QuotaMetric>(), "—", "network down"),
+        };
+
+        var root = QuotaCardFactory.BuildBubbleSummary(cards, key => key);
+        var texts = CollectTexts(root).ToArray();
+
+        Assert.Contains("DeepSeek", texts);
+        Assert.Contains("¥12.34", texts);
+        Assert.Contains("68%", texts);
+        Assert.Contains("network down", texts);
+    }
+
+    private static IEnumerable<string?> CollectTexts(Control root)
+    {
+        if (root is TextBlock block)
+            yield return block.Text;
+
+        switch (root)
+        {
+            case Panel panel:
+                foreach (var child in panel.Children)
+                    if (child is Control panelChild)
+                        foreach (var text in CollectTexts(panelChild))
+                            yield return text;
+                break;
+            case Decorator decorator when decorator.Child is Control decoratorChild:
+                foreach (var text in CollectTexts(decoratorChild))
+                    yield return text;
+                break;
+            case ContentControl content when content.Content is Control contentChild:
+                foreach (var text in CollectTexts(contentChild))
+                    yield return text;
+                break;
+        }
     }
 
     private static System.Text.Json.JsonDocument LoadLocalization(string fileName)

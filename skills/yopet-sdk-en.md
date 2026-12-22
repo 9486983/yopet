@@ -296,6 +296,11 @@ host.EnqueueThought(new ThoughtMessage         // queued, never interrupts the p
     DurationMs = 8000,                         // default 5000
 });
 host.ClearThoughtQueue();                      // clear pending messages
+
+// Custom bubble content: embed any Avalonia control inside the pet bubble (keeps its width), optionally auto-dismiss
+// Create the control on the UI thread (plugins can use `await InvokeAsync(() => BuildCard())`);
+// If an interactive dialog bubble (approval/confirm) is active, this call is ignored so it never interrupts the user.
+host.ShowBubbleContent(cardControl, "📊 Quota", TimeSpan.FromSeconds(8));
 ```
 
 ### 5.3 Pet Animation

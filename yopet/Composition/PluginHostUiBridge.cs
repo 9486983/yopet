@@ -34,6 +34,23 @@ internal static class PluginHostUiBridge
         petVm.CancelTaskCallback = () => pluginHost.CancelCurrentTask();
         petVm.EndSessionCallback = () => pluginHost.CurrentSession?.Cancel();
 
+        // ── 插件自定义气泡内容（非交互式通知，可按 duration 自动关闭）──
+        // 自动关闭与悬停保持由 PetWindow 负责（它同时管理气泡控件与鼠标悬停状态）。
+        Action? interactiveBubbleClose = null;
+
+        pluginHost.OnShowBubbleContent = (content, title, duration) =>
+        {
+            void Show()
+            {
+                // 正在等待用户操作的弹窗气泡（审批/确认）不能被定时通知顶掉
+                if (interactiveBubbleClose != null) return;
+                petWindow.ShowBubbleContent(content, title, duration: duration);
+            }
+
+            if (dispatcher.CheckAccess()) Show();
+            else dispatcher.Post(Show);
+        };
+
         // ── 插件气泡 / 动画 / 会话回调 ──
         pluginHost.OnApplyFontFamily = ArcUi.ApplyFontFamily;
         pluginHost.OnShowThought = (title, text) =>
@@ -111,8 +128,12 @@ internal static class PluginHostUiBridge
             if (dialog.Options.Presentation == DialogPresentation.Bubble)
             {
                 Action? clear = null;
-                void Open() => clear = petWindow.ShowBubbleContent(
-                    dialog.View, dialog.Options.BubbleTitle, dialog.Cancel);
+                void Open()
+                {
+                    clear = petWindow.ShowBubbleContent(
+                        dialog.View, dialog.Options.BubbleTitle, dialog.Cancel);
+                    interactiveBubbleClose = clear;
+                }
                 if (dispatcher.CheckAccess()) Open();
                 else dispatcher.InvokeAsync(Open).GetAwaiter().GetResult();
 
@@ -120,8 +141,14 @@ internal static class PluginHostUiBridge
                 {
                     var target = clear;
                     if (target == null) return;
-                    if (dispatcher.CheckAccess()) target();
-                    else dispatcher.Post(target);
+                    void Close()
+                    {
+                        if (ReferenceEquals(interactiveBubbleClose, target))
+                            interactiveBubbleClose = null;
+                        target();
+                    }
+                    if (dispatcher.CheckAccess()) Close();
+                    else dispatcher.Post(Close);
                 };
             }
 

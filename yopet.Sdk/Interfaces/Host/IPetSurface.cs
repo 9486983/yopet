@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using yopet.Core.Models;
 
 namespace yopet.Sdk;
@@ -10,6 +11,13 @@ public interface IPetSurface
 {
     /// <summary>在宠物气泡中显示文字（标题 + 内容）</summary>
     void ShowThought(string title, string text);
+
+    /// <summary>
+    /// 在宠物气泡中显示任意自定义控件（卡片 / 列表等），保持气泡原宽度。
+    /// 新内容会顶替当前的自定义气泡内容；若当前有等待用户操作的弹窗气泡（如审批），则本次忽略，不打断用户。
+    /// <paramref name="duration"/> 不为空时到期自动清空气泡。
+    /// </summary>
+    void ShowBubbleContent(Control content, string? title = null, TimeSpan? duration = null);
 
     /// <summary>排队显示气泡消息，前一条播完再播下一条，不打断</summary>
     void EnqueueThought(ThoughtMessage message);

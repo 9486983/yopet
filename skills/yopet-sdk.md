@@ -296,6 +296,11 @@ host.EnqueueThought(new ThoughtMessage          // 排队播放，不打断前�
     DurationMs = 8000,                          // 默认 5000
 });
 host.ClearThoughtQueue();                       // 清空未播队列
+
+// 自定义气泡内容：把任意 Avalonia 控件嵌进宠物气泡（保持原宽度），可定时自动收起
+// 控件需在 UI 线程创建（插件可用 `await InvokeAsync(() => BuildCard())`）；
+// 若当前有等待用户操作的弹窗气泡（审批/确认），本次显示会被忽略，不会打断用户。
+host.ShowBubbleContent(cardControl, "📊 额度", TimeSpan.FromSeconds(8));
 ```
 
 ### 5.3 宠物动画
