@@ -17,6 +17,8 @@ internal static class Win32Const
     public const int WM_REMOVE_OVERLAY = WM_USER + 1;
     public const int WM_UNPIN = WM_USER + 2;
     public const int WM_REFRESH_OVERLAYS = WM_USER + 3;
+    public const int WM_SHUTDOWN = WM_USER + 4;
+    public const int WM_QUIT = 0x0012;
     public const uint EVENT_OBJECT_DESTROY = 0x8001;
     public const uint EVENT_OBJECT_SHOW = 0x8002;
     public const uint EVENT_OBJECT_HIDE = 0x8003;
@@ -58,10 +60,13 @@ internal static class Win32Native
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr ha, int x, int y, int cx, int cy, uint f);
     [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint m, uint v);
+    [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr h, int id);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr CreateWindowExW(int ex, string cn, string? wn, uint s, int x, int y, int w, int h, IntPtr p, IntPtr m, IntPtr i, IntPtr d);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern ushort RegisterClassW(ref WNDCLASSW wc);
     [DllImport("user32.dll")] public static extern IntPtr DefWindowProcW(IntPtr h, int m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern int GetMessage(out MSG m, IntPtr h, int f, int t);
+    [DllImport("user32.dll")] public static extern bool PeekMessage(out MSG m, IntPtr h, uint f, uint t, uint remove);
+    [DllImport("user32.dll")] public static extern void PostQuitMessage(int code);
     [DllImport("user32.dll")] public static extern bool TranslateMessage(ref MSG m);
     [DllImport("user32.dll")] public static extern IntPtr DispatchMessage(ref MSG m);
     [DllImport("user32.dll")] public static extern bool PostThreadMessage(uint tid, int m, IntPtr w, IntPtr l);
@@ -73,6 +78,7 @@ internal static class Win32Native
     [DllImport("user32.dll")] public static extern int FillRect(IntPtr dc, ref RECT r, IntPtr brush);
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
     [DllImport("kernel32.dll")] public static extern IntPtr GetModuleHandle(string? n);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr hmod, WinEventDelegate lpfn, uint idProcess, uint idThread, uint dwFlags);
     [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hHook);
     [DllImport("gdi32.dll")] public static extern IntPtr CreateSolidBrush(uint colorRef);

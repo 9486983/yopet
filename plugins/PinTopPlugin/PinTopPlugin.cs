@@ -15,6 +15,7 @@ public class PinTopPlugin : PluginBase
     private IPluginHost? _host;
     private Thread? _pump;
     private IntPtr _msgWnd;
+    private uint _pumpThreadId;
     private int _hotKeyId;
     private readonly HashSet<IntPtr> _pinned = new();
     private readonly OverlayManager _overlayMgr;
@@ -77,26 +78,49 @@ public class PinTopPlugin : PluginBase
     {
         if (_host != null) _host.ConfigValueChanged -= OnConfigChanged;
 
-        if (_msgWnd != IntPtr.Zero)
-            KillTimer(_msgWnd, FOCUS_TIMER_ID);
+        // 先在消息泵线程上收尾：WinEvent 钩子、overlay 窗口和热键都归该线程管理，
+        // 从热重载线程直接清理会与消息泵并发访问集合/窗口资源，且可能触发未捕获的 native 回调异常。
+        StopPump();
 
+        // 消息泵已停（或超时兜底）：再统一清理一次，所有操作幂等
         _overlayMgr.Cleanup();
 
-        foreach (var h in _pinned.ToList())
+        List<IntPtr> pinnedSnapshot;
+        lock (_pinned) pinnedSnapshot = _pinned.ToList();
+        foreach (var h in pinnedSnapshot)
             SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-        _pinned.Clear();
+        lock (_pinned) _pinned.Clear();
 
-        var pump = _pump;
-        if (pump is { IsAlive: true })
-        {
-            // 通知消息泵退出并等它收尾：线程还活着会持有插件实例，导致热重载时旧程序集卸不掉
-            if (pump.ManagedThreadId > 0)
-                PostThreadMessage((uint)pump.ManagedThreadId, 0x0012, IntPtr.Zero, IntPtr.Zero);
-            try { pump.Join(500); } catch { }
-        }
         _pump = null;
         _msgWnd = IntPtr.Zero;
+        Volatile.Write(ref _pumpThreadId, 0u);
         return base.CleanupAsync();
+    }
+
+    /// <summary>请求消息泵线程退出并等待；优先在泵线程执行 WM_SHUTDOWN，超时才用真实 OS 线程 ID 补发 WM_QUIT。</summary>
+    private void StopPump()
+    {
+        var pump = _pump;
+        if (pump is not { IsAlive: true }) return;
+
+        var hwnd = _msgWnd;
+        if (hwnd != IntPtr.Zero)
+            PostMessage(hwnd, WM_SHUTDOWN, IntPtr.Zero, IntPtr.Zero);
+        else if (Volatile.Read(ref _pumpThreadId) is var tid && tid != 0)
+            PostThreadMessage(tid, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+
+        try { pump.Join(1000); } catch { }
+
+        if (pump.IsAlive)
+        {
+            var tid = Volatile.Read(ref _pumpThreadId);
+            if (tid != 0)
+                PostThreadMessage(tid, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+            try { pump.Join(500); } catch { }
+        }
+
+        if (pump.IsAlive)
+            Logger.Warn("窗口置顶器消息泵未能在超时内退出，可能存在线程泄漏");
     }
 
     // ── 配置 ──
@@ -145,10 +169,16 @@ public class PinTopPlugin : PluginBase
         var wndProcPtr = Marshal.GetFunctionPointerForDelegate(_wndProc);
         var overlayWndProcPtr = Marshal.GetFunctionPointerForDelegate(_overlayWndProc);
 
+        using var ready = new ManualResetEventSlim(false);
         _pump = new Thread(() =>
         {
             try
             {
+                Volatile.Write(ref _pumpThreadId, GetCurrentThreadId());
+                // 确保线程消息队列已创建，后续 PostThreadMessage(WM_QUIT) 才能送达
+                PeekMessage(out _, IntPtr.Zero, 0, 0, 0);
+                ready.Set();
+
                 var wc = new WNDCLASSW { lpfnWndProc = wndProcPtr, hInstance = hi, lpszClassName = cn };
                 RegisterClassW(ref wc);
                 _msgWnd = CreateWindowExW(0, cn, "", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, hi, IntPtr.Zero);
@@ -182,12 +212,36 @@ public class PinTopPlugin : PluginBase
                 }
             }
             catch { }
+            finally
+            {
+                ready.Set();
+                try
+                {
+                    var hwnd = Interlocked.Exchange(ref _msgWnd, IntPtr.Zero);
+                    if (hwnd != IntPtr.Zero) DestroyWindow(hwnd);
+                }
+                catch { }
+            }
         }) { IsBackground = true, Name = "PinTop" };
         _pump.Start();
+        ready.Wait(1000);
     }
 
     private IntPtr WndProc(IntPtr h, int m, IntPtr w, IntPtr l)
     {
+        if (m == WM_SHUTDOWN)
+        {
+            // 在消息泵线程内完成全部清理，避免与热重载线程并发操作 Win32 资源
+            try
+            {
+                KillTimer(h, FOCUS_TIMER_ID);
+                UnregisterHotKey(h, _hotKeyId);
+                _overlayMgr.Cleanup();
+            }
+            catch { }
+            try { PostQuitMessage(0); } catch { }
+            return IntPtr.Zero;
+        }
         if (m == WM_HOTKEY && (int)w == _hotKeyId)
         {
             try { OnHotKey(); }
@@ -205,7 +259,7 @@ public class PinTopPlugin : PluginBase
             try
             {
                 SetWindowPos(w, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-                _pinned.Remove(w);
+                lock (_pinned) _pinned.Remove(w);
                 _overlayMgr.Remove(w);
                 _host?.ShowThought(T("UnpinnedTitle"), GetTitle(w));
                 _activeListConfig?.NotifyDataChanged();
@@ -232,7 +286,9 @@ public class PinTopPlugin : PluginBase
             {
                 // 前台窗口若是置顶窗口，提到 TOPMOST 组最前
                 var fg = GetForegroundWindow();
-                if (fg != IntPtr.Zero && _pinned.Contains(fg))
+                bool isPinned = false;
+                if (fg != IntPtr.Zero) lock (_pinned) isPinned = _pinned.Contains(fg);
+                if (isPinned)
                     SetWindowPos(fg, HWND_TOP, 0, 0, 0, 0,
                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
@@ -268,13 +324,15 @@ public class PinTopPlugin : PluginBase
         var host = _host;
         if (host == null) return;
 
-        if (_pinned.Contains(hwnd))
+        bool pinned;
+        lock (_pinned) pinned = _pinned.Contains(hwnd);
+        if (pinned)
         {
             // 移除 TOPMOST 样式（不移动窗口，减少 DWM 干扰）
             int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
             SetWindowLong(hwnd, GWL_EXSTYLE, ex & ~WS_EX_TOPMOST);
 
-            _pinned.Remove(hwnd);
+            lock (_pinned) _pinned.Remove(hwnd);
             _overlayMgr.Remove(hwnd);
             host.ShowThought(T("UnpinnedTitle"), GetTitle(hwnd));
         }
@@ -285,7 +343,7 @@ public class PinTopPlugin : PluginBase
                 host.ShowThought(T("PinFailTitle"), string.Format(T("PinFailMsg"), GetTitle(hwnd)));
                 return;
             }
-            _pinned.Add(hwnd);
+            lock (_pinned) _pinned.Add(hwnd);
             if (IsBorderEnabled())
             {
                 _overlayCfg.ClassName = _overlayMgr.OverlayClassName;
@@ -324,7 +382,9 @@ public class PinTopPlugin : PluginBase
 
     private async Task ShowPinnedList(IPluginHost host)
     {
-        if (_pinned.Count == 0)
+        int pinnedCount;
+        lock (_pinned) pinnedCount = _pinned.Count;
+        if (pinnedCount == 0)
         {
             host.ShowThought(T("PinnedListTitle"), T("EmptyListMsg"));
             return;
@@ -339,10 +399,12 @@ public class PinTopPlugin : PluginBase
             Emoji = "📌",
             DataSource = () =>
             {
-                var valid = _pinned.Where(IsWindow).ToList();
-                foreach (var h in _pinned.Except(valid).ToList())
+                List<IntPtr> all;
+                lock (_pinned) all = _pinned.ToList();
+                var valid = all.Where(IsWindow).ToList();
+                foreach (var h in all.Except(valid))
                 {
-                    _pinned.Remove(h);
+                    lock (_pinned) _pinned.Remove(h);
                     if (_msgWnd != IntPtr.Zero)
                         PostMessage(_msgWnd, WM_REMOVE_OVERLAY, h, IntPtr.Zero);
                 }
