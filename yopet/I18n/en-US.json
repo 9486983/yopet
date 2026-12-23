@@ -619,9 +619,7 @@
       "TriggerDesc": "Choose how the usage card is triggered; single click by default",
       "TriggerClick": "Single-click the pet",
       "TriggerDoubleClick": "Double-click the pet",
-      "TriggerHover": "Hover over the pet",
-      "SettingsAction": "Usage Monitor Settings",
-      "SettingsActionDesc": "Change how the system usage card is triggered"
+      "TriggerHover": "Hover over the pet"
     },
     "TodoPlugin": {
       "Name": "Todo List",

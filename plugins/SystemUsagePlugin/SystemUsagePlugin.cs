@@ -51,21 +51,6 @@ public class SystemUsagePlugin : PluginBase
         _service = new SystemUsageService();
 
         host.RegisterConfig(BuildConfigSection());
-        host.RegisterAction(new PluginAction
-        {
-            Name = T("SettingsAction"),
-            Emoji = "⚙️",
-            Description = T("SettingsActionDesc"),
-            Display = LocalizedDisplay.Of(
-                name: () => T("SettingsAction"),
-                description: () => T("SettingsActionDesc")),
-            Target = ActionTarget.ContextMenu,
-            Callback = () =>
-            {
-                Host?.ShowConfigDialog(ConfigSectionKey);
-                return Task.CompletedTask;
-            },
-        });
 
         host.ConfigValueChanged += OnConfigValueChanged;
         ApplyTrigger(GetConfig(TriggerConfigKey));

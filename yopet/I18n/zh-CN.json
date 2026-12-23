@@ -619,9 +619,7 @@
       "TriggerDesc": "选择占用卡片的触发方式，默认单击宠物",
       "TriggerClick": "单击宠物",
       "TriggerDoubleClick": "双击宠物",
-      "TriggerHover": "鼠标悬浮",
-      "SettingsAction": "占用率监控设置",
-      "SettingsActionDesc": "修改系统占用卡片的触发方式"
+      "TriggerHover": "鼠标悬浮"
     },
     "TodoPlugin": {
       "Name": "待办清单",
