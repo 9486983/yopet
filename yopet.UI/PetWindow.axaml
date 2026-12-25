@@ -74,6 +74,7 @@
                            VerticalAlignment="Center" />
               </Grid>
               <Button Grid.Column="2" Name="BubbleCloseButton"
+                      IsVisible="{Binding IsBubbleCloseVisible}"
                       Width="16" Height="16" MinWidth="0" MinHeight="0"
                       Padding="0" Margin="4,0,0,0"
                       Background="Transparent" BorderThickness="0"

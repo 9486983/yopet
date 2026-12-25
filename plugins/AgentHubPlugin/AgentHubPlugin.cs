@@ -75,7 +75,7 @@ public sealed class AgentHubPlugin : PluginBase
             Callback = () => ShowHubAsync(),
         });
 
-        // 右键菜单保留原「额度看板 / Quota Board」入口：直达 Agent 中心的「订阅」页签
+        // 右键菜单「额度看板 / Quota Board」：复用定时查询的气泡汇总，直接弹自定义气泡
         host.RegisterAction(new PluginAction
         {
             Key = "quota_board",
@@ -88,7 +88,7 @@ public sealed class AgentHubPlugin : PluginBase
                 group: () => _quota.Localizer.Get("Group"),
                 description: () => _quota.Localizer.Get("DashboardDesc")),
             Target = ActionTarget.ContextMenu,
-            Callback = () => ShowHubAsync(HubTab.Quota),
+            Callback = () => _quota.QueryAllAsync(silent: false),
         });
 
         Logger.Info($"Agent 中心已加载（活动监测 · 订阅额度 · MCP 服务{DescribeModules()}）");

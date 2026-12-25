@@ -60,6 +60,7 @@ public partial class PetViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsAnyBubbleVisible))]
     [NotifyPropertyChangedFor(nameof(IsShowingTextBubble))]
     [NotifyPropertyChangedFor(nameof(IsBubbleTitleVisible))]
+    [NotifyPropertyChangedFor(nameof(IsBubbleCloseVisible))]
     private bool _isShowingThought;
 
     /// <summary>气泡里正在展示自定义内容（例如插件审批卡片）；此时隐藏文本气泡、由内容顶替。</summary>
@@ -67,6 +68,7 @@ public partial class PetViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsAnyBubbleVisible))]
     [NotifyPropertyChangedFor(nameof(IsShowingTextBubble))]
     [NotifyPropertyChangedFor(nameof(IsBubbleTitleVisible))]
+    [NotifyPropertyChangedFor(nameof(IsBubbleCloseVisible))]
     [NotifyPropertyChangedFor(nameof(BubbleTitleIcon))]
     [NotifyPropertyChangedFor(nameof(BubbleTitleText))]
     private bool _isBubbleContentActive;
@@ -117,6 +119,12 @@ public partial class PetViewModel : ObservableObject
 
     /// <summary>气泡原生标题行是否显示（思考气泡带标题；自定义内容设置标题时也复用这一行）。</summary>
     public bool IsBubbleTitleVisible => IsShowingThought || (IsBubbleContentActive && IsBubbleContentTitled);
+
+    /// <summary>
+    /// 气泡右上角关闭按钮是否显示：文本思考气泡和自定义内容需要关闭；
+    /// 只有单个表情图标的 reaction 气泡自动消失，不显示关闭按钮。
+    /// </summary>
+    public bool IsBubbleCloseVisible => IsShowingThought || IsBubbleContentActive;
 
     /// <summary>
     /// 任一气泡可见（统一外部 Popup 绑定）。
