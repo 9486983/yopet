@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Avalonia.Controls;
 using AiQuotaPlugin.Ai;
 using AiQuotaPlugin.Providers;
 using AiQuotaPlugin.Views;
@@ -42,6 +43,7 @@ internal sealed class QuotaModule : IDisposable
     private readonly SemaphoreSlim _queryLock = new(1, 1);
 
     private IPluginHost? _host;
+    private QuotaBubbleView? _bubbleView;
     private AiChatService? _aiChatService;
     private ILocalizer _t = NullLocalizer.Instance;
     private IPluginLogger _log = NullPluginLogger.Instance;
@@ -319,10 +321,24 @@ internal sealed class QuotaModule : IDisposable
     // ──────────────────────────────────────────────
 
     /// <summary>查询所有已配置的来源，用一条气泡汇总；单个来源失败不影响其它来源。</summary>
-    public async Task QueryAllAsync(bool silent)
+    /// <param name="silent">定时查询：成功才展示、不插队、不打扰失败结果。</param>
+    /// <param name="showSkeleton">先弹出骨架气泡再查询；加载完成后原地更新同一个气泡内容。</param>
+    public async Task QueryAllAsync(bool silent, bool showSkeleton = false)
     {
         var host = _host;
         if (host == null) return;
+
+        QuotaBubbleView? bubbleView = null;
+        if (showSkeleton)
+        {
+            bubbleView = await _context.Dispatcher.InvokeAsync(() =>
+            {
+                _bubbleView ??= new QuotaBubbleView(T);
+                _bubbleView.ShowSkeleton();
+                return _bubbleView;
+            });
+            host.ShowBubbleContent(bubbleView, T("QuotaTitle"), duration: null, prioritize: !silent);
+        }
 
         await _queryLock.WaitAsync();
         try
@@ -340,19 +356,46 @@ internal sealed class QuotaModule : IDisposable
             if (cards.Count == 0)
             {
                 if (!silent)
-                    host.ShowThought(T("NotConfiguredTitle"), T("NotConfiguredMsg"));
+                {
+                    if (bubbleView != null)
+                    {
+                        // 同一个内容控件原地换成未配置提示，避免从骨架切到另一颗气泡
+                        await _context.Dispatcher.InvokeAsync(() => bubbleView.ShowMessage(T("NotConfiguredMsg")));
+                        host.ShowBubbleContent(
+                            bubbleView,
+                            T("NotConfiguredTitle"),
+                            BubbleDuration,
+                            prioritize: !silent);
+                    }
+                    else
+                    {
+                        host.ShowThought(T("NotConfiguredTitle"), T("NotConfiguredMsg"));
+                    }
+                }
                 return;
             }
 
             // 成功结果无论静默与否都展示；错误仅在手动查询时打扰用户
             if (successCount > 0 || !silent)
             {
-                // 气泡里显示和看板同样的卡片样式，不再拼纯文本
-                var content = await _context.Dispatcher.InvokeAsync(
-                    () => QuotaCardFactory.BuildBubbleSummary(cards, T));
+                var title = successCount > 0 ? T("QuotaTitle") : T("QueryFailedTitle");
+                Control content;
+                if (bubbleView != null)
+                {
+                    // 原地更新内部内容，内容引用不变 → 气泡只弹一次，不重播入场动画
+                    await _context.Dispatcher.InvokeAsync(() => bubbleView.ShowCards(cards));
+                    content = bubbleView;
+                }
+                else
+                {
+                    // 气泡里显示和看板同样的卡片样式，不再拼纯文本
+                    content = await _context.Dispatcher.InvokeAsync(
+                        () => QuotaCardFactory.BuildBubbleSummary(cards, T));
+                }
+
                 host.ShowBubbleContent(
                     content,
-                    successCount > 0 ? T("QuotaTitle") : T("QueryFailedTitle"),
+                    title,
                     BubbleDuration,
                     prioritize: !silent);
                 if (successCount > 0) host.ShowReaction("💰");

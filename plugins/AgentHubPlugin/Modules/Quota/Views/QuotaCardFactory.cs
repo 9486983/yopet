@@ -132,20 +132,63 @@ public static class QuotaCardFactory
         for (var i = 0; i < cards.Count; i++)
         {
             if (i > 0)
-            {
-                var separator = new Border
-                {
-                    Height = 1,
-                    CornerRadius = new CornerRadius(0.5),
-                };
-                ArcTokens.Bind(separator, Border.BackgroundProperty, ArcDesignTokenKind.Border);
-                root.Children.Add(separator);
-            }
+                root.Children.Add(BuildBubbleSeparator());
 
             root.Children.Add(BuildBubbleRow(cards[i], t));
         }
 
         return root;
+    }
+
+    /// <summary>加载中的气泡骨架：占位行数与常规气泡一致，数据回来后原位替换。</summary>
+    public static Control BuildBubbleSkeleton()
+    {
+        var root = new StackPanel
+        {
+            Spacing = 6,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+
+        for (var i = 0; i < 2; i++)
+        {
+            if (i > 0)
+                root.Children.Add(BuildBubbleSeparator());
+
+            root.Children.Add(new TKCode.Arc.Skeleton
+            {
+                IsLoading = true,
+                Lines = 2,
+                IsAvatarVisible = true,
+                Height = 40,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            });
+        }
+
+        return root;
+    }
+
+    /// <summary>没有可展示数据时的气泡提示内容。</summary>
+    public static Control BuildBubbleMessage(string message)
+    {
+        var text = new TextBlock
+        {
+            Text = message,
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        ArcTokens.Bind(text, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
+        return text;
+    }
+
+    private static Border BuildBubbleSeparator()
+    {
+        var separator = new Border
+        {
+            Height = 1,
+            CornerRadius = new CornerRadius(0.5),
+        };
+        ArcTokens.Bind(separator, Border.BackgroundProperty, ArcDesignTokenKind.Border);
+        return separator;
     }
 
     private static Control BuildBubbleRow(QuotaCardData data, Func<string, string> t)

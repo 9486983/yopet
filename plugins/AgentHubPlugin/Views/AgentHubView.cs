@@ -397,7 +397,13 @@ public sealed class AgentHubView : YopetPageView
         var cards = _quotaCards;
         if (cards == null)
         {
-            _quotaSummaryBody.Children.Add(Muted(_quotaT("Refreshing"), 10));
+            _quotaSummaryBody.Children.Add(new TKCode.Arc.Skeleton
+            {
+                IsLoading = true,
+                Lines = 2,
+                IsAvatarVisible = true,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            });
             return;
         }
 

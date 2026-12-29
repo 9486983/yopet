@@ -88,7 +88,7 @@ public sealed class AgentHubPlugin : PluginBase
                 group: () => _quota.Localizer.Get("Group"),
                 description: () => _quota.Localizer.Get("DashboardDesc")),
             Target = ActionTarget.ContextMenu,
-            Callback = () => _quota.QueryAllAsync(silent: false),
+            Callback = () => _quota.QueryAllAsync(silent: false, showSkeleton: true),
         });
 
         Logger.Info($"Agent 中心已加载（活动监测 · 订阅额度 · MCP 服务{DescribeModules()}）");
