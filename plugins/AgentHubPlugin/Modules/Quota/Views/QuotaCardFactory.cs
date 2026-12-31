@@ -140,31 +140,50 @@ public static class QuotaCardFactory
         return root;
     }
 
-    /// <summary>加载中的气泡骨架：占位行数与常规气泡一致，数据回来后原位替换。</summary>
+    /// <summary>
+    /// 加载中的气泡骨架：占位积木统一取自 <see cref="SkeletonPlaceholder"/>。
+    /// 与真实气泡行对齐但更稀疏——同一行靠得近的内容（图标 + 服务名、标签 + 剩余百分比）各合成一块，
+    /// 只有隔得开的右侧数值 / 重置时间才单独一块；真实内容没有头像，这里也没有。
+    /// </summary>
     public static Control BuildBubbleSkeleton()
     {
+        // 内置来源通常两个（DeepSeek / OpenCode Go），占位先按两行铺
+        const int sourceRowCount = 2;
+
         var root = new StackPanel
         {
-            Spacing = 6,
+            Spacing = SkeletonPlaceholder.GroupGap,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
 
-        for (var i = 0; i < 2; i++)
+        for (var i = 0; i < sourceRowCount; i++)
         {
             if (i > 0)
                 root.Children.Add(BuildBubbleSeparator());
 
-            root.Children.Add(new TKCode.Arc.Skeleton
-            {
-                IsLoading = true,
-                Lines = 2,
-                IsAvatarVisible = true,
-                Height = 40,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-            });
+            root.Children.Add(BuildBubbleSkeletonRow());
         }
 
-        return root;
+        return SkeletonPlaceholder.Animate(root);
+    }
+
+    /// <summary>一行来源占位：名称 / 主指标、标签 / 重置时间、细进度条。</summary>
+    private static Control BuildBubbleSkeletonRow()
+    {
+        const double lineSpacing = 7;
+
+        var section = new StackPanel { Spacing = lineSpacing };
+
+        // 第一行：图标 + 服务名靠得近 → 合并一块；主指标在右侧 → 单独一块
+        section.Children.Add(SkeletonPlaceholder.Row(leftWidth: 72, rightWidth: 44, height: 10));
+
+        // 第二行：标签 + 剩余百分比 → 一块；重置时间在右侧 → 单独一块
+        section.Children.Add(SkeletonPlaceholder.Row(leftWidth: 104, rightWidth: 30, height: 7));
+
+        // 进度条占位（与 BuildBar 同为 4 高）
+        section.Children.Add(SkeletonPlaceholder.Bar());
+
+        return section;
     }
 
     /// <summary>没有可展示数据时的气泡提示内容。</summary>

@@ -1,16 +1,22 @@
 using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Layout;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Xunit;
 using AiQuotaPlugin.Providers;
 using AiQuotaPlugin.Views;
 using yopet.Sdk;
+using yopet.UI.Components;
 
 namespace yopet.Tests;
 
 /// <summary>
 /// Agent 中心（原 AgentHooksPlugin + AiQuotaPlugin + McpPlugin 合并）的入口声明回归：
-/// 同一程序集里只能有一个 IPlugin 入口、权限与平台取并集后的合并声明、MCP Api 动作齐全。
+/// 同一程序集里只能有一个 IPlugin 入口、权限与平台取并集后的合并声明、MCP Api 动作齐全；
+/// 以及额度气泡 / 统一骨架工具（SkeletonPlaceholder）的占位形态回归。
 /// </summary>
 public class AgentHubPluginTests
 {
@@ -136,6 +142,123 @@ public class AgentHubPluginTests
         Assert.Contains("¥12.34", texts);
         Assert.Contains("68%", texts);
         Assert.Contains("network down", texts);
+    }
+
+    [AvaloniaFact]
+    public void Quota_bubble_skeleton_matches_content_rows_without_avatar_and_is_not_clipped()
+    {
+        var content = QuotaCardFactory.BuildBubbleSkeleton();
+        var surface = new Border { Width = 220, Padding = new Thickness(12, 10), Child = content };
+        var window = ShowInWindow(surface, width: 300, height: 600);
+        try
+        {
+            // 结构对齐真实行但更稀疏：两行来源占位，每行 = 主行 / 副行 / 进度条 三段
+            var root = Assert.IsType<StackPanel>(content);
+            var rows = root.Children.OfType<StackPanel>().ToArray();
+            Assert.Equal(2, rows.Length);
+            Assert.All(rows, row => Assert.Equal(3, row.Children.Count));
+
+            // 真实内容没有头像，也不再退回带圆形头像的通用 Skeleton 控件
+            Assert.DoesNotContain(
+                content.GetVisualDescendants().OfType<TKCode.Arc.Skeleton>(),
+                skeleton => skeleton.IsAvatarVisible);
+
+            // 占位块不能越过内容底边（以前写死高度导致底部被裁掉）
+            AssertNoChildOverflows(content, "quota bubble");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    // ──────────────────────────────────────────────
+    //  统一骨架工具（SkeletonPlaceholder）
+    // ──────────────────────────────────────────────
+
+    public static TheoryData<string> SkeletonKinds => new() { "cards", "rows", "compact" };
+
+    [AvaloniaTheory]
+    [MemberData(nameof(SkeletonKinds))]
+    public void Skeleton_kinds_fit_their_container_without_clipping(string kind)
+    {
+        Control skeleton = kind switch
+        {
+            "cards" => SkeletonPlaceholder.Cards(86, 136),
+            "rows" => SkeletonPlaceholder.Rows(5, 34),
+            _ => SkeletonPlaceholder.CompactRows(3),
+        };
+
+        var window = ShowInWindow(skeleton);
+        try
+        {
+            AssertNoChildOverflows(skeleton, kind);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Skeleton_fixed_width_blocks_are_left_aligned_like_real_content()
+    {
+        Assert.Equal(HorizontalAlignment.Left, SkeletonPlaceholder.Block(104, 18).HorizontalAlignment);
+
+        // 卡片主指标（￥90.05 / 64% 的位置）要和标题行左侧那块对齐在同一条左边线上
+        var cards = SkeletonPlaceholder.Cards(136);
+        var window = ShowInWindow(cards);
+        try
+        {
+            var card = Assert.IsType<YopetSurface>(Assert.IsType<StackPanel>(cards).Children[0]);
+            var content = Assert.IsType<StackPanel>(card.Child);
+            var headerLeft = Assert.IsType<Border>(Assert.IsType<Grid>(content.Children[0]).Children[0]);
+            var primary = Assert.IsType<Border>(content.Children[1]);
+
+            var headerLeftX = headerLeft.TranslatePoint(new Point(0, 0), card)!.Value.X;
+            var primaryX = primary.TranslatePoint(new Point(0, 0), card)!.Value.X;
+            Assert.Equal(headerLeftX, primaryX, precision: 1);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Skeleton_row_only_splits_into_two_blocks_when_there_is_a_far_right_value()
+    {
+        Assert.Single(Assert.IsType<Grid>(SkeletonPlaceholder.Row(72)).Children);
+        Assert.Equal(2, Assert.IsType<Grid>(SkeletonPlaceholder.Row(72, 44, 10)).Children.Count);
+    }
+
+    /// <summary>把内容放进真实窗口完成一次布局（骨架类测试共用）。</summary>
+    private static Window ShowInWindow(Control content, double width = 320, double height = 800)
+    {
+        var window = new Window { Width = width, Height = height, Content = content };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        return window;
+    }
+
+    /// <summary>断言每个占位块都完整落在自己的父容器里（不越过容器底边）。</summary>
+    private static void AssertNoChildOverflows(Control root, string context)
+    {
+        foreach (var container in root.GetVisualDescendants().OfType<Control>())
+        {
+            if (container.Bounds.Height <= 0) continue;
+            if (container is not Panel && container is not Decorator) continue;
+
+            foreach (var child in container.GetVisualChildren().OfType<Control>())
+            {
+                if (child.Bounds.Height <= 0) continue;
+
+                Assert.True(
+                    child.Bounds.Bottom <= container.Bounds.Height + 0.5,
+                    $"{context}: {child.GetType().Name} bottom {child.Bounds.Bottom:0.##} exceeds {container.GetType().Name} height {container.Bounds.Height:0.##}");
+            }
+        }
     }
 
     private static IEnumerable<string?> CollectTexts(Control root)

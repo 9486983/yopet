@@ -397,13 +397,8 @@ public sealed class AgentHubView : YopetPageView
         var cards = _quotaCards;
         if (cards == null)
         {
-            _quotaSummaryBody.Children.Add(new TKCode.Arc.Skeleton
-            {
-                IsLoading = true,
-                Lines = 2,
-                IsAvatarVisible = true,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-            });
+            // 概览里是单行紧凑行（图标 + 服务名 + 主指标），没有头像：统一用骨架工具生成
+            _quotaSummaryBody.Children.Add(SkeletonPlaceholder.CompactRows(3));
             return;
         }
 
