@@ -54,15 +54,37 @@ public class ListDialogConfig
     public Func<Dictionary<string, string>, string?>? CardImageProvider { get; set; }
 
     /// <summary>
-    /// 卡片点击回调。返回 true → 关闭弹窗并返回该行数据；
-    /// 返回 false → 保持弹窗打开。
+    /// 卡片左键点击回调。返回 true → 关闭弹窗并返回该行数据；
+    /// 返回 false → 保持弹窗打开（右键点击不会触发这里）。
     /// 未设置时，点击卡片自动关闭弹窗。
     /// </summary>
     public Func<Dictionary<string, string>, Task<bool>>? OnCardClick { get; set; }
+
+    /// <summary>
+    /// 卡片右键菜单项提供者（CardGrid 模式生效）。每行调用一次；
+    /// 返回 null 或空集合则该卡片没有右键菜单。
+    /// </summary>
+    public Func<Dictionary<string, string>, IEnumerable<ListCardMenuAction>>? CardMenuProvider { get; set; }
 
     /// <summary>数据变更时触发，列表弹窗订阅后自动刷新</summary>
     public event EventHandler? DataChanged;
 
     /// <summary>通知列表弹窗数据已变更（可从任意线程调用）</summary>
     public void NotifyDataChanged() => DataChanged?.Invoke(this, EventArgs.Empty);
+}
+
+/// <summary>卡片右键菜单项 —— CardGrid 模式下右键卡片时弹出</summary>
+public class ListCardMenuAction
+{
+    /// <summary>菜单文字</summary>
+    public string Label { get; set; } = "";
+
+    /// <summary>菜单 Emoji 图标</summary>
+    public string Emoji { get; set; } = "";
+
+    /// <summary>危险操作（红字高亮，如卸载 / 删除）</summary>
+    public bool Danger { get; set; }
+
+    /// <summary>点击回调，参数为当前行数据</summary>
+    public Func<Dictionary<string, string>, Task>? Callback { get; set; }
 }

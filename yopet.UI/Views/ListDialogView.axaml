@@ -41,6 +41,7 @@
             <DataTemplate x:DataType="v:ListCardViewModel">
               <v:ListCardView Title="{Binding Title}"
                               Media="{Binding Media}"
+                              Menu="{Binding Menu}"
                               OnOpen="{Binding Open}" />
             </DataTemplate>
           </ItemsControl.ItemTemplate>

@@ -243,7 +243,6 @@ public sealed class TodoBoardView : YopetPageView
         var dateButton = new TKCode.Arc.Button
         {
             Variant = ButtonVariant.Ghost,
-            Size = ControlSize.Small,
             Height = 24,
             MinWidth = 0,
             MinHeight = 0,
@@ -551,7 +550,6 @@ public sealed class TodoBoardView : YopetPageView
         var button = new TKCode.Arc.Button
         {
             Variant = ButtonVariant.Ghost,
-            Size = ControlSize.Small,
             Content = text,
             Height = 24,
             MinWidth = 0,

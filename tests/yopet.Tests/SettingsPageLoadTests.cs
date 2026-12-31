@@ -235,10 +235,13 @@ public class SettingsPageLoadTests
         var inputs = page.GetVisualDescendants().OfType<TKCode.Arc.Input>().ToList();
         var selectHeight = selects.FirstOrDefault()?.Bounds.Height ?? 0;
         var inputHeight = inputs.FirstOrDefault()?.Bounds.Height ?? 0;
+        // 尺寸来自全局样式：要在控件还挂在窗口里时读（窗口关闭后样式值会回落到默认档）
+        var selectState = string.Join(" | ", selects.Select(sel => $"size={sel.Size},h={sel.Bounds.Height:0.#},parent={sel.Parent?.GetType().Name}"));
+        var allSelectsSmall = selects.All(sel => sel.Size == TKCode.Arc.ControlSize.Small);
 
         window.Close();
 
-        Assert.True(selects.All(sel => sel.Size == TKCode.Arc.ControlSize.Small), string.Join(" | ", selects.Select(sel => $"size={sel.Size},h={sel.Bounds.Height:0.#},parent={sel.Parent?.GetType().Name}")));
+        Assert.True(allSelectsSmall, selectState);
         // 60 = 标签行 + 34 的触发器（Arc 默认是 68）；这里只守住「确实变矮了」
         Assert.True(selectHeight is > 0 and < 66, $"下拉框高度 {selectHeight:0.#} 仍然偏大");
         if (inputs.Count > 0)

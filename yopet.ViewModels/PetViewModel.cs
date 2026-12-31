@@ -12,6 +12,8 @@ public partial class PetViewModel : ObservableObject
     private readonly IPetdexService _petdexService;
     private readonly IDispatcherService _dispatcher;
     private readonly Random _random = new();
+    /// <summary>Petdex 宠物 ID 前缀（完整 ID 形如 petdex:kirby）。</summary>
+    private const string PetdexIdPrefix = "petdex:";
     private CancellationTokenSource? _pageCts;
     private int _dragGeneration;
 
@@ -316,7 +318,7 @@ public partial class PetViewModel : ObservableObject
     /// <summary>按 petdex:xxx 格式 ID 切换到宠物</summary>
     public void ApplyPetById(string petId)
     {
-        if (!petId.StartsWith("petdex:"))
+        if (!petId.StartsWith(PetdexIdPrefix))
         {
             // 无有效 ID 时选第一个已安装宠物
             var first = PetdexPets.FirstOrDefault();
@@ -324,7 +326,7 @@ public partial class PetViewModel : ObservableObject
             return;
         }
 
-        var slug = petId["petdex:".Length..];
+        var slug = petId[PetdexIdPrefix.Length..];
         var def = _petdexService.ToPetDefinition(slug);
         if (def != null) ApplyPetDefinition(def);
     }
@@ -347,6 +349,37 @@ public partial class PetViewModel : ObservableObject
 
         _configService.Config.CurrentPetId = pet.Id;
         _configService.Config.PetName = pet.Name;
+        _configService.Save();
+    }
+
+    /// <summary>
+    /// 卸载指定宠物（petdex:xxx）并刷新已安装列表，返回是否删除了宠物文件。
+    /// 卸载的是当前宠物时切换到剩下的第一只；一只都不剩就清空显示，
+    /// 下次启动再自动选第一只可用宠物。目录删除失败时异常向上抛给调用方。
+    /// </summary>
+    public bool UninstallPet(string petId)
+    {
+        if (!petId.StartsWith(PetdexIdPrefix)) return false;
+
+        var removed = _petdexService.UninstallPet(petId[PetdexIdPrefix.Length..]);
+        if (!removed) return false;
+
+        ReloadPetdexPets();
+        if (CurrentPet?.Id != petId) return true;
+
+        var fallback = PetdexPets.FirstOrDefault();
+        if (fallback is null) ClearCurrentPet();
+        else ApplyPetDefinition(fallback);
+        return true;
+    }
+
+    private void ClearCurrentPet()
+    {
+        CurrentPet = null;
+        PetName = "";
+        SpritesheetPath = "";
+        _configService.Config.CurrentPetId = "";
+        _configService.Config.PetName = "";
         _configService.Save();
     }
 

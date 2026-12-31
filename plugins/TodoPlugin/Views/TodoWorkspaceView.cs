@@ -127,7 +127,6 @@ public sealed class TodoWorkspaceView : YopetPageView
         // 类型 / 状态筛选：默认只优先显示常见类型与待处理状态，也可切到全部或单个状态（如 Retest / Fixed）
         _typeSelect = new TKCode.Arc.Select
         {
-            Size = ControlSize.Small,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             MaxDropDownHeight = 260,
         };
@@ -143,7 +142,6 @@ public sealed class TodoWorkspaceView : YopetPageView
 
         _stateSelect = new TKCode.Arc.Select
         {
-            Size = ControlSize.Small,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             MaxDropDownHeight = 260,
         };
@@ -184,7 +182,6 @@ public sealed class TodoWorkspaceView : YopetPageView
         var clearSelection = new TKCode.Arc.Button
         {
             Variant = ButtonVariant.Ghost,
-            Size = ControlSize.Small,
             Height = 24,
             MinHeight = 0,
             Padding = new Thickness(6, 0, 6, 0),
@@ -278,7 +275,6 @@ public sealed class TodoWorkspaceView : YopetPageView
         _syncButton = new TKCode.Arc.Button
         {
             Variant = ButtonVariant.Secondary,
-            Size = ControlSize.Small,
             Height = 24,
             MinHeight = 0,
             Padding = new Thickness(8, 0, 8, 0),

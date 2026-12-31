@@ -46,7 +46,6 @@ public sealed class EmailDetailView : UserControl
         var openButton = new TKCode.Arc.Button
         {
             Variant = ButtonVariant.Secondary,
-            Size = ControlSize.Small,
             Content = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -75,7 +74,6 @@ public sealed class EmailDetailView : UserControl
             var collapseButton = new TKCode.Arc.Button
             {
                 Variant = ButtonVariant.Ghost,
-                Size = ControlSize.Small,
                 Content = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,

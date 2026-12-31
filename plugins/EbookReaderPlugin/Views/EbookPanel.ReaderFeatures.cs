@@ -511,7 +511,6 @@ public partial class EbookPanel
         var main = new TKCode.Arc.Button
         {
             Variant = ButtonVariant.Ghost,
-            Size = ControlSize.Small,
             HorizontalAlignment = HAlign.Stretch,
             HorizontalContentAlignment = HAlign.Left,
             Padding = new Thickness(8, 6),
@@ -525,7 +524,6 @@ public partial class EbookPanel
             var delete = new TKCode.Arc.Button
             {
                 Variant = ButtonVariant.Ghost,
-                Size = ControlSize.Small,
                 Width = 30,
                 Height = 30,
                 Padding = new Thickness(0),

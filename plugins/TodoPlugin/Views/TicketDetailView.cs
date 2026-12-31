@@ -50,7 +50,6 @@ public sealed class TicketDetailView : UserControl
         var openButton = new TKCode.Arc.Button
         {
             Variant = ButtonVariant.Secondary,
-            Size = ControlSize.Small,
             Content = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -79,7 +78,6 @@ public sealed class TicketDetailView : UserControl
             var collapseButton = new TKCode.Arc.Button
             {
                 Variant = ButtonVariant.Ghost,
-                Size = ControlSize.Small,
                 Content = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
@@ -362,7 +360,6 @@ public sealed class TicketDetailView : UserControl
         var open = new TKCode.Arc.Button
         {
             Variant = ButtonVariant.Ghost,
-            Size = ControlSize.Small,
             Height = 24,
             MinHeight = 0,
             Padding = new Thickness(6, 0, 6, 0),

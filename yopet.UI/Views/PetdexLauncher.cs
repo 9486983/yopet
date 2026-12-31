@@ -5,7 +5,7 @@ using yopet.ViewModels;
 namespace yopet.Views;
 
 /// <summary>
-/// 宠物图鉴入口：列出 Petdex 已安装宠物、切换宠物；工具栏支持通过 npx 安装新宠物。
+/// 宠物图鉴入口：列出 Petdex 已安装宠物，左键切换、右键卸载；工具栏可在弹窗内输入名字安装新宠物。
 /// 从 PetWindow.axaml.cs 抽出的独立流程（弹窗 + 外部进程调用），和宠物窗口本身的生命周期无关。
 /// </summary>
 public static class PetdexLauncher
@@ -14,57 +14,27 @@ public static class PetdexLauncher
 
     public static async Task OpenAsync(Window owner, PetViewModel vm)
     {
-        vm.ReloadPetdexPets();
-        var pets = vm.PetdexPets;
-
-        // 确保缩略图已生成
-        foreach (var pet in pets)
-            ThumbnailCache.EnsureThumbnail(pet);
-
-        var items = pets.Select(p => new Dictionary<string, string>
-        {
-            ["id"] = p.Id,
-            ["name"] = p.Name,
-            ["thumb_path"] = ThumbnailCache.GetThumbPath(p.Id),
-        }).ToList();
-
         var config = new ListDialogConfig
         {
             LayoutMode = ListDialogLayoutMode.CardGrid,
             Width = 300,
             Title = T("Localization.Petdex.Title"),
             Emoji = "🎮",
+            EmptyTitle = T("Localization.Petdex.NoPets"),
+            EmptyDescription = T("Localization.Petdex.Hint"),
             CardTextKey = "name",
             CardFallbackEmoji = "🎮",
             CardImageProvider = row => row.GetValueOrDefault("thumb_path"),
-            Items = items,
+            // 每次刷新都重新扫描磁盘：安装 / 卸载后 NotifyDataChanged 直接拿到最新列表
+            DataSource = () => Task.FromResult(BuildRows(vm)),
+            OnCardClick = row => Task.FromResult(SwitchPet(vm, row)),
         };
-
-        config.ToolbarActions.Add(new ListToolbarAction
-        {
-            Emoji = "⏬",
-            Label = T("Localization.Petdex.Install"),
-            IsPrimary = true,
-            Callback = async () =>
-            {
-                var petName = await InputDialog.ShowAsync(owner,
-                    T("Localization.Petdex.InstallPetTitle"),
-                    T("Localization.Petdex.InstallPetPlaceholder"));
-                if (string.IsNullOrEmpty(petName)) return;
-                await InstallPetAsync(owner, vm, petName, config);
-            },
-        });
+        config.ToolbarActions.Add(BuildInstallAction(vm, config));
+        config.CardMenuProvider = _ => BuildCardMenu(owner, vm, config);
 
         try
         {
-            var selected = await ListDialog.ShowAsync(owner, config);
-            if (selected != null && selected.TryGetValue("id", out var petId))
-            {
-                // 确保弹窗完全关闭后再切换宠物
-                await Task.Delay(50);
-                vm.ApplyPetById(petId);
-                vm.ShowReaction("✨");
-            }
+            await ListDialog.ShowAsync(owner, config);
         }
         catch (Exception ex)
         {
@@ -72,8 +42,92 @@ public static class PetdexLauncher
         }
     }
 
-    private static async Task InstallPetAsync(
-        Window owner, PetViewModel vm, string petName, ListDialogConfig config)
+    /// <summary>扫描已安装宠物并生成卡片行（顺带补齐缩略图）。</summary>
+    private static List<Dictionary<string, string>> BuildRows(PetViewModel vm)
+    {
+        vm.ReloadPetdexPets();
+        return vm.PetdexPets.Select(pet =>
+        {
+            ThumbnailCache.EnsureThumbnail(pet);
+            return new Dictionary<string, string>
+            {
+                ["id"] = pet.Id,
+                ["name"] = pet.Name,
+                ["thumb_path"] = ThumbnailCache.GetThumbPath(pet.Id),
+            };
+        }).ToList();
+    }
+
+    /// <summary>左键点卡片只切换宠物，图鉴窗口保持打开（返回 false 不关窗），方便连续挑选。</summary>
+    private static bool SwitchPet(PetViewModel vm, Dictionary<string, string> row)
+    {
+        if (!row.TryGetValue("id", out var petId)) return false;
+
+        vm.ApplyPetById(petId);
+        vm.ShowReaction("✨");
+        return false;
+    }
+
+    /// <summary>安装按钮：点一下在弹窗内部展开输入栏（不另开窗口），确认后走 npx petdex install。</summary>
+    private static ListToolbarAction BuildInstallAction(PetViewModel vm, ListDialogConfig config) =>
+        new()
+        {
+            Emoji = "⏬",
+            Label = T("Localization.Petdex.Install"),
+            IsPrimary = true,
+            Type = ListToolbarActionType.InlineInput,
+            InlineInput = new ListInlineInput
+            {
+                Label = T("Localization.Petdex.InstallPetTitle"),
+                Placeholder = T("Localization.Petdex.InstallPetPlaceholder"),
+                Submit = petName => InstallPetAsync(vm, config, petName),
+            },
+        };
+
+    private static IEnumerable<ListCardMenuAction> BuildCardMenu(
+        Window owner, PetViewModel vm, ListDialogConfig config) =>
+    [
+        new ListCardMenuAction
+        {
+            Label = T("Localization.Petdex.Uninstall"),
+            Emoji = "🗑️",
+            Danger = true,
+            Callback = clickedRow => UninstallPetAsync(owner, vm, clickedRow, config),
+        },
+    ];
+
+    /// <summary>
+    /// 右键卸载：确认后删除本地宠物目录并刷新列表；删的是当前宠物时由 VM 切到剩下的第一只。
+    /// 目录删除的 IO 失败在这里转成气泡提示，不让异常逃出回调。
+    /// </summary>
+    private static async Task UninstallPetAsync(
+        Window owner, PetViewModel vm, Dictionary<string, string> row, ListDialogConfig config)
+    {
+        var petId = row.GetValueOrDefault("id", "");
+        if (petId.Length == 0) return;
+        var petName = row.GetValueOrDefault("name", petId);
+
+        var confirmed = await ConfirmDialog.ShowAsync(owner,
+            T("Localization.Petdex.UninstallTitle"),
+            string.Format(T("Localization.Petdex.UninstallConfirm"), petName));
+        if (!confirmed) return;
+
+        try
+        {
+            if (!vm.UninstallPet(petId)) return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            vm.ShowFileDropInfo(T("Localization.Petdex.UninstallFailedTitle"), ex.Message);
+            return;
+        }
+
+        config.NotifyDataChanged();
+        vm.ShowFileDropInfo(T("Localization.Petdex.UninstalledTitle"),
+            string.Format(T("Localization.Petdex.Uninstalled"), petName));
+    }
+
+    private static async Task InstallPetAsync(PetViewModel vm, ListDialogConfig config, string petName)
     {
         var output = new System.Text.StringBuilder();
 
@@ -111,7 +165,6 @@ public static class PetdexLauncher
         {
             vm.ShowFileDropInfo(T("Localization.PetWindow.InstalledTitle"),
                 string.Format(T("Localization.PetWindow.Installed"), petName));
-            vm.ReloadPetdexPets();
             config.NotifyDataChanged();
         }
         else

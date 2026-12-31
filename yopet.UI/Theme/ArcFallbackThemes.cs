@@ -10,7 +10,6 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using TKCode.Arc;
 using TKCode.Arc.DesignTokens;
-using yopet.UI.Components;
 
 namespace yopet.UI.Theme;
 
@@ -33,43 +32,28 @@ public static class ArcFallbackThemes
         application.Resources[typeof(ScrollBar)] = BuildScrollBarTheme();
         application.Resources[typeof(Separator)] = BuildSeparatorTheme();
 
-        InstallDialogDensity(application);
+        InstallMiniControlSize(application);
     }
 
     /// <summary>
-    /// 弹窗里的表单控件用紧凑尺寸。Arc 的默认尺寸是按全屏页面设计的，
-    /// 放进 300 宽的弹窗里，文本框/下拉框比标题还高。
-    /// 这里用控件自带的 <c>Size</c>/<c>Height</c>/<c>FontSize</c>，**不用整体缩放变换** ——
-    /// 变换会把 overlay 层的下拉列表和触发器错位，表现为列表底部被裁掉。
+    /// 全局控件统一用最小档（Arc 的 <c>ControlSize.Small</c>）：
+    /// 按钮、下拉框、输入框、数字框、多行框都在这里一次设定，单个控件上不再写 <c>Size</c>。
+    /// 控件自带的紧凑档，**不要直接改 Height** —— 表单控件的标签是模板内部的一部分，
+    /// 写死高度会把标签压到框上（实测重叠）。
     /// </summary>
-    private static void InstallDialogDensity(Application application)
+    private static void InstallMiniControlSize(Application application)
     {
-        application.Styles.Add(DialogStyle<TKCode.Arc.Select>(
-            x => x.OfType<YopetDialogCard>().Descendant().OfType<TKCode.Arc.Select>(),
-            (TKCode.Arc.Select.SizeProperty, TKCode.Arc.ControlSize.Small)));
-
-        // 输入框/数字框/多行框都继承 Arc 的 Size —— 用它自带的紧凑档，
-        // **不要直接改 Height**：这些控件的标签是模板内部的一部分，写死高度会把标签压到框上（实测重叠）。
-        application.Styles.Add(DialogStyle<TKCode.Arc.Input>(
-            x => x.OfType<YopetDialogCard>().Descendant().OfType<TKCode.Arc.Input>(),
-            (TKCode.Arc.Input.SizeProperty, TKCode.Arc.ControlSize.Small)));
-
-        application.Styles.Add(DialogStyle<TKCode.Arc.NumberField>(
-            x => x.OfType<YopetDialogCard>().Descendant().OfType<TKCode.Arc.NumberField>(),
-            (TKCode.Arc.NumberField.SizeProperty, TKCode.Arc.ControlSize.Small)));
-
-        application.Styles.Add(DialogStyle<TKCode.Arc.Textarea>(
-            x => x.OfType<YopetDialogCard>().Descendant().OfType<TKCode.Arc.Textarea>(),
-            (TKCode.Arc.Textarea.SizeProperty, TKCode.Arc.ControlSize.Small)));
+        application.Styles.Add(SizeStyle(x => x.OfType<TKCode.Arc.Button>(), TKCode.Arc.Button.SizeProperty));
+        application.Styles.Add(SizeStyle(x => x.OfType<TKCode.Arc.Select>(), TKCode.Arc.Select.SizeProperty));
+        application.Styles.Add(SizeStyle(x => x.OfType<TKCode.Arc.Input>(), TKCode.Arc.Input.SizeProperty));
+        application.Styles.Add(SizeStyle(x => x.OfType<TKCode.Arc.NumberField>(), TKCode.Arc.NumberField.SizeProperty));
+        application.Styles.Add(SizeStyle(x => x.OfType<TKCode.Arc.Textarea>(), TKCode.Arc.Textarea.SizeProperty));
     }
 
-    private static Style DialogStyle<T>(
-        Func<Selector?, Selector> selector,
-        params (AvaloniaProperty Property, object Value)[] setters) where T : Control
+    private static Style SizeStyle(Func<Selector?, Selector> selector, AvaloniaProperty sizeProperty)
     {
         var style = new Style(selector);
-        foreach (var (property, value) in setters)
-            style.Setters.Add(new Setter(property, value));
+        style.Setters.Add(new Setter(sizeProperty, ControlSize.Small));
         return style;
     }
 

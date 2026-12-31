@@ -104,11 +104,17 @@
       "InstallPetTitle": "Install Pet",
       "InstallPetPlaceholder": "Pet name...",
       "InstallPlaceholder": "npx petdex install <pet-name>",
+      "Uninstall": "Uninstall Pet",
+      "UninstallTitle": "Uninstall Pet",
+      "UninstallConfirm": "Uninstall \"{0}\"? Its files will be deleted from this machine.",
+      "UninstalledTitle": "👋 Uninstalled",
+      "Uninstalled": "\"{0}\" walked away reluctantly…",
+      "UninstallFailedTitle": "❌ Uninstall failed",
       "NoPets": "No pets yet",
-      "Hint": "💡 Click to pick one · type a name above to install a new pet"
+      "Hint": "Left-click to switch · right-click to uninstall · install a new pet from the top right"
     },
     "Dialogs": {
-      "Confirm": "✅ OK",
+      "Confirm": "OK",
       "Cancel": "Cancel",
       "Save": "💾 Save",
       "CronEveryMinute": "Every minute",

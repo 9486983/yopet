@@ -9,4 +9,7 @@ public interface IPetdexService
     PetdexManifest? LoadManifest(string petId);
     string? GetSpritesheetPath(string petId);
     PetDefinition? ToPetDefinition(string petId);
+
+    /// <summary>卸载宠物：删除各根目录下该宠物的目录。返回是否真的删除了内容。</summary>
+    bool UninstallPet(string petId);
 }

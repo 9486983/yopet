@@ -1,0 +1,16 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             x:Class="yopet.Views.ListPromptView"
+             x:CompileBindings="False">
+
+  <!-- 列表弹窗的悬浮输入栏：由 ListDialog 放进 Arc Popover，画在窗口悬浮层、不占弹窗布局 -->
+  <!-- 宽 220：加上 Popover 表面内边距后仍比弹窗窄一圈，右对齐悬浮时左侧留得出呼吸空间 -->
+  <StackPanel Width="220" Spacing="8">
+    <arc:Input Name="ValueInput" />
+    <StackPanel Name="ActionsPanel"
+                Orientation="Horizontal"
+                Spacing="8"
+                HorizontalAlignment="Right" />
+  </StackPanel>
+</UserControl>

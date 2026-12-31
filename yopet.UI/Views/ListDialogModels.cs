@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
+using TKCode.Arc;
 using TKCode.Arc.Icons.Lucide;
 
 namespace yopet.Views;
@@ -25,6 +26,9 @@ public sealed class ListCardViewModel(string title, Action open)
     public string Title { get; } = title;
     public Action Open { get; } = open;
     public Control? Media { get; init; }
+
+    /// <summary>右键菜单（Arc 菜单表面），null 表示该卡片没有右键菜单。</summary>
+    public MenuSurface? Menu { get; init; }
 }
 
 /// <summary>

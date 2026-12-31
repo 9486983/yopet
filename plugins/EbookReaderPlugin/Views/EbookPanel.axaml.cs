@@ -370,7 +370,6 @@ public partial class EbookPanel : yopet.UI.Components.YopetPageView
         var button = new TKCode.Arc.Button
         {
             Variant = TKCode.Arc.ButtonVariant.Ghost,
-            Size = ControlSize.Small,
             Width = 24,
             Height = 24,
             MinWidth = 0,

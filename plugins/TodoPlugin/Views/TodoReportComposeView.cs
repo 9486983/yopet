@@ -165,7 +165,6 @@ public sealed class TodoReportComposeView : YopetPageView
         var fill = new TKCode.Arc.Button
         {
             Variant = ButtonVariant.Ghost,
-            Size = ControlSize.Small,
             Height = 22,
             MinHeight = 0,
             Padding = new Thickness(6, 0, 6, 0),

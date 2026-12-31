@@ -104,11 +104,17 @@
       "InstallPetTitle": "安装宠物",
       "InstallPetPlaceholder": "宠物名...",
       "InstallPlaceholder": "npx petdex install <宠物名>",
+      "Uninstall": "卸载宠物",
+      "UninstallTitle": "卸载宠物",
+      "UninstallConfirm": "确定卸载「{0}」吗？本机的宠物文件会被删除。",
+      "UninstalledTitle": "👋 已卸载",
+      "Uninstalled": "「{0}」依依不舍地走开了…",
+      "UninstallFailedTitle": "❌ 卸载失败",
       "NoPets": "还没有装宠物哦",
-      "Hint": "💡 点一下就能选 · 在上面输入名字就能装新宠物"
+      "Hint": "左键点卡片切换 · 右键可卸载 · 右上角可安装新宠物"
     },
     "Dialogs": {
-      "Confirm": "✅ 确定",
+      "Confirm": "确定",
       "Cancel": "取消",
       "Save": "💾 保存",
       "CronEveryMinute": "每分钟",

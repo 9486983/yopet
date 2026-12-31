@@ -123,37 +123,69 @@ public static class ListDialog
         var label = YopetIcons.DisplayText(action.Label);
 
         if (action.Type == ListToolbarActionType.Dropdown && action.Children is { Count: > 0 })
-        {
-            var menu = new TKCode.Arc.DropdownMenu
-            {
-                Label = "",
-                Icon = Lucide.Geometry(kind),
-            };
-            ToolTip.SetTip(menu, label);
-            foreach (var child in action.Children)
-            {
-                var entry = new TKCode.Arc.MenuEntry
-                {
-                    Header = YopetIcons.DisplayText(child.Label),
-                    Icon = YopetIcons.Create(
-                        YopetIcons.Resolve(child.Emoji, LucideIconKind.Zap),
-                        16),
-                };
-                entry.Click += async (_, _) =>
-                    await PluginCallbacks.RunAsync(child.Callback, child.Label);
-                menu.Items.Add(entry);
-            }
-            return menu;
-        }
+            return BuildToolbarDropdown(action, kind, label);
 
-        // 标题行按钮统一 24×24 方形 Ghost，文字进 tooltip（和其他页面的标题行一致）
+        var button = CreateHeaderIconButton(kind, label);
+
+        if (action.Type == ListToolbarActionType.InlineInput && action.InlineInput is { Submit: not null } input)
+            AttachInlinePrompt(button, input);
+        else
+            button.Click += async (_, _) =>
+                await PluginCallbacks.RunAsync(action.Callback, action.Label);
+        return button;
+    }
+
+    /// <summary>
+    /// 给工具栏按钮挂一个悬浮输入栏（Arc Popover，画在窗口悬浮层上，不占弹窗任何布局）：
+    /// 点按钮展开，回车 / 确定提交，取消 / Esc / 点外面收起。
+    /// </summary>
+    private static void AttachInlinePrompt(TKCode.Arc.Button button, ListInlineInput input)
+    {
+        var prompt = new ListPromptView(input);
+        var popover = new TKCode.Arc.Popover
+        {
+            Placement = TKCode.Arc.PopoverPlacement.Bottom,
+            Alignment = TKCode.Arc.PopoverAlignment.End,
+            Content = prompt,
+        };
+        prompt.Finished += popover.Close;
+        popover.Opened += (_, _) => prompt.Reset();
+        TKCode.Arc.Popover.SetAttach(button, popover);
+    }
+
+    private static Control BuildToolbarDropdown(ListToolbarAction action, LucideIconKind kind, string label)
+    {
+        var menu = new TKCode.Arc.DropdownMenu
+        {
+            Label = "",
+            Icon = Lucide.Geometry(kind),
+        };
+        ToolTip.SetTip(menu, label);
+        foreach (var child in action.Children ?? [])
+        {
+            var entry = new TKCode.Arc.MenuEntry
+            {
+                Header = YopetIcons.DisplayText(child.Label),
+                Icon = YopetIcons.Create(
+                    YopetIcons.Resolve(child.Emoji, LucideIconKind.Zap),
+                    16),
+            };
+            entry.Click += async (_, _) =>
+                await PluginCallbacks.RunAsync(child.Callback, child.Label);
+            menu.Items.Add(entry);
+        }
+        return menu;
+    }
+
+    /// <summary>标题行图标按钮：统一 24×24 方形 Ghost，文字进 tooltip（和其他页面的标题行一致）。</summary>
+    private static TKCode.Arc.Button CreateHeaderIconButton(LucideIconKind kind, string label)
+    {
         var icon = new LucideIcon { Kind = kind, Size = 13 };
         ArcTokens.Bind(icon, ArcGlyph.ForegroundProperty, ArcDesignTokenKind.TextSecondary);
 
         var button = new TKCode.Arc.Button
         {
             Variant = ButtonVariant.Ghost,
-            Size = ControlSize.Small,
             Content = icon,
             Width = 24,
             Height = 24,
@@ -163,8 +195,6 @@ public static class ListDialog
             CornerRadius = new CornerRadius(12),
         };
         ToolTip.SetTip(button, label);
-        button.Click += async (_, _) =>
-            await PluginCallbacks.RunAsync(action.Callback, action.Label);
         return button;
     }
 
@@ -250,7 +280,6 @@ public static class ListDialog
             var iconButton = new TKCode.Arc.Button
             {
                 Variant = ButtonVariant.Ghost,
-                Size = ControlSize.Small,
                 Content = YopetIcons.Create(kind, 14),
                 Width = 28,
                 Height = 28,
@@ -325,8 +354,32 @@ public static class ListDialog
             })
             {
                 Media = media,
+                Menu = BuildCardMenu(config, row),
             };
         }
+    }
+
+    /// <summary>按配置为卡片构造右键菜单；没有菜单项时返回 null（不挂右键菜单）。</summary>
+    private static TKCode.Arc.MenuSurface? BuildCardMenu(ListDialogConfig config, Dictionary<string, string> row)
+    {
+        var actions = config.CardMenuProvider?.Invoke(row);
+        if (actions is null) return null;
+
+        var surface = new TKCode.Arc.MenuSurface { Variant = TKCode.Arc.MenuSurfaceVariant.Context };
+        foreach (var action in actions)
+        {
+            var entry = new TKCode.Arc.MenuEntry
+            {
+                Header = YopetIcons.DisplayText(action.Label),
+                Icon = YopetIcons.Create(action.Emoji, 16),
+                IsDestructive = action.Danger,
+            };
+            entry.Click += async (_, _) =>
+                await PluginCallbacks.RunAsync(
+                    action.Callback is null ? null : () => action.Callback(row), action.Label);
+            surface.Items.Add(entry);
+        }
+        return surface.Items.Count > 0 ? surface : null;
     }
 
     private static async Task OpenCardAsync(

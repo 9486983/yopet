@@ -169,7 +169,6 @@ public class YopetPageView : UserControl, IDialogPage
         var button = new TKCode.Arc.Button
         {
             Variant = ButtonVariant.Ghost,
-            Size = ControlSize.Small,
             Content = icon,
             Width = IconButtonSize,
             Height = IconButtonSize,
