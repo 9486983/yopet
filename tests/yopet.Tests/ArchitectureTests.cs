@@ -124,7 +124,7 @@ public class ArchitectureTests
     public void Host_paths_are_centralized_in_AppPaths()
     {
         Assert.EndsWith(Path.Combine("yopet", "config.json"), AppPaths.ConfigFile);
-        Assert.EndsWith(Path.Combine("yopet", "logs"), AppPaths.LogsDirectory);
+        Assert.Equal(Path.Combine(AppContext.BaseDirectory, "plugins", "logs"), AppPaths.LogsDirectory);
         Assert.EndsWith("plugins", AppPaths.PluginDirectory);
 
         var hostRoots = new[]

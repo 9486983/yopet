@@ -20,8 +20,12 @@ public static class AppPaths
     public static string ConfigFile { get; } =
         Path.Combine(ConfigDirectory, "config.json");
 
+    /// <summary>
+    /// 日志写在安装目录的 <c>plugins/logs</c>（和旧行为一致，方便直接翻）；
+    /// 安装目录不可写时由 <see cref="Logging.LoggerService"/> 回退到临时目录。
+    /// </summary>
     public static string LogsDirectory { get; } =
-        Path.Combine(UserDataDirectory, "logs");
+        Path.Combine(AppContext.BaseDirectory, "plugins", "logs");
 
     public static string StartupLogFile { get; } =
         Path.Combine(UserDataDirectory, "startup.log");

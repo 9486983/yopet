@@ -9,8 +9,8 @@ namespace yopet.Services.DependencyInjection;
 internal static class BuiltInServiceFactories
 {
     /// <summary>
-    /// 宿主默认日志：写到用户数据目录（安装目录如 Program Files 通常不可写，
-    /// 之前写 plugins/logs 会导致装到 Program Files 后日志静默失效）。
+    /// 宿主默认日志：写到安装目录的 plugins/logs；安装目录不可写（如装在 Program Files）时
+    /// 由 <see cref="LoggerService"/> 自动回退到临时目录，不会静默丢日志。
     /// </summary>
     [AutoRegisterFactory(typeof(IPluginLogger))]
     public static IPluginLogger CreateHostLogger() => new PluginLogger(
