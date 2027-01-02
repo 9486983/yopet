@@ -44,6 +44,29 @@ internal static class BluetoothAudio
     /// </summary>
     public static ulong FindPairedAddressByModel(ushort modelId)
     {
+        var map = GetModelAddressMap();
+        return map.TryGetValue(modelId, out var addresses) && addresses.Count > 0
+            ? addresses[0]
+            : 0;
+    }
+
+    /// <summary>系统里已配对的 AirPods / Beats（型号 ID + 经典地址），来自 PnP 实例名；用于常驻跟踪连接状态。</summary>
+    public static IReadOnlyList<(ushort ModelId, ulong Address)> FindPairedAirPods()
+    {
+        var result = new List<(ushort, ulong)>();
+        foreach (var (modelId, addresses) in GetModelAddressMap())
+        {
+            if (!AirPodsProtocol.IsKnownModel(modelId))
+                continue;
+            foreach (var address in addresses)
+                result.Add((modelId, address));
+        }
+        return result;
+    }
+
+    /// <summary>PnP 里 Apple 设备的「型号 ID → 经典地址」映射（带缓存，返回副本）。</summary>
+    private static Dictionary<ushort, List<ulong>> GetModelAddressMap()
+    {
         lock (ModelCacheLock)
         {
             var now = Environment.TickCount64;
@@ -53,9 +76,10 @@ internal static class BluetoothAudio
                 _modelAddressCacheAt = now;
             }
 
-            return _modelAddressCache.TryGetValue(modelId, out var addresses) && addresses.Count > 0
-                ? addresses[0]
-                : 0;
+            var copy = new Dictionary<ushort, List<ulong>>(_modelAddressCache.Count);
+            foreach (var (modelId, addresses) in _modelAddressCache)
+                copy[modelId] = new List<ulong>(addresses);
+            return copy;
         }
     }
 
@@ -120,6 +144,46 @@ internal static class BluetoothAudio
     {
         var container = await FindContainerIdAsync(address).ConfigureAwait(false);
         return container is { } id && ReconnectByContainer(id);
+    }
+
+    /// <summary>
+    /// 这副耳机的音频输出（A2DP）端点现在是不是就绪（ACTIVE，系统能往它放声音）。
+    /// 免提电话（HFP）端点不算；找不到对应端点（还没被系统创建出来）返回 false。
+    /// </summary>
+    public static async Task<bool> IsAudioEndpointActiveAsync(ulong address)
+    {
+        var container = await FindContainerIdAsync(address).ConfigureAwait(false);
+        if (container is not { } containerId)
+            return false;
+
+        try
+        {
+            var enumerator = CreateEnumerator();
+            enumerator.EnumAudioEndpoints(0 /*eRender*/, 0x1 | 0x2 | 0x4 | 0x8, out var collection);
+            collection.GetCount(out var count);
+
+            for (uint i = 0; i < count; i++)
+            {
+                collection.Item(i, out var endpoint);
+                if (TryGetContainerId(endpoint) != containerId)
+                    continue;
+
+                var filterId = TryGetFilterId(endpoint);
+                if (string.IsNullOrEmpty(filterId)
+                    || filterId.StartsWith("BTHHFENUM", StringComparison.OrdinalIgnoreCase))
+                    continue; // 免提电话（HFP）端点不算，要的是放音乐的 A2DP 端点
+
+                endpoint.GetState(out var state);
+                if (state == 1 /*DEVICE_STATE_ACTIVE*/)
+                    return true;
+            }
+        }
+        catch (COMException)
+        {
+            // 查不到就当没就绪
+        }
+
+        return false;
     }
 
     /// <summary>已配对设备的容器 ID（拿来和音频端点的容器 ID 对上号）。</summary>

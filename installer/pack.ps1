@@ -134,9 +134,17 @@ foreach ($proj in $projFiles) {
     if ($LASTEXITCODE -ne 0) { throw "Plugin $($proj.BaseName) build failed" }
 
     # 绝大多数插件是 net10.0，个别插件（AirPodsPlugin 用 WinRT 监听蓝牙）是 net10.0-windows10.0.x：
-    # 直接取 bin/<Configuration> 下唯一的 TFM 目录，不写死 net10.0
-    $binDir = Get-ChildItem -Path (Join-Path $proj.Directory.FullName "bin\$Configuration") -Directory -ErrorAction SilentlyContinue |
-        Select-Object -First 1 -ExpandProperty FullName
+    # 按 csproj 里声明的 TargetFramework 找输出目录 —— 不能随便取 bin 下第一个目录：
+    # 换过 TFM 的工程 bin 里会残留旧 TFM 目录（比如旧的 net10.0），会挑到旧 dll 打进安装包
+    $tfm = ([xml](Get-Content $proj.FullName -Raw)).Project.PropertyGroup.TargetFramework |
+        Where-Object { $_ } | Select-Object -First 1
+    if ($tfm) { $tfm = $tfm.Trim() }
+    $binDir = if ($tfm) { Join-Path $proj.Directory.FullName "bin\$Configuration\$tfm" } else { $null }
+    if (-not $binDir -or -not (Test-Path $binDir)) {
+        # 回退：bin/<Configuration> 下最新的 TFM 目录
+        $binDir = Get-ChildItem -Path (Join-Path $proj.Directory.FullName "bin\$Configuration") -Directory -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+    }
     if (-not $binDir -or -not (Test-Path $binDir)) { throw "Plugin $($proj.BaseName) output not found under bin\$Configuration" }
 
     $pluginAssembly = Join-Path $binDir "$($proj.BaseName).dll"

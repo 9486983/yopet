@@ -15,6 +15,9 @@ public sealed class AirPodsPlugin : PluginBase
     private const string KeyName = "airpods_name";
     private const string KeyDuration = "airpods_duration";
     private const string KeyRssi = "airpods_rssi";
+    private const string KeyClickPage = "airpods_click_page";
+    private const string KeyAutoDisconnect = "airpods_auto_disconnect";
+    private const string KeyAudioNudge = "airpods_audio_nudge";
 
     /// <summary>连续没有广播超过这么久，就认为上一轮开盖已结束（下一次广播算新的一次开盖）。</summary>
     private const int SessionGapSeconds = 20;
@@ -28,6 +31,9 @@ public sealed class AirPodsPlugin : PluginBase
     /// <summary>点了「断开连接」后，最多等这么久看系统有没有把耳机断开。</summary>
     private static readonly TimeSpan DisconnectWaitTimeout = TimeSpan.FromSeconds(4);
 
+    /// <summary>放回仓合盖后等这么久才自动断开（给「合上又马上开盖」留一点反悔时间）。</summary>
+    private static readonly TimeSpan AutoDisconnectDelay = TimeSpan.FromMilliseconds(1200);
+
     private const string FindMySuffix = " - Find My";
 
     /// <summary>调试预览用的假地址（真地址是 48 位，不会撞上）。</summary>
@@ -39,8 +45,19 @@ public sealed class AirPodsPlugin : PluginBase
     private IPluginHost? _host;
     private AdvertisementWatcher? _watcher;
 
-    // 连接状态实时监听（跟着当前弹窗的那副耳机走）与「等连上 / 等断开」的信号
-    private BluetoothConnectionMonitor? _monitor;
+    // 插件级：哪几副 AirPods 现在连着电脑（常驻监听，不跟着弹窗开关）
+    private AirPodsConnectionTracker? _tracker;
+
+    // 自动断开的自增令牌：任何「开盖 / 取出耳机」的广播都会自增它，作废还没执行的自动断开
+    private int _autoDisconnectSeq;
+
+    // 每次「已连接」自增：旧的「等音频端点就绪」观察循环看到它变了就退出
+    private int _connectSessionSeq;
+    // 本轮连接后是否已经看到「耳机取出」（取出之后才去催音频端点），以及取出的时刻（Tick）
+    private volatile bool _budsTakenOut;
+    private long _budsTakenOutAt;
+
+    // 「等连上 / 等断开」的信号（点了按钮之后等状态事件）
     private TaskCompletionSource<bool>? _connectWait;
     private TaskCompletionSource<bool>? _disconnectWait;
 
@@ -57,9 +74,14 @@ public sealed class AirPodsPlugin : PluginBase
 
     // ── 弹窗状态（UI 线程读写） ──
     private AirPodsBubbleCard? _card;
+    private ulong _cardAddress;               // 当前页面属于哪副耳机
     private bool _popupLive;
     private DateTime _shownAt = DateTime.MinValue;
+    private DateTime? _clickDismissAt;        // 单击打开的页面：到这个时刻自动收起（广播只刷数据，不续命）
     private string _lastLoggedSummary = "";
+
+    // 每副耳机最近一次广播的状态（单击宠物弹页面时用；也用于「开机就连着、没开过盖」之外的情况）
+    private readonly Dictionary<ulong, AirPodsViewState> _lastViews = new();
 
     // 系统里已配对蓝牙设备的名字（用来取耳机的真实名字）；地址 → 名字的映射用来在一对多副耳机时区分是哪一副
     private readonly List<string> _pairedNames = new();
@@ -101,6 +123,21 @@ public sealed class AirPodsPlugin : PluginBase
     }
 
     private string ConfiguredName => GetConfig(KeyName)?.Trim() ?? "";
+
+    /// <summary>已连接时，单击宠物弹出 AirPods 页面。</summary>
+    private bool IsClickPageEnabled =>
+        !string.Equals(GetConfig(KeyClickPage)?.Trim(), "false", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>耳机放回仓并合盖后，自动让电脑断开（声音立刻切回其他音响）。</summary>
+    private bool IsAutoDisconnectEnabled =>
+        !string.Equals(GetConfig(KeyAutoDisconnect)?.Trim(), "false", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>连上后催音频端点早点就绪（让声音尽快切到耳机）。</summary>
+    private bool IsAudioNudgeEnabled =>
+        !string.Equals(GetConfig(KeyAudioNudge)?.Trim(), "false", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>耳机取出后等这么久才催音频端点：给「戴上耳机」留时间，避免刚切过去又因入耳检测再折腾一次链路。</summary>
+    private const int AudioNudgeSettleMs = 2500;
 
     // ── 生命周期 ──
 
@@ -153,6 +190,30 @@ public sealed class AirPodsPlugin : PluginBase
                     MaxValue = -30,
                     Description = "低于该强度的广播会被忽略，避免被旁边别人的耳机误触发；数值越大越严格",
                 },
+                new()
+                {
+                    Key = KeyClickPage,
+                    Label = "已连接时单击宠物显示页面",
+                    Type = PluginConfigFieldType.Boolean,
+                    DefaultValue = "true",
+                    Description = "AirPods 连着电脑时，单击宠物弹出 AirPods 电量页面（按「收起等待时间」自动收起）；没连接时单击照常",
+                },
+                new()
+                {
+                    Key = KeyAutoDisconnect,
+                    Label = "放回仓合盖后立刻断开",
+                    Type = PluginConfigFieldType.Boolean,
+                    DefaultValue = "true",
+                    Description = "耳机放回仓并合上盖子后，马上让电脑断开蓝牙（不用等耳机自己慢慢断），声音立刻切回其他音响",
+                },
+                new()
+                {
+                    Key = KeyAudioNudge,
+                    Label = "连上后催音频端点就绪",
+                    Type = PluginConfigFieldType.Boolean,
+                    DefaultValue = "true",
+                    Description = "蓝牙连上后主动催 Windows 把耳机音频端点早点建好，声音就能更快切到耳机",
+                },
             },
         }, Name);
 
@@ -183,6 +244,15 @@ public sealed class AirPodsPlugin : PluginBase
         if (IsEnabled)
             _watcher.Start();
 
+        // 插件级连接状态跟踪：已配对的 AirPods 全部挂上监听（之后广播里见到的地址也会补挂）
+        _tracker = new AirPodsConnectionTracker();
+        _tracker.Changed += OnTrackedConnectionChanged;
+        foreach (var (_, address) in BluetoothAudio.FindPairedAirPods())
+            _tracker.Track(address);
+
+        // 「已连接时单击宠物弹 AirPods 页面」：认领型处理器 —— 已连接就接管这次单击，没连接返回 false 让别人照常响应
+        Events.RegisterClaim(EventNames.PetClicked, ClaimPetClick);
+
         Logger.Info("AirPods 开盖弹窗已加载");
     }
 
@@ -193,8 +263,8 @@ public sealed class AirPodsPlugin : PluginBase
 
         _watcher?.Dispose();
         _watcher = null;
-        _monitor?.Dispose();
-        _monitor = null;
+        _tracker?.Dispose();
+        _tracker = null;
         _connectWait = null;
         _disconnectWait = null;
         _card = null;
@@ -236,6 +306,8 @@ public sealed class AirPodsPlugin : PluginBase
             return;
 
         bool trigger;
+        bool inCaseClosed = false;
+        bool lidJustClosed = false;
         AirPodsViewState view;
 
         lock (_stateLock)
@@ -259,11 +331,15 @@ public sealed class AirPodsPlugin : PluginBase
 
             if (adv.HasCase)
             {
-                if (adv.BothInCase && !adv.LidOpened)
+                inCaseClosed = adv.BothInCase && !adv.LidOpened;
+                if (inCaseClosed)
                 {
                     // 看到关上盖子的广播：下一轮开盖要重新弹
                     if (!_seenClosed)
+                    {
                         Logger.Info("检测到合盖");
+                        lidJustClosed = true;
+                    }
                     _seenClosed = true;
                 }
                 else if (adv.BothInCase && adv.LidOpened && (isNewSession || _seenClosed))
@@ -306,9 +382,125 @@ public sealed class AirPodsPlugin : PluginBase
                 CaseBattery = adv.CaseBattery ?? _cachedCase,
                 CaseCharging = adv.CaseBattery is null ? _cachedCaseCharging : adv.CaseCharging,
             };
+
+            // 每副耳机最近一次状态：单击宠物弹页面时用它
+            if (view.BluetoothAddress != 0)
+                _lastViews[view.BluetoothAddress] = view;
+
+            if (adv.HasCase && !adv.BothInCase && !_budsTakenOut)
+            {
+                // 先写时刻再立标志：观察循环看到标志为 true 时，时刻一定已经写好
+                _budsTakenOutAt = Environment.TickCount64;
+                _budsTakenOut = true;
+            }
+        }
+
+        // 广播里见到的地址也挂上连接监听（幂等；0 会被忽略）
+        _tracker?.Track(view.BluetoothAddress);
+
+        if (inCaseClosed)
+        {
+            // 耳机放回仓并合上盖子（新一轮合盖）：稍后帮系统把蓝牙断开
+            if (lidJustClosed)
+                ScheduleAutoDisconnect(view.BluetoothAddress);
+        }
+        else
+        {
+            // 开盖 / 耳机取出：作废还没执行的自动断开
+            Interlocked.Increment(ref _autoDisconnectSeq);
         }
 
         Post(() => ApplyToUi(view, trigger));
+    }
+
+    /// <summary>
+    /// 耳机放回仓并合上盖子：等一小会儿（给「合上又马上开盖」留反悔时间）就帮系统断开蓝牙。
+    /// 不帮的话 AirPods 自己要拖二十来秒才断，这段时间声音还卡在耳机上没切回别的音响。
+    /// </summary>
+    private void ScheduleAutoDisconnect(ulong address)
+    {
+        if (address == 0 || !IsEnabled || !IsAutoDisconnectEnabled)
+            return;
+
+        var tracker = _tracker;
+        if (tracker is null || !tracker.IsConnected(address))
+            return; // 没连着就不折腾
+
+        var seq = Interlocked.Increment(ref _autoDisconnectSeq);
+        Logger.Info("耳机放回仓并合盖：稍后自动断开蓝牙");
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(AutoDisconnectDelay).ConfigureAwait(false);
+                // 期间开盖 / 取出耳机 → 取消
+                if (Volatile.Read(ref _autoDisconnectSeq) != seq || !tracker.IsConnected(address))
+                    return;
+
+                Logger.Info("自动断开耳机（放回仓合盖）");
+                if (!await BluetoothAudio.DisconnectAsync(address).ConfigureAwait(false))
+                    Logger.Warn("自动断开请求失败");
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn($"自动断开耳机失败：{ex.Message}");
+            }
+        });
+    }
+
+    /// <summary>
+    /// 蓝牙 ACL 连上之后，Windows 还要过好一会儿（实测 7~11 秒）才把 A2DP 音频端点拉起来，
+    /// 系统要等端点 ACTIVE 才会把默认输出切过来。这里在耳机**取出仓之后**盯着端点，
+    /// 没就绪就隔一会用 ONESHOT_RECONNECT 催一下（和「连接」按钮同一机制）。
+    /// 不在仓里就催：那会让默认输出提前切过去，等戴上耳机链路再折腾一次，有些播放器（如 Apple Music）会哑掉。
+    /// </summary>
+    private void StartAudioNudge(ulong address)
+    {
+        if (address == 0 || !IsEnabled || !IsAudioNudgeEnabled)
+            return;
+
+        var seq = Interlocked.Increment(ref _connectSessionSeq);
+        _budsTakenOut = false;
+
+        _ = Task.Run(async () =>
+        {
+            var kicks = 0;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                while (watch.ElapsedMilliseconds < 15000)
+                {
+                    if (Volatile.Read(ref _connectSessionSeq) != seq)
+                        return;
+                    if (!(_tracker?.IsConnected(address) ?? false))
+                        return;
+
+                    if (await BluetoothAudio.IsAudioEndpointActiveAsync(address).ConfigureAwait(false))
+                    {
+                        Logger.Info($"音频端点就绪：连接后 {watch.ElapsedMilliseconds} ms（催了 {kicks} 次）");
+                        return;
+                    }
+
+                    if (_budsTakenOut
+                        && Environment.TickCount64 - Volatile.Read(ref _budsTakenOutAt) >= AudioNudgeSettleMs)
+                    {
+                        kicks++;
+                        var accepted = await BluetoothAudio.ReconnectAsync(address).ConfigureAwait(false);
+                        Logger.Info($"催音频端点第 {kicks} 次（{(accepted ? "已受理" : "被拒")}，连接后 {watch.ElapsedMilliseconds} ms）");
+                        await Task.Delay(900).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await Task.Delay(250).ConfigureAwait(false);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn($"音频端点观察失败：{ex.Message}");
+            }
+        });
     }
 
     // ── 弹窗（UI 线程） ──
@@ -339,16 +531,23 @@ public sealed class AirPodsPlugin : PluginBase
             var stillShowing = _card.IsAttached;
             if (!stillShowing && (DateTime.UtcNow - _shownAt).TotalSeconds > 2)
             {
-                // 用户手动关掉了或者已经自动收起：这一轮不再打扰，顺便停掉连接状态监听
+                // 用户手动关掉了或者已经自动收起：这一轮不再打扰
                 _popupLive = false;
-                _monitor?.Dispose();
-                _monitor = null;
                 _connectWait = null;
                 _disconnectWait = null;
                 return;
             }
 
             var duration = IsLidClosed(view) ? LidCloseDismissDelay : TimeSpan.FromSeconds(DurationSeconds);
+            if (_clickDismissAt is { } clickDismissAt)
+            {
+                // 单击打开的页面：广播只刷新数据，不把自动收起的时间往后拖
+                var remaining = clickDismissAt - DateTime.UtcNow;
+                if (remaining < TimeSpan.FromMilliseconds(200))
+                    return;
+                duration = remaining;
+            }
+
             _card.Update(view);
             host.ShowBubbleContent(_card.Root, BubbleTitle(title), duration, prioritize: true);
         }
@@ -366,8 +565,10 @@ public sealed class AirPodsPlugin : PluginBase
     {
         var card = new AirPodsBubbleCard(state);
         _card = card;
+        _cardAddress = state.BluetoothAddress;
         _popupLive = true;
         _shownAt = DateTime.UtcNow;
+        _clickDismissAt = null;
         _lastLoggedSummary = "";
 
         var address = state.BluetoothAddress;
@@ -379,19 +580,110 @@ public sealed class AirPodsPlugin : PluginBase
             ? $"开盖弹窗：{Describe(state)}（预览）"
             : $"开盖弹窗：{Describe(state)}（设备 {address:X12}）");
 
-        StartConnectionMonitor(card, address);
+        BindCardConnectState(card, address);
+    }
+
+    // ── 单击宠物：已连接时弹 AirPods 页面 ──
+
+    /// <summary>
+    /// 认领型处理器（UI 线程，由事件池在宠物单击时调用）。
+    /// 已连接 → 接管并弹出 AirPods 页面（返回 true，其它插件的单击气泡这次不触发）；
+    /// 没连接 → 不认领（返回 false），单击照常。
+    /// </summary>
+    private bool ClaimPetClick()
+    {
+        if (!IsEnabled || !IsClickPageEnabled)
+            return false;
+
+        if (_tracker is null || !_tracker.TryGetConnected(out var address))
+            return false;
+
+        // 没有可显示的数据（没收到过广播、也查不到配对型号）就先不认领，让单击照常触发其它插件
+        if (LastViewOf(address) is null && BuildPlaceholderView(address) is null)
+            return false;
+
+        Post(() => ShowClickPage(address));
+        return true;
+    }
+
+    /// <summary>单击打开的 AirPods 页面：自动收起（按「收起等待时间」），期间的广播只刷新数据、不延长。</summary>
+    private void ShowClickPage(ulong address)
+    {
+        var host = _host;
+        if (host is null)
+            return;
+
+        try
+        {
+            var state = LastViewOf(address) ?? BuildPlaceholderView(address);
+            if (state is null)
+                return;
+
+            var title = ResolveTitle(address, state.ModelName);
+            var duration = TimeSpan.FromSeconds(DurationSeconds);
+            var dismissAt = DateTime.UtcNow + duration;
+
+            if (_card is { } existing && _cardAddress == address && existing.IsAttached)
+            {
+                // 页面已经开着（比如开盖弹窗正显示着）：刷新一下，改成按时自动收起
+                existing.Update(state);
+                _clickDismissAt = dismissAt;
+                host.ShowBubbleContent(existing.Root, BubbleTitle(title), duration, prioritize: true);
+                return;
+            }
+
+            var card = new AirPodsBubbleCard(state);
+            _card = card;
+            _cardAddress = address;
+            _popupLive = true;
+            _shownAt = DateTime.UtcNow;
+            _clickDismissAt = dismissAt;
+            _lastLoggedSummary = "";
+            BindCardConnectState(card, address);
+
+            host.ShowBubbleContent(card.Root, BubbleTitle(title), duration, prioritize: true);
+            Logger.Info($"单击宠物：弹出 AirPods 页面（设备 {address:X12}）");
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn($"显示 AirPods 页面失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>这副耳机最近一次广播的状态（没有返回 null）。</summary>
+    private AirPodsViewState? LastViewOf(ulong address)
+    {
+        lock (_stateLock)
+            return _lastViews.TryGetValue(address, out var view) ? view : null;
+    }
+
+    /// <summary>连上了但还没收到过它的广播（比如开机时就连着、一直没开盖）：做一个电量未知的占位状态。</summary>
+    private static AirPodsViewState? BuildPlaceholderView(ulong address)
+    {
+        foreach (var (modelId, pairedAddress) in BluetoothAudio.FindPairedAirPods())
+        {
+            if (pairedAddress != address)
+                continue;
+
+            return new AirPodsViewState
+            {
+                ModelId = modelId,
+                ModelName = AirPodsProtocol.ModelNameOf(modelId),
+                HasCase = AirPodsProtocol.HasCaseFor(modelId),
+                BothInCase = false,
+                LidOpened = false,
+                BluetoothAddress = address,
+            };
+        }
+
+        return null;
     }
 
     // ── 「连接 / 断开」按钮 ──
 
-    /// <summary>盯住这副耳机的连接状态：连上 / 断开时立刻更新按钮（不等下一次广播、不等重开弹窗）。</summary>
-    private void StartConnectionMonitor(AirPodsBubbleCard card, ulong address)
+    /// <summary>按常驻连接跟踪器的当前状态，给卡片上的按钮设好初始显示。</summary>
+    private void BindCardConnectState(AirPodsBubbleCard card, ulong address)
     {
-        _monitor?.Dispose();
-        _monitor = null;
-        _connectWait = null;
-        _disconnectWait = null;
-
         if (address == PreviewAddress)
         {
             // 预览模式：按钮按可点显示
@@ -406,32 +698,45 @@ public sealed class AirPodsPlugin : PluginBase
             return;
         }
 
-        var monitor = new BluetoothConnectionMonitor();
-        monitor.Changed += connected => OnConnectionChanged(card, connected);
-        _monitor = monitor;
-        monitor.Start(address);
+        card.SetConnectState(_tracker?.IsConnected(address) == true
+            ? ConnectButtonState.Connected
+            : ConnectButtonState.Idle);
     }
 
-    /// <summary>后台线程回调：这副耳机的连接状态变了（true = 已连接）。</summary>
-    private void OnConnectionChanged(AirPodsBubbleCard card, bool connected)
+    /// <summary>后台线程回调：某副耳机的连接状态变了（true = 已连接）。</summary>
+    private void OnTrackedConnectionChanged(ulong address, bool connected)
     {
-        if (!ReferenceEquals(card, _card))
-            return;
+        Logger.Info(connected ? $"耳机已连接（{address:X12}）" : $"耳机已断开（{address:X12}）");
 
         if (connected)
-        {
-            Post(() => card.SetConnectState(ConnectButtonState.Connected));
-            _connectWait?.TrySetResult(true);
-        }
+            StartAudioNudge(address);
         else
+            Interlocked.Increment(ref _connectSessionSeq); // 断开：停掉还在跑的观察循环
+
+        var card = _card;
+        if (card is not null && _cardAddress == address)
         {
-            Post(() =>
+            if (connected)
             {
-                // 正在连的过程中「还没连上」不算状态变化，别把「连接中…」盖掉
-                if (card.ConnectState != ConnectButtonState.Connecting)
-                    card.SetConnectState(ConnectButtonState.Idle);
-            });
-            _disconnectWait?.TrySetResult(true);
+                Post(() => card.SetConnectState(ConnectButtonState.Connected));
+            }
+            else
+            {
+                Post(() =>
+                {
+                    // 正在连的过程中「还没连上」不算状态变化，别把「连接中…」盖掉
+                    if (card.ConnectState != ConnectButtonState.Connecting)
+                        card.SetConnectState(ConnectButtonState.Idle);
+                });
+            }
+        }
+
+        if (address == _cardAddress)
+        {
+            if (connected)
+                _connectWait?.TrySetResult(true);
+            else
+                _disconnectWait?.TrySetResult(true);
         }
     }
 

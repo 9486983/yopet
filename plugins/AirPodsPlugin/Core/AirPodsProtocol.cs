@@ -144,4 +144,10 @@ internal static class AirPodsProtocol
 
     public static string ModelNameOf(ushort modelId) =>
         ModelNames.TryGetValue(modelId, out var name) ? name : "AirPods";
+
+    /// <summary>这个型号 ID 是不是我们认识的 AirPods / Beats 型号。</summary>
+    public static bool IsKnownModel(ushort modelId) => ModelNames.ContainsKey(modelId);
+
+    /// <summary>这个型号是否有耳机仓（头戴 / 挂脖没有）。</summary>
+    public static bool HasCaseFor(ushort modelId) => !SingleBatteryModels.Contains(modelId);
 }

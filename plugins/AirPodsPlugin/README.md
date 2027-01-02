@@ -16,6 +16,11 @@
 - 卡片下方有个 **「连接」按钮**（带蓝牙图标）：一点就把这副耳机连到电脑上（和 Windows 设置里那个连接按钮
   同一机制）；连上后按钮变成「断开连接」，再点就断开。连接状态是**事件驱动**的（`BluetoothDevice.ConnectionStatusChanged`），
   不管是在这里点、还是在系统设置 / 手机上切换，按钮都立刻跟着变（连上约 1~2 秒、断开约 0.1 秒）。
+- **已连接时单击宠物**：弹出同一个 AirPods 页面（按「收起等待时间」自动收起，期间的广播只刷新电量不延长）。
+  没连接时单击照常（挥手 + 其它插件的响应），不会抢别人的单击气泡。
+- **放回仓合盖后自动断开**：看到「耳机在仓 + 合盖」的广播后约 1.2 秒（给「合上又马上开盖」留反悔时间，
+  期间开盖 / 取出就取消）主动发 `IOCTL_BTH_DISCONNECT_DEVICE` 断开蓝牙。实测 AirPods 自己拖约 24 秒才断链路，
+  而系统在断开瞬间就会把默认输出切回其他音响——这样切回去不用干等。
 - 气泡标题 `🎧 耳机名称`，默认取系统里已配对耳机的名字（去掉 ` - Find My` 后缀；按型号换算成配对设备的
   经典地址再匹配，配了两副耳机时各显示各的名字），可在配置里覆盖。
 
@@ -33,8 +38,11 @@
 |---|---|---|
 | `airpods_enabled` | 启用开盖弹窗 | `true` |
 | `airpods_name` | 弹窗标题显示的耳机名称，留空自动识别 | 空 |
-| `airpods_duration` | 看不到合盖广播时，多久没有广播就自动收起（2–60 秒） | `5` |
+| `airpods_duration` | 看不到合盖广播时，多久没有广播就自动收起（2–60 秒）；也是「单击宠物」页面的自动收起时间 | `5` |
 | `airpods_rssi` | 信号强度阈值 dBm（−100 ~ −30），低于它的广播忽略，避免被旁边别人的耳机误触发 | `-75` |
+| `airpods_click_page` | 已连接时单击宠物弹出 AirPods 页面 | `true` |
+| `airpods_auto_disconnect` | 放回仓并合盖后自动断开蓝牙（声音立刻切回其他音响） | `true` |
+| `airpods_audio_nudge` | 连上后催 Windows 早点建好 A2DP 音频端点（声音更快切到耳机） | `true` |
 
 另有一个调试用的 Api 动作 `airpods_preview`（不在右键菜单显示），可经 MCP 触发预览：
 `mode=spin`（仓内旋转）/ `mode=arranged`（取出后排列）；`model=3`（默认）/ `1` / `2` 选素材组；
@@ -44,12 +52,13 @@
 
 ```
 AirPodsPlugin/
-├── AirPodsPlugin.cs            插件入口：配置、开盖会话判断、电量缓存、气泡弹出/刷新、「连接」按钮、调试 Api 动作
+├── AirPodsPlugin.cs            插件入口：配置、开盖会话判断、电量缓存、气泡弹出/刷新、「连接」按钮、单击宠物认领、调试 Api 动作
 ├── PluginModule.cs             [ModuleInitializer] 注册 ALC 解析器：从 plugins/deps 按需加载依赖
 ├── Core/
 │   ├── AirPodsProtocol.cs      Apple 邻近配对广播（0x07，27 字节）解析 + 型号表
 │   ├── AirPodsViewState.cs     卡片渲染用的合并状态（当前广播 + 本轮缓存）
 │   ├── AdvertisementWatcher.cs 进程内 BLE 广播监听（WinRT BluetoothLEAdvertisementWatcher）+ 已配对设备枚举
+│   ├── AirPodsConnectionTracker.cs 插件级连接状态跟踪（每副 AirPods 一个常驻监听）
 │   └── BluetoothAudio.cs       已配对耳机的连接 / 断开 + 连接状态实时监听（KS ONESHOT_RECONNECT / IOCTL_BTH_DISCONNECT_DEVICE / ConnectionStatusChanged）
 ├── Views/
 │   ├── AirPodsBubbleCard.cs    门面：按型号选 3D 卡片或矢量卡片 + 下方「连接 / 断开连接」按钮
@@ -107,6 +116,28 @@ WinRT 投影程序集 `Microsoft.Windows.SDK.NET.dll`、`WinRT.Runtime.dll` 不�
 连接状态（按钮显示「连接」还是「断开连接」）由 `BluetoothConnectionMonitor` 实时监听：
 `BluetoothDevice.FromBluetoothAddressAsync(经典地址)` → `ConnectionStatus` +
 `ConnectionStatusChanged` 事件，连上 / 断开那一刻立刻回调更新按钮，不轮询、不等下一次广播。
+`Core/AirPodsConnectionTracker.cs` 把这些监听提升到插件级（对每副已配对 / 广播里见过的 AirPods 常驻跟踪），
+弹窗的按钮和「单击宠物」共用同一份状态。
+
+### 已连接时单击宠物 → AirPods 页面
+
+走事件池的**认领型处理器**（SDK：`IPluginEvents.RegisterClaim(EventNames.PetClicked, Func<bool>)`）：
+`PluginEventPool.Publish` 会先按注册顺序询问认领型处理器，返回 `true` 表示这次事件被它接管，
+普通订阅者（比如「系统资源监控」的单击气泡）这次就不再调用；没连接时返回 `false`，单击照旧。
+认领型注册不参与独占通道冲突统计，所以不会弹「事件冲突」提示。
+
+页面用最近一次广播的状态（`_lastViews` 按设备地址记）；连上了但还没收到过广播（开机就连着、没开过盖）时
+用 PnP 的型号信息做一个电量未知的占位卡片。收起方式：`airpods_duration` 秒后自动收，
+期间到达的广播只刷新内容（把剩余时间传给 `ShowBubbleContent`），不会把收起时间往后拖。
+
+### 连接后催音频端点就绪
+
+实测「蓝牙 ACL 连上 → Windows 把 A2DP 音频端点拉起来」要 7~13 秒，系统要等端点 ACTIVE 才切默认输出。
+`StartAudioNudge` 在耳机**取出仓之后等 2.5 秒**（给戴上耳机/入耳检测留时间）再每 0.9 秒检查一次
+（`BluetoothAudio.IsAudioEndpointActiveAsync`），没就绪就用 `ONESHOT_RECONNECT`（和「连接」按钮同一机制）
+催一下——实测「连接 → 端点就绪」从 8~13 秒缩到 4~5.5 秒（取出后 1 秒左右就绪）。
+两个时间条件都不能少：在仓里就催、或刚取出就催，默认输出会在戴稳之前切过去，
+入耳检测再动一次链路时 Apple Music 会哑掉（游戏会自己重建输出所以没事）。可以用 `airpods_audio_nudge` 关掉。
 
 ### 素材提亮
 
