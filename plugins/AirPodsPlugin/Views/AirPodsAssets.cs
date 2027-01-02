@@ -4,12 +4,13 @@ using Avalonia.Media.Imaging;
 namespace AirPodsPlugin.Views;
 
 /// <summary>
-/// 内嵌的产品图资源（编译进 dll 的 PNG）：
-/// - airpods3_spin.png：AirPods 3 的 360° 旋转动画，180 帧 @30fps，18 列 × 10 行图集，每帧 294×147
-/// - airpods3_bud_l.png / airpods3_bud_r.png / airpods3_case.png：取下耳机后的静态排列素材
-/// 素材来自 AirPodsDesktop（SpriteOvO/AirPodsDesktop，GPL-3.0）的旋转动画与静帧，已抠掉动画的洋红底。
+/// 一类外观型号的内嵌产品图（编译进 dll 的 PNG）：
+/// - airpodsN_spin.png：360° 旋转动画，180 帧 @30fps，18 列 × 10 行图集，每帧 294×147
+/// - airpodsN_bud_l.png / airpodsN_bud_r.png / airpodsN_case.png：取下耳机后的静态排列素材
+/// 素材来自 AirPodsDesktop（SpriteOvO/AirPodsDesktop，GPL-3.0）的旋转动画与静帧，已抠掉动画的洋红底，
+/// 并把原本按深色界面渲染的灰机身整体提亮（浅色气泡上不再发灰）。
 /// </summary>
-internal static class AirPodsAssets
+internal sealed class AirPodsModelAssets
 {
     public const int FrameWidth = 294;
     public const int FrameHeight = 147;
@@ -19,25 +20,42 @@ internal static class AirPodsAssets
 
     private const string Prefix = "AirPodsPlugin.Resources.";
 
-    private static CroppedBitmap[]? _spinFrames;
-    private static Bitmap? _budLeft;
-    private static Bitmap? _budRight;
-    private static Bitmap? _caseArt;
+    private static AirPodsModelAssets? _thirdGen;
+    private static AirPodsModelAssets? _firstGen;
 
-    /// <summary>目前有 3D 旋转素材的型号（AirPods 第 3 代 = 0x2013）。</summary>
-    public static bool HasSpinAssets(ushort modelId) => modelId == 0x2013;
+    private readonly string _family;
+    private CroppedBitmap[]? _spinFrames;
+    private Bitmap? _budLeft;
+    private Bitmap? _budRight;
+    private Bitmap? _caseArt;
 
-    public static CroppedBitmap[] SpinFrames => _spinFrames ??= BuildSpinFrames();
-
-    public static Bitmap BudLeft => _budLeft ??= Load("airpods3_bud_l.png");
-
-    public static Bitmap BudRight => _budRight ??= Load("airpods3_bud_r.png");
-
-    public static Bitmap CaseArt => _caseArt ??= Load("airpods3_case.png");
-
-    private static CroppedBitmap[] BuildSpinFrames()
+    private AirPodsModelAssets(string family)
     {
-        var atlas = Load("airpods3_spin.png");
+        _family = family;
+    }
+
+    /// <summary>
+    /// 型号 → 素材组。没有对应素材的型号返回 null（走矢量图卡片）。
+    /// AirPods 第 1 代（0x2002）与第 2 代（0x200F）外观相同，共用 airpods1 一套素材。
+    /// </summary>
+    public static AirPodsModelAssets? ForModel(ushort modelId) => modelId switch
+    {
+        0x2013 => _thirdGen ??= new AirPodsModelAssets("airpods3"),
+        0x2002 or 0x200F => _firstGen ??= new AirPodsModelAssets("airpods1"),
+        _ => null,
+    };
+
+    public CroppedBitmap[] SpinFrames => _spinFrames ??= BuildSpinFrames();
+
+    public Bitmap BudLeft => _budLeft ??= Load($"{_family}_bud_l.png");
+
+    public Bitmap BudRight => _budRight ??= Load($"{_family}_bud_r.png");
+
+    public Bitmap CaseArt => _caseArt ??= Load($"{_family}_case.png");
+
+    private CroppedBitmap[] BuildSpinFrames()
+    {
+        var atlas = Load($"{_family}_spin.png");
         var frames = new CroppedBitmap[FrameCount];
         for (var i = 0; i < FrameCount; i++)
         {
@@ -51,7 +69,7 @@ internal static class AirPodsAssets
 
     private static Bitmap Load(string fileName)
     {
-        var assembly = typeof(AirPodsAssets).Assembly;
+        var assembly = typeof(AirPodsModelAssets).Assembly;
         using var stream = assembly.GetManifestResourceStream(Prefix + fileName)
                            ?? throw new InvalidOperationException($"缺少内嵌资源 {Prefix}{fileName}");
         return new Bitmap(stream);

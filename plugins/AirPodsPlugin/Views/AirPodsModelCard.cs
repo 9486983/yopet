@@ -50,6 +50,8 @@ internal sealed class AirPodsModelCard
     private readonly BatteryBadge _rightBadge;
     private readonly BatteryBadge _arrangedCaseBadge;
 
+    private readonly AirPodsModelAssets _assets;
+
     private CroppedBitmap[]? _frames;
     private int _frameIndex;
     private double _framePosition;
@@ -61,8 +63,10 @@ internal sealed class AirPodsModelCard
 
     public bool IsAttached { get; private set; }
 
-    public AirPodsModelCard()
+    public AirPodsModelCard(AirPodsModelAssets assets)
     {
+        _assets = assets;
+
         // ── 旋转态：一张 196×98 的动画图 ──
         _spinImage = new Image
         {
@@ -90,7 +94,7 @@ internal sealed class AirPodsModelCard
 
         var budLeft = new Image
         {
-            Source = AirPodsAssets.BudLeft,
+            Source = assets.BudLeft,
             Width = BudWidth,
             Height = BudHeight,
             Stretch = Stretch.Uniform,
@@ -102,7 +106,7 @@ internal sealed class AirPodsModelCard
 
         var budRight = new Image
         {
-            Source = AirPodsAssets.BudRight,
+            Source = assets.BudRight,
             Width = BudWidth,
             Height = BudHeight,
             Stretch = Stretch.Uniform,
@@ -114,7 +118,7 @@ internal sealed class AirPodsModelCard
 
         var caseArt = new Image
         {
-            Source = AirPodsAssets.CaseArt,
+            Source = assets.CaseArt,
             Width = CaseWidth,
             Height = CaseHeight,
             Stretch = Stretch.Uniform,
@@ -259,7 +263,7 @@ internal sealed class AirPodsModelCard
         if (_frames is not null)
             return;
 
-        _frames = AirPodsAssets.SpinFrames;
+        _frames = _assets.SpinFrames;
         _framePosition = _frameIndex;
         _spinImage.Source = _frames[_frameIndex % _frames.Length];
     }
@@ -306,7 +310,7 @@ internal sealed class AirPodsModelCard
                 if (dt > 0.25) dt = 0.25;
                 if (dt > 0)
                 {
-                    var fps = frames.Length / AirPodsAssets.FrameSeconds;
+                    var fps = frames.Length / AirPodsModelAssets.FrameSeconds;
                     _framePosition += dt * fps;
                     if (_framePosition >= frames.Length)
                         _framePosition %= frames.Length;

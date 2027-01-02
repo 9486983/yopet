@@ -18,7 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- 内嵌产品图（AirPods 3 的旋转动画图集 + 取下耳机后的静态排列素材），
+    <!-- 内嵌产品图（第 3 代 airpods3_* 与第 1/2 代 airpods1_* 两套：旋转动画图集 + 取下耳机后的静态排列素材），
          默认清单名就是 AirPodsPlugin.Resources.<文件名>，见 Views/AirPodsAssets.cs -->
     <EmbeddedResource Include="Resources\*.png" />
   </ItemGroup>
