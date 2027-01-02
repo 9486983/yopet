@@ -32,16 +32,19 @@
 | AirPods 第 1 代（`0x2002`）/ 第 2 代（`0x200F`） | 3D 旋转动画 + 静态排列（两代外观相同，共用 `airpods1_*` 素材） |
 | 其它 AirPods / Beats | 矢量绘制的耳机与充电仓（无旋转） |
 
-## 配置（设置中心 → AirPods 开盖弹窗）
+## 配置
+
+这个插件**不提供设置页**（面向普通用户，默认行为就是最合适的）。下面这些键只从配置文件读
+（`%APPDATA%\yopet\config.json` 的 `PluginValues` 里，改了以后重启 yopet 生效），留作调试 / 自定义用：
 
 | 键 | 说明 | 默认 |
 |---|---|---|
 | `airpods_enabled` | 启用开盖弹窗 | `true` |
 | `airpods_name` | 弹窗标题显示的耳机名称，留空自动识别 | 空 |
-| `airpods_duration` | 看不到合盖广播时，多久没有广播就自动收起（2–60 秒）；也是「单击宠物」页面的自动收起时间 | `5` |
-| `airpods_rssi` | 信号强度阈值 dBm（−100 ~ −30），低于它的广播忽略，避免被旁边别人的耳机误触发 | `-75` |
 | `airpods_click_page` | 已连接时单击宠物弹出 AirPods 页面 | `true` |
 | `airpods_auto_disconnect` | 放回仓并合盖后自动断开蓝牙（声音立刻切回其他音响） | `true` |
+| `airpods_duration` | 看不到合盖广播时，多久没有广播就自动收起（2–60 秒）；也是「单击宠物」页面的自动收起时间 | `5` |
+| `airpods_rssi` | 信号强度阈值 dBm（−100 ~ −30），低于它的广播忽略，避免被旁边别人的耳机误触发 | `-75` |
 | `airpods_audio_nudge` | 连上后催 Windows 早点建好 A2DP 音频端点（声音更快切到耳机） | `true` |
 
 另有一个调试用的 Api 动作 `airpods_preview`（不在右键菜单显示），可经 MCP 触发预览：
@@ -52,7 +55,12 @@
 
 ```
 AirPodsPlugin/
-├── AirPodsPlugin.cs            插件入口：配置、开盖会话判断、电量缓存、气泡弹出/刷新、「连接」按钮、单击宠物认领、调试 Api 动作
+├── AirPodsPlugin.cs            插件入口（partial）：常量、字段、InitializeAsync 装配、CleanupAsync
+├── AirPodsPlugin.Config.cs     配置开关读取（不进设置页，这些键只在配置文件里）
+├── AirPodsPlugin.Session.cs    广播会话：开盖/合盖判断、电量缓存、合盖自动断开、音频端点催办
+├── AirPodsPlugin.Popup.cs      弹窗：气泡显示/刷新、单击宠物认领与页面、命名与日志文案
+├── AirPodsPlugin.Connect.cs    「连接 / 断开」按钮动作与连接状态回调
+├── AirPodsPlugin.Preview.cs    调试预览 Api 动作（airpods_preview）
 ├── PluginModule.cs             [ModuleInitializer] 注册 ALC 解析器：从 plugins/deps 按需加载依赖
 ├── Core/
 │   ├── AirPodsProtocol.cs      Apple 邻近配对广播（0x07，27 字节）解析 + 型号表
@@ -62,6 +70,7 @@ AirPodsPlugin/
 │   └── BluetoothAudio.cs       已配对耳机的连接 / 断开 + 连接状态实时监听（KS ONESHOT_RECONNECT / IOCTL_BTH_DISCONNECT_DEVICE / ConnectionStatusChanged）
 ├── Views/
 │   ├── AirPodsBubbleCard.cs    门面：按型号选 3D 卡片或矢量卡片 + 下方「连接 / 断开连接」按钮
+│   ├── ConnectPill.cs          通栏胶囊「连接 / 断开连接」按钮（按状态换配色、文案、转圈和按压反馈）
 │   ├── AirPodsModelCard.cs     1/2/3 代的 3D 卡片：旋转动画 ↔ 静态排列切换
 │   ├── AirPodsVectorCard.cs    其它型号的矢量卡片
 │   ├── BatteryBadge.cs         电量环（Arc + 充电闪电 + 百分比 / ⓁⓇ🔋 标记）
