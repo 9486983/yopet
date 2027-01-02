@@ -2,9 +2,6 @@ using AirPodsPlugin.Core;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using TKCode.Arc;
-using TKCode.Arc.DesignTokens;
-using TKCode.Arc.Icons.Lucide;
 
 namespace AirPodsPlugin.Views;
 
@@ -19,7 +16,7 @@ internal enum ConnectButtonState
     Connected,
     /// <summary>正在断：显示「断开中…」+ 加载中，不可点。</summary>
     Disconnecting,
-    /// <summary>连接失败：显示「连接失败，重试」，可点。</summary>
+    /// <summary>连接失败：显示「重试连接」，可点。</summary>
     Failed,
     /// <summary>没找到对应的已配对蓝牙设备：不显示按钮。</summary>
     Unavailable,
@@ -29,7 +26,7 @@ internal enum ConnectButtonState
 /// 打开耳机仓时在宠物气泡里弹出的电量卡。按型号选内容：
 /// - 有 3D 旋转素材的型号（AirPods 第 1/2/3 代）→ <see cref="AirPodsModelCard"/>（旋转动画 / 取下耳机后的静态排列）；
 /// - 其它型号 → <see cref="AirPodsVectorCard"/>（矢量画的耳机与充电仓）。
-/// 卡片下方是「连接 / 断开连接」按钮：把这副耳机连到电脑上或断开（和 Windows 设置里那两个按钮同一机制）。
+/// 卡片下方是 <see cref="ConnectPill"/>：「连接 / 断开连接」胶囊按钮（和 Windows 设置里那两个按钮同一机制）。
 /// 只创建一次，同一轮开盖期间收到的新广播只调用 <see cref="Update"/> 原地刷新。
 /// </summary>
 internal sealed class AirPodsBubbleCard
@@ -37,9 +34,7 @@ internal sealed class AirPodsBubbleCard
     private readonly StackPanel _root;
     private readonly AirPodsModelCard? _modelCard;
     private readonly AirPodsVectorCard? _vectorCard;
-    private readonly TKCode.Arc.Button _connectButton;
-    private readonly LucideIcon _connectIcon;
-    private readonly TextBlock _connectText;
+    private readonly ConnectPill _connectPill;
 
     public Control Root => _root;
 
@@ -71,46 +66,17 @@ internal sealed class AirPodsBubbleCard
             content = _vectorCard.Root;
         }
 
-        _connectIcon = new LucideIcon
-        {
-            Kind = LucideIconKind.Bluetooth,
-            Size = 13,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        ArcTokens.Bind(_connectIcon, ArcGlyph.ForegroundProperty, ArcDesignTokenKind.Foreground);
-
-        _connectText = new TextBlock
-        {
-            Text = "连接",
-            FontSize = 12,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        ArcTokens.Bind(_connectText, TextBlock.ForegroundProperty, ArcDesignTokenKind.Foreground);
-
-        _connectButton = new TKCode.Arc.Button
-        {
-            Content = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 5,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Children = { _connectIcon, _connectText },
-            },
-            Variant = ButtonVariant.Secondary,
-            Size = ControlSize.Small,
-            MinWidth = 88,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 8, 0, 0),
-        };
-        _connectButton.Click += (_, _) => OnConnectButtonClick();
+        _connectPill = new ConnectPill();
+        _connectPill.Click += OnConnectButtonClick;
+        _connectPill.Root.Margin = new Thickness(0, 10, 0, 0);
+        _connectPill.SetState(ConnectState);
 
         _root = new StackPanel
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         _root.Children.Add(content);
-        _root.Children.Add(_connectButton);
+        _root.Children.Add(_connectPill.Root);
 
         _root.AttachedToVisualTree += (_, _) => IsAttached = true;
         _root.DetachedFromVisualTree += (_, _) => IsAttached = false;
@@ -126,23 +92,7 @@ internal sealed class AirPodsBubbleCard
     public void SetConnectState(ConnectButtonState state)
     {
         ConnectState = state;
-        _connectButton.IsVisible = state != ConnectButtonState.Unavailable;
-        _connectButton.IsEnabled = state is ConnectButtonState.Idle or ConnectButtonState.Connected or ConnectButtonState.Failed;
-        _connectIcon.Kind = state switch
-        {
-            ConnectButtonState.Connected => LucideIconKind.BluetoothConnected,
-            ConnectButtonState.Connecting => LucideIconKind.BluetoothSearching,
-            ConnectButtonState.Failed => LucideIconKind.BluetoothOff,
-            _ => LucideIconKind.Bluetooth,
-        };
-        _connectText.Text = state switch
-        {
-            ConnectButtonState.Connecting => "连接中…",
-            ConnectButtonState.Disconnecting => "断开中…",
-            ConnectButtonState.Connected => "断开连接",
-            ConnectButtonState.Failed => "连接失败，重试",
-            _ => "连接",
-        };
+        _connectPill.SetState(state);
     }
 
     private void OnConnectButtonClick()

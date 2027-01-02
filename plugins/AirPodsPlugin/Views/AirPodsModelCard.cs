@@ -26,10 +26,12 @@ internal sealed class AirPodsModelCard
     private const double SpinArtHeight = 98;   // 2:1，和素材一致
 
     // ── 排列态（有耳机拿出仓）──
-    // 三列宽度 61 / 29 / 106 → 列中心 30.5 / 75.5 / 143：
-    // 从上到下与左耳、右耳、充电仓三张图对齐；两边留白 15，两条间隙各 14，和 iPhone 弹窗的疏密一致。
-    private const string ArrangedColumns = "61,29,106";
-    private const double ArrangedArtHeight = 65;
+    // 三列宽度 60 / 50 / 86 → 列中心 30 / 85 / 140：
+    // 从上到下与左耳、右耳、充电仓三张图对齐；中间的右耳列要放得下「Ⓡ 100%」整条标注（约 38 宽），
+    // 所以不能再窄（原先把右耳列压到 29，标注挤在一起）。
+    private const string ArrangedColumns = "60,50,86";
+    // 排列态图片行的行高：和旋转态的素材高度（98）相同，两种形态的卡片总高因此完全一致
+    private const double ArrangedArtHeight = 98;
     private const double BudWidth = 31;
     private const double BudHeight = 51;
     private const double CaseWidth = 76;
@@ -149,10 +151,10 @@ internal sealed class AirPodsModelCard
         _spinBadges.Children.Add(_budsBadge.Root);
         _spinBadges.Children.Add(_caseBadge.Root);
 
-        // ── 排列态的电量：Ⓛ / Ⓡ / 电池 三个环 ──
-        _leftBadge = new BatteryBadge(ringSize: 26, fontSize: 10, labelKind: BatteryLabelKind.Left);
-        _rightBadge = new BatteryBadge(ringSize: 26, fontSize: 10, labelKind: BatteryLabelKind.Right);
-        _arrangedCaseBadge = new BatteryBadge(ringSize: 26, fontSize: 10, labelKind: BatteryLabelKind.Case);
+        // ── 排列态的电量：Ⓛ / Ⓡ / 电池 三个环（环大小、字号与旋转态一致，两种形态的行高才一样）──
+        _leftBadge = new BatteryBadge(ringSize: 28, fontSize: 11, labelKind: BatteryLabelKind.Left);
+        _rightBadge = new BatteryBadge(ringSize: 28, fontSize: 11, labelKind: BatteryLabelKind.Right);
+        _arrangedCaseBadge = new BatteryBadge(ringSize: 28, fontSize: 11, labelKind: BatteryLabelKind.Case);
 
         _arrangedBadges = new Grid
         {
@@ -167,11 +169,12 @@ internal sealed class AirPodsModelCard
         _arrangedBadges.Children.Add(_rightBadge.Root);
         _arrangedBadges.Children.Add(_arrangedCaseBadge.Root);
 
-        // 两种形态各自一个两行的面板：动画素材底部自带约 12 DIP 透明留白，所以旋转态的间距给小一点，
-        // 让"标题→图"和"图→电量环"看起来一样宽。
+        // 两种形态各自一个两行的面板，行高结构完全一样（图片行 98 + 间距 2 + 电量环行），
+        // 所以「戴上耳机前（旋转）/ 后（排列）」切换时卡片宽高不变。
+        // 动画素材底部自带约 12 DIP 透明留白，旋转态的间距给小一点，让"标题→图"和"图→电量环"看起来一样宽。
         _spinPanel = new Grid
         {
-            RowDefinitions = new RowDefinitions("Auto,Auto"),
+            RowDefinitions = new RowDefinitions("98,Auto"),
             RowSpacing = 2,
         };
         Grid.SetRow(_spinArtHost, 0);
@@ -181,9 +184,8 @@ internal sealed class AirPodsModelCard
 
         _arrangedPanel = new Grid
         {
-            RowDefinitions = new RowDefinitions("Auto,Auto"),
-            RowSpacing = 8,
-            Margin = new Thickness(0, 4, 0, 0),
+            RowDefinitions = new RowDefinitions("98,Auto"),
+            RowSpacing = 2,
         };
         Grid.SetRow(_arrangedArtHost, 0);
         Grid.SetRow(_arrangedBadges, 1);
