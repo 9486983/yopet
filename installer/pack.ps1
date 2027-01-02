@@ -133,8 +133,11 @@ foreach ($proj in $projFiles) {
     dotnet build $proj.FullName --configuration $Configuration 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Plugin $($proj.BaseName) build failed" }
 
-    $binDir = Join-Path $proj.Directory.FullName "bin\$Configuration\net10.0"
-    if (-not (Test-Path $binDir)) { throw "Plugin $($proj.BaseName) output not found: $binDir" }
+    # 绝大多数插件是 net10.0，个别插件（AirPodsPlugin 用 WinRT 监听蓝牙）是 net10.0-windows10.0.x：
+    # 直接取 bin/<Configuration> 下唯一的 TFM 目录，不写死 net10.0
+    $binDir = Get-ChildItem -Path (Join-Path $proj.Directory.FullName "bin\$Configuration") -Directory -ErrorAction SilentlyContinue |
+        Select-Object -First 1 -ExpandProperty FullName
+    if (-not $binDir -or -not (Test-Path $binDir)) { throw "Plugin $($proj.BaseName) output not found under bin\$Configuration" }
 
     $pluginAssembly = Join-Path $binDir "$($proj.BaseName).dll"
     if (-not (Test-Path $pluginAssembly)) {
