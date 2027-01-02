@@ -12,6 +12,8 @@ obj/
 ## SkiaSharp
 *.png
 *.webp
+# AirPodsPlugin 的 3D 模型内嵌素材（旋转动画图集 + 静态图）要随仓库提交
+!plugins/AirPodsPlugin/Resources/*.png
 
 ## IDE
 .idea/

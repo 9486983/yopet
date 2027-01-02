@@ -53,6 +53,7 @@
 | 🧘 **HealthReminder** | 久坐/用眼/喝水定时提醒（现已实现为插件） |
 | 🤖 **AutomationPlugin** | 自动化：固定时段启停外部程序 + 拖入 .py/.bat/.cmd/.ps1/.sh/.js/.vbs 脚本挂载，支持运行/编辑/删除/Cron 定时执行，并可绑定宠物单击/双击事件 |
 | ⚙️ **SettingPlugin** | 设置中心 —— 开机自启（跨平台）、动画速度、深色模式、插件列表 |
+| 🎧 **AirPodsPlugin** | 打开 AirPods 耳机仓时像 iPhone 那样弹出电量卡片：旋转的 3D 耳机模型、左右耳与充电仓电量、充电状态；进程内监听 BLE 广播（WinRT，无独立进程） |
 
 ### ⏱️ 全局统一定时任务（内置调度器）
 - 主程序通过 DI 注册唯一的**内置**调度器（`SchedulerService`），以构造函数注入的方式全局共享，插件统一通过 `host.Scheduler` 使用。不再依赖 Quartz.NET：空载时只有一个挂起的 `await`，没有额外线程池。
