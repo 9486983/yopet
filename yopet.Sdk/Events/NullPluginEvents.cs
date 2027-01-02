@@ -17,6 +17,10 @@ public sealed class NullPluginEvents : IPluginEvents
     {
     }
 
+    public void RegisterClaim(string eventName, Func<bool> handler)
+    {
+    }
+
     public void Unregister(string eventName)
     {
     }

@@ -12,6 +12,12 @@ internal sealed class AirPodsViewState
     public required bool HasCase { get; init; }
     public required bool BothInCase { get; init; }
 
+    /// <summary>这副耳机在系统里配对设备的经典蓝牙地址（0 = 没找到）：点「连接」和取标题名字都用它。</summary>
+    public required ulong BluetoothAddress { get; init; }
+
+    /// <summary>盖子是开着的（仅带仓的型号有意义；合盖时这个值为 false）。</summary>
+    public required bool LidOpened { get; init; }
+
     public int? LeftBattery { get; init; }
     public bool LeftCharging { get; init; }
     public int? RightBattery { get; init; }

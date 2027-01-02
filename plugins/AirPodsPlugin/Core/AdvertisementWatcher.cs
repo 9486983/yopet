@@ -1,3 +1,4 @@
+using System.Globalization;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.Advertisement;
 using Windows.Devices.Enumeration;
@@ -27,8 +28,8 @@ internal sealed class AdvertisementWatcher : IDisposable
     /// <summary>收到并解析成功一条 Apple 邻近配对广播。</summary>
     public event Action<AirPodsAdvertisement>? AdvertisementReceived;
 
-    /// <summary>系统里一个已配对蓝牙设备的名称。</summary>
-    public event Action<string>? PairedDeviceFound;
+    /// <summary>系统里一个已配对蓝牙设备的名称与其地址。</summary>
+    public event Action<string, ulong>? PairedDeviceFound;
 
     /// <summary>诊断信息（监听启动失败、被系统停掉、枚举失败等）。</summary>
     public event Action<string>? Warning;
@@ -182,7 +183,8 @@ internal sealed class AdvertisementWatcher : IDisposable
         }
     }
 
-    /// <summary>把系统里已配对的蓝牙设备名报上来，弹窗标题用它显示耳机的真实名字。</summary>
+    /// <summary>把系统里已配对的蓝牙设备（名字 + 地址）报上来：弹窗标题用它显示耳机的真实名字，
+    /// 一对多副耳机时靠地址区分是哪一副。</summary>
     /// <remarks>
     /// 这里故意不用 async/await：异步状态机会把 WinRT 类型（IAsyncOperation 等）变成字段，
     /// 宿主加载插件时做类型扫描（Assembly.GetTypes）会因为解析不到 WinRT 投影程序集而整个插件加载失败。
@@ -193,7 +195,10 @@ internal sealed class AdvertisementWatcher : IDisposable
         try
         {
             var selector = BluetoothDevice.GetDeviceSelectorFromPairingState(true);
-            var operation = DeviceInformation.FindAllAsync(selector);
+            var operation = DeviceInformation.FindAllAsync(
+                selector,
+                new[] { "System.Devices.Aep.DeviceAddress" },
+                DeviceInformationKind.AssociationEndpoint);
             operation.Completed = (info, status) =>
             {
                 try
@@ -203,8 +208,15 @@ internal sealed class AdvertisementWatcher : IDisposable
 
                     foreach (var device in info.GetResults())
                     {
-                        if (!string.IsNullOrWhiteSpace(device.Name))
-                            PairedDeviceFound?.Invoke(device.Name);
+                        if (string.IsNullOrWhiteSpace(device.Name))
+                            continue;
+
+                        ulong address = 0;
+                        if (device.Properties.TryGetValue("System.Devices.Aep.DeviceAddress", out var raw)
+                            && raw is string text)
+                            ulong.TryParse(text.Replace(":", ""), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out address);
+
+                        PairedDeviceFound?.Invoke(device.Name, address);
                     }
                 }
                 catch (Exception ex)

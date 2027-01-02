@@ -8,13 +8,15 @@ namespace yopet.Sdk;
 ///   2. 同一事件允许多个插件共存（按注册顺序生效）；
 ///   3. 冲突判断基于「事件 + 效果通道」：只有同一事件上多个插件占用同一个非叠加通道时才算冲突，
 ///      例如两个插件都抢占前台气泡，而后台脚本与前台气泡可以并存；
-///   4. 冲突变化通过 <see cref="ConflictsChanged"/> 发布快照，文案由宿主本地化，不在 SDK 内写死。
+///   4. 冲突变化通过 <see cref="ConflictsChanged"/> 发布快照，文案由宿主本地化，不在 SDK 内写死；
+///   5. 「认领型」处理器（<see cref="RegisterClaim"/>）在发布时先按注册顺序询问，返回 true 即接管本次事件、
+///      跳过普通订阅者；它们不参与冲突统计（本来就是按条件临时接管）。
 ///
-/// 线程安全；对外执行类方法（<see cref="InvokeCombinedText"/>）在锁外调用用户委托。
+/// 线程安全；对外执行类方法（<see cref="InvokeCombinedText"/>、发布）在锁外调用用户委托。
 /// </summary>
 public sealed class PluginEventPool
 {
-    private sealed record Entry(string PluginName, Delegate Handler, string Channel);
+    private sealed record Entry(string PluginName, Delegate Handler, string Channel, bool Claim = false);
 
     private readonly Lock _lock = new();
     private readonly Dictionary<string, List<Entry>> _events = new();
@@ -47,8 +49,27 @@ public sealed class PluginEventPool
         if (string.IsNullOrWhiteSpace(eventName)) throw new ArgumentNullException(nameof(eventName));
         if (handler is null) throw new ArgumentNullException(nameof(handler));
 
-        var normalizedChannel = EventChannelCatalog.Normalize(channel);
-        IReadOnlyList<PluginEventConflict>? changed = null;
+        PutEntry(eventName, new Entry(pluginName, handler, EventChannelCatalog.Normalize(channel)));
+    }
+
+    /// <summary>
+    /// 注册「认领型」处理器：<see cref="Publish"/> 时先按注册顺序询问它们，返回 true 表示本次事件由它接管，
+    /// 不再调用普通订阅者（也不产生独占通道冲突提示）；全部返回 false 时照旧调用普通订阅者。
+    /// 用于「满足条件才临时接管」的交互，例如「耳机已连接时，宠物单击气泡换成自己的页面」。
+    /// 同一插件在同一事件上只保留一个处理器（后注册的覆盖先注册的，认领型和普通型一起算）。
+    /// </summary>
+    public void RegisterClaim(string pluginName, string eventName, Func<bool> handler)
+    {
+        if (string.IsNullOrWhiteSpace(pluginName)) throw new ArgumentNullException(nameof(pluginName));
+        if (string.IsNullOrWhiteSpace(eventName)) throw new ArgumentNullException(nameof(eventName));
+        if (handler is null) throw new ArgumentNullException(nameof(handler));
+
+        PutEntry(eventName, new Entry(pluginName, handler, Channel: "", Claim: true));
+    }
+
+    private void PutEntry(string eventName, Entry entry)
+    {
+        IReadOnlyList<PluginEventConflict>? changed;
 
         lock (_lock)
         {
@@ -58,11 +79,11 @@ public sealed class PluginEventPool
                 _events[eventName] = list;
             }
 
-            var idx = list.FindIndex(e => e.PluginName == pluginName);
+            var idx = list.FindIndex(e => e.PluginName == entry.PluginName);
             if (idx >= 0)
-                list[idx] = new Entry(pluginName, handler, normalizedChannel);
+                list[idx] = entry;
             else
-                list.Add(new Entry(pluginName, handler, normalizedChannel));
+                list.Add(entry);
 
             changed = RecomputeConflictsLocked();
         }
@@ -110,11 +131,19 @@ public sealed class PluginEventPool
     /// <summary>获取事件处理器快照（按注册顺序，可安全在锁外调用）</summary>
     public IReadOnlyList<(string PluginName, Delegate Handler)> GetHandlers(string eventName)
     {
+        var entries = GetEntries(eventName);
+        var handlers = new List<(string, Delegate)>(entries.Count);
+        foreach (var entry in entries)
+            handlers.Add((entry.PluginName, entry.Handler));
+        return handlers;
+    }
+
+    /// <summary>取某事件的处理器快照（含认领标记）；锁外遍历，不受后续注册/注销影响。</summary>
+    private List<Entry> GetEntries(string eventName)
+    {
         lock (_lock)
         {
-            return _events.TryGetValue(eventName, out var list)
-                ? list.Select(e => (e.PluginName, e.Handler)).ToList()
-                : [];
+            return _events.TryGetValue(eventName, out var list) ? list.ToList() : [];
         }
     }
 
@@ -148,12 +177,28 @@ public sealed class PluginEventPool
         return string.Join(separator, parts);
     }
 
-    /// <summary>触发指定事件：按注册顺序调用所有 <see cref="Action"/> 订阅者，单个异常不影响其余。</summary>
+    /// <summary>
+    /// 触发指定事件：先按注册顺序询问认领型处理器（<see cref="RegisterClaim"/>），有谁返回 true 就结束、不再调用普通订阅者；
+    /// 没人认领时按注册顺序调用所有 <see cref="Action"/> 订阅者。单个处理器异常不影响其余。
+    /// </summary>
     public void Publish(string eventName)
     {
-        foreach (var (_, handler) in GetHandlers(eventName))
+        var entries = GetEntries(eventName);
+
+        foreach (var entry in entries)
         {
-            if (handler is not Action action) continue;
+            if (!entry.Claim || entry.Handler is not Func<bool> claim)
+                continue;
+
+            bool taken;
+            try { taken = claim(); }
+            catch { taken = false; }
+            if (taken) return;
+        }
+
+        foreach (var entry in entries)
+        {
+            if (entry.Claim || entry.Handler is not Action action) continue;
             try { action(); }
             catch { /* 单个订阅者失败不影响其他 */ }
         }
@@ -166,7 +211,8 @@ public sealed class PluginEventPool
 
         foreach (var (eventName, entries) in _events)
         {
-            foreach (var group in entries.GroupBy(e => e.Channel))
+            // 认领型处理器按条件临时接管，不算独占冲突
+            foreach (var group in entries.Where(e => !e.Claim).GroupBy(e => e.Channel))
             {
                 var definition = EventChannelCatalog.Resolve(group.Key);
                 if (definition.Policy == EventChannelPolicy.Additive) continue;

@@ -106,4 +106,72 @@ public class PluginEventPoolTests
         Assert.Equal(EventChannelCatalog.Generic, conflict.Channel);
         Assert.Equal(EventChannelPolicy.Exclusive, EventChannelCatalog.Resolve(conflict.Channel).Policy);
     }
+
+    [Fact]
+    public void Claim_handler_takes_over_and_skips_regular_subscribers()
+    {
+        var pool = new PluginEventPool();
+        var regular = 0;
+        pool.Register("SystemUsage", EventNames.PetClicked, new Action(() => regular++),
+            EventChannelCatalog.UiBubble);
+        pool.RegisterClaim("AirPods", EventNames.PetClicked, () => true);
+
+        pool.Publish(EventNames.PetClicked);
+
+        Assert.Equal(0, regular);
+    }
+
+    [Fact]
+    public void Claim_handler_that_declines_falls_back_to_regular_subscribers()
+    {
+        var pool = new PluginEventPool();
+        var regular = 0;
+        pool.Register("SystemUsage", EventNames.PetClicked, new Action(() => regular++),
+            EventChannelCatalog.UiBubble);
+        pool.RegisterClaim("AirPods", EventNames.PetClicked, () => false);
+
+        pool.Publish(EventNames.PetClicked);
+
+        Assert.Equal(1, regular);
+    }
+
+    [Fact]
+    public void Claim_handler_exception_counts_as_not_claimed()
+    {
+        var pool = new PluginEventPool();
+        var regular = 0;
+        pool.RegisterClaim("Broken", EventNames.PetClicked, () => throw new InvalidOperationException());
+        pool.Register("SystemUsage", EventNames.PetClicked, new Action(() => regular++),
+            EventChannelCatalog.UiBubble);
+
+        pool.Publish(EventNames.PetClicked);
+
+        Assert.Equal(1, regular);
+    }
+
+    [Fact]
+    public void Claim_handler_does_not_report_exclusive_channel_conflict()
+    {
+        var pool = new PluginEventPool();
+        pool.RegisterClaim("AirPods", EventNames.PetClicked, () => true);
+        pool.Register("SystemUsage", EventNames.PetClicked, new Action(() => { }),
+            EventChannelCatalog.UiBubble);
+
+        Assert.Empty(pool.GetConflicts());
+    }
+
+    [Fact]
+    public void Unregister_removes_claim_handler()
+    {
+        var pool = new PluginEventPool();
+        var regular = 0;
+        pool.RegisterClaim("AirPods", EventNames.PetClicked, () => true);
+        pool.Register("SystemUsage", EventNames.PetClicked, new Action(() => regular++),
+            EventChannelCatalog.UiBubble);
+
+        pool.Unregister("AirPods", EventNames.PetClicked);
+        pool.Publish(EventNames.PetClicked);
+
+        Assert.Equal(1, regular);
+    }
 }

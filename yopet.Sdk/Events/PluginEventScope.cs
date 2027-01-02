@@ -22,6 +22,9 @@ public sealed class PluginEventScope : IPluginEvents, IDisposable
     public void Register<T>(string eventName, T handler, string? channel) where T : Delegate
         => _pool.Register(_pluginName, eventName, handler, channel);
 
+    public void RegisterClaim(string eventName, Func<bool> handler)
+        => _pool.RegisterClaim(_pluginName, eventName, handler);
+
     public void Unregister(string eventName)
         => _pool.Unregister(_pluginName, eventName);
 
