@@ -53,6 +53,7 @@ Hot-loadable plugin system with a rich SDK. Plugins are loaded from `plugins/` d
 | 🧘 **HealthReminder** | Sitting/eye/drink reminders with configurable intervals (now implemented as a plugin) |
 | 🤖 **AutomationPlugin** | Automation: start/stop external programs on a daily window, plus drag-and-drop `.py/.bat/.cmd/.ps1/.sh/.js/.vbs` scripts with run/edit/delete, cron scheduling and pet-click binding |
 | ⚙️ **SettingPlugin** | Settings hub — auto-start (cross-platform), pet animation speed, dark mode, plugin list |
+| 🎧 **AirPodsPlugin** | Pops an iPhone-style battery card when the AirPods case opens: rotating 3D model, left/right/case battery and charging state; watches BLE advertisements in-process via WinRT (no helper process) |
 
 ### ⏱️ Unified Scheduling (built-in)
 - A single **built-in** scheduler (`SchedulerService`) is registered in DI and injected through constructors; the main app and every plugin share it via `host.Scheduler`. No Quartz.NET, no extra thread pool: idle cost is one suspended `await`.

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- 直接用 WinRT 的 BluetoothLEAdvertisementWatcher 监听广播，所以用带 Windows TFM 的目标；
+         其余插件是 net10.0，宿主加载这个程序集不受影响（.NET 10 运行时向下兼容 windows TFM 程序集） -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <AssemblyName>AirPodsPlugin</AssemblyName>
+    <RootNamespace>AirPodsPlugin</RootNamespace>
+    <!-- PluginModule 用 [ModuleInitializer] 注册 deps 解析器，库工程会被 CA2255 拦下（EbookReaderPlugin 同款做法） -->
+    <NoWarn>$(NoWarn);CA2255</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="TKCode.Arc" />
+    <PackageReference Include="TKCode.Arc.Icons.Lucide" />
+    <ProjectReference Include="..\..\yopet.UI\yopet.UI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 内嵌产品图（AirPods 3 的旋转动画图集 + 取下耳机后的静态排列素材），
+         默认清单名就是 AirPodsPlugin.Resources.<文件名>，见 Views/AirPodsAssets.cs -->
+    <EmbeddedResource Include="Resources\*.png" />
+  </ItemGroup>
+
+</Project>
